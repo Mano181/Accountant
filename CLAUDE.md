@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+GST billing, inventory and finance app for small Indian businesses (Vyapar-style). One owner per business, many businesses per login. Next.js 15.3 App Router + Server Actions, Prisma 7 (`@prisma/adapter-pg`) on PostgreSQL, Auth.js v5 (JWT sessions), Zod 4, Tailwind v4, `decimal.js`, `@react-pdf/renderer`, Serwist PWA.
+
+`REBUILD_SPEC.md` is the original contract the app was built from. Read its §13 "Hard-won invariants" before touching money, stock, payments or tenancy. The app has since grown past it: estimates, credit/debit notes, loans, POS, GSTR-3B, P&L/balance sheet, e-invoice JSON and offline mode now exist even though the spec lists some as out of scope. The spec also says Next 16; the installed version is **15.3.4**. `UX-RESEARCH-PLAN.md` and `MOBILE-STRATEGY.md` are planning docs.
+
+## Running
+
+The app runs in **Docker**, not a local dev server:
+
+```bash
+docker compose up -d --build     # db (host port 5433) → migrate (prisma db push) → app on :3000
+```
+
+After code changes, rebuild with the same command. The `migrate` service runs `prisma db push`, so it syncs the schema without applying the files in `prisma/migrations/`. For schema changes, still create a migration locally with `npm run db:migrate` so the history stays in step.
+
+Local scripts (tests, seed, one-off scripts in `prisma/`) run on the host and reach the Docker DB on `localhost:5433` through `.env`.
+
+```bash
+npm run lint
+npm test                                   # vitest run (all)
+npx vitest run tests/purchases.test.ts     # one file
+npx vitest run -t "oldest invoice"         # by test name
+npm run build
+npm run db:seed                            # idempotent; owner@example.com / password123
+npm run typegen                            # after adding routes
+npx prisma generate                        # after schema edits
+```
+
+All npm scripts set `NODE_OPTIONS=--no-experimental-webstorage`; keep that if you add new Next scripts.
+
+## Tests
+
+- Unit tests live next to the code (`lib/**/*.test.ts`). Integration tests in `tests/` call the **real Server Actions against real Postgres** at `DATABASE_URL`, so the DB container must be running.
+- Integration files start with `import 'dotenv/config'` and mock only `next/cache`, `next/navigation` (`redirect` throws `NEXT_REDIRECT`, which a `run()` helper swallows) and `@/lib/tenant` (`requireBusiness` returns a fixture business). They then dynamic-import `@/lib/db` and the actions. Copy this pattern from an existing file.
+- Fixtures: create businesses in `beforeAll`, `business.deleteMany` (cascades) in `afterAll`. `fileParallelism: false` because the files share one DB.
+
+## Architecture
+
+**Routing.** Route groups: `app/(auth)` for sign-in/up, `app/(app)` for the main shell (one folder per area, each with its own `actions.ts`), `app/(pos)/pos` for the full-screen POS, plus `app/onboarding` and `app/offline`. `middleware.ts` only checks for a JWT. The real authorization happens in `requireBusiness()`.
+
+**Tenancy (`lib/tenant.ts`).** `requireBusiness()` is the single gate. It resolves the active business from the `activeBusinessId` cookie, but only through a `Membership` row, so a forged cookie can't select someone else's business. Every page, action and route handler that touches tenant data calls it first, and every query filters on `businessId`. Scope updates and deletes with `updateMany`/`deleteMany`/`findFirst` on `{ id, businessId }`. API routes that can't redirect, such as `app/api/invoices/route.ts`, repeat the same membership lookup inline.
+
+**Server actions.**
+- Form actions use `(prev: ActionState, formData) => Promise<ActionState>` with `parseForm(schema, formData)` from `lib/action-result.ts`. Zod schemas live in `lib/schemas/`.
+- Update actions bind the id: `(id, prev, formData)`.
+- Delete actions take `(formData) => Promise<void>`. On refusal they redirect to `<detail>?error=<code>`, which `components/search-param-toast.tsx` shows as a toast.
+- Forms are client components in `components/` using plain `useActionState`. `react-hook-form` is installed but not used.
+
+**Money and tax (`lib/gst.ts`).** All arithmetic uses `decimal.js` and is written to Prisma as strings, never floats. Rounding is per line, and totals are sums of rounded values. Intra-state tax halves the rate (CGST = SGST); inter-state uses IGST. The total is rounded to the rupee, with an explicit `roundOff`. The server zeroes the rates on non-GST bills and never trusts tax from the client.
+
+**Denormalized fields (`lib/recalc.ts`).** `amountPaid`, `amountApplied` and `status` on invoices, purchases and credit/debit notes are caches derived from allocation junction rows (`PaymentAllocation`, `CreditNoteAllocation`, `PurchasePaymentAllocation`, `DebitNoteAllocation`). Any mutation touching payments or notes must call the matching `recalc*` function inside the same transaction.
+
+**Payments.** Party-level payments spread oldest-first through `allocateInOrder` (`lib/allocation.ts`). They are all-or-nothing in one transaction, and the amount is checked against the total due read inside that transaction.
+
+**Stock.** Stock changes only through `StockLedger` rows plus the cached `Item.stockQty`, both in the same transaction. Purchases update cost using a weighted average. Stock may go negative on sale.
+
+**Numbering.** Invoice numbers come from a counter on the `Business` row, incremented inside the create transaction. GST and non-GST bills have separate series whose prefixes can't clash. Numbers aren't reused after a cancel.
+
+**Balances and reports.** `lib/balances.ts` covers party/supplier outstanding and statements and total receivable/payable. A supplier's opening balance counts as payable, a customer's as receivable, and a party statement's closing balance must equal `partyOutstanding`. Report logic lives in `lib/gstr1.ts`, `lib/gstr3b.ts`, `lib/reports.ts` (P&L, balance sheet, Indian FY helpers) and `lib/einvoice.ts`. CSV exports (`app/api/*/csv`, GSTR-1) must defuse formula injection.
+
+**Invoice creation** is shared by the Server Action and the offline-sync API route through `createInvoiceCore` in `lib/create-invoice.ts`. Change it there, not in each caller.
+
+**Offline / PWA.** `app/sw.ts` (Serwist, disabled in development) builds `public/sw.js`. Offline invoice drafts are stored in IndexedDB through Dexie (`lib/offline-db.ts`) and synced to `POST /api/invoices`. `components/sync-indicator.tsx` shows the sync state.
+
+**POS / hardware.** `lib/escpos.ts` and `lib/bt-printer.ts` handle Bluetooth ESC/POS receipt printing, `lib/code128.ts` makes barcodes, and `components/barcode-scanner.tsx` scans with `@zxing/browser`.
+
+**Security headers and CSP** are set in `next.config.ts` (`connect-src 'self'`, no external scripts or fonts). Adding a third-party origin means updating the CSP there.
+
+**Dates.** Values from `<input type=date>` are stored as UTC midnight, and month and FY ranges are computed in UTC.
+
+## Data/import scripts
+
+The `ExcelSheet/` folder holds exports from Vyapar, the previous app. `prisma/import-bose.ts` and `prisma/fix-used-payment-outs.ts` are one-off import and repair scripts, run with `npx tsx`.

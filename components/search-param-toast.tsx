@@ -1,0 +1,46 @@
+'use client'
+
+import { useEffect } from 'react'
+import { useSearchParams, useRouter, usePathname } from 'next/navigation'
+import { toast } from 'sonner'
+
+const MESSAGES: Record<string, string> = {
+  'invoice-created': 'Invoice created.',
+  'invoice-updated': 'Invoice updated.',
+  'invoice-cancelled': 'Invoice cancelled.',
+  'purchase-created': 'Purchase recorded.',
+  'purchase-updated': 'Purchase updated.',
+  'purchase-cancelled': 'Purchase cancelled.',
+  'expense-saved': 'Expense saved.',
+  'expense-deleted': 'Expense deleted.',
+  'estimate-created': 'Estimate created.',
+  'estimate-updated': 'Estimate updated.',
+  'estimate-cancelled': 'Estimate cancelled.',
+  'credit-note-created': 'Credit note created.',
+  'debit-note-created': 'Debit note created.',
+  'loan-created': 'Loan recorded.',
+  'loan-payment-recorded': 'Loan payment recorded.',
+  'party-deleted': 'Party deleted.',
+  'item-deleted': 'Item deleted.',
+  'invoices-marked-paid': 'Selected invoices marked as paid.',
+}
+
+export function SearchParamToast() {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const success = searchParams.get('success')
+
+  useEffect(() => {
+    if (!success) return
+    const message = MESSAGES[success]
+    if (message) toast.success(message)
+    // Remove the param from the URL without a navigation
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('success')
+    const next = params.size > 0 ? `${pathname}?${params}` : pathname
+    router.replace(next, { scroll: false })
+  }, [success]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return null
+}

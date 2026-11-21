@@ -1,0 +1,133 @@
+import { notFound } from 'next/navigation'
+import Link from 'next/link'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { supplierOutstanding, supplierStatement } from '@/lib/balances'
+import { formatINR, money } from '@/lib/gst'
+import { paySupplierAction } from '@/app/(app)/purchases/actions'
+import { PaymentForm } from '@/components/payment-form'
+import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Payables — Accountant' }
+
+export default async function PayableDetailPage(
+  props: { params: Promise<{ id: string }> }
+) {
+  const { id } = await props.params
+  const { business } = await requireBusiness()
+
+  const party = await prisma.party.findFirst({
+    where: { id, businessId: business.id },
+  })
+  if (!party) notFound()
+
+  const [outstanding, statement] = await Promise.all([
+    supplierOutstanding(business.id),
+    supplierStatement(business.id, id),
+  ])
+  const due = outstanding.get(id) ?? money(0)
+  const today = new Date().toISOString().slice(0, 10)
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={party.name}
+        description={`Outstanding: ₹${formatINR(due)}`}
+        action={<LinkButton href="/payables" variant="secondary">Back</LinkButton>}
+      />
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <Card>
+            <CardHeader title="Transaction history" />
+            <Table>
+              <thead>
+                <tr>
+                  <Th>Date</Th>
+                  <Th>Type</Th>
+                  <Th>Reference</Th>
+                  <Th numeric>Debit (purchased)</Th>
+                  <Th numeric>Credit (paid)</Th>
+                  <Th numeric>Balance</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {statement.opening.greaterThan(0) && (
+                  <tr className="bg-canvas text-sm text-muted">
+                    <Td>—</Td>
+                    <Td>Opening balance</Td>
+                    <Td>—</Td>
+                    <Td numeric>₹{formatINR(statement.opening)}</Td>
+                    <Td numeric>—</Td>
+                    <Td numeric>₹{formatINR(statement.opening)}</Td>
+                  </tr>
+                )}
+                {statement.rows.length === 0 && !statement.opening.greaterThan(0) && (
+                  <tr>
+                    <Td colSpan={6} className="text-center text-sm text-muted py-6">No transactions.</Td>
+                  </tr>
+                )}
+                {statement.rows.map((row, i) => (
+                  <tr key={i} className="hover:bg-canvas">
+                    <Td>{row.date.toLocaleDateString('en-IN')}</Td>
+                    <Td>{row.kind === 'PURCHASE' ? 'Purchase' : row.kind === 'DEBIT_NOTE' ? 'Debit note' : 'Payment out'}</Td>
+                    <Td>
+                      {row.kind === 'PURCHASE' ? (
+                        <Link href={`/purchases/${row.id}`} className="text-brand hover:underline">
+                          {row.ref ?? '—'}
+                        </Link>
+                      ) : row.kind === 'DEBIT_NOTE' ? (
+                        <Link href={`/debit-notes/${row.id}`} className="text-brand hover:underline">
+                          {row.ref ?? '—'}
+                        </Link>
+                      ) : row.mode ? (
+                        row.mode
+                      ) : '—'}
+                    </Td>
+                    <Td numeric>{row.debit.greaterThan(0) ? `₹${formatINR(row.debit)}` : '—'}</Td>
+                    <Td numeric>{row.credit.greaterThan(0) ? `₹${formatINR(row.credit)}` : '—'}</Td>
+                    <Td numeric className={row.balance.greaterThan(0) ? 'text-danger' : 'text-positive'}>
+                      ₹{formatINR(row.balance.abs())}
+                      {row.balance.lessThan(0) ? ' Cr' : ''}
+                    </Td>
+                  </tr>
+                ))}
+                <tr className="font-medium bg-canvas">
+                  <Td colSpan={5}>Closing balance</Td>
+                  <Td numeric className={statement.closing.greaterThan(0) ? 'text-danger' : 'text-positive'}>
+                    ₹{formatINR(statement.closing.abs())}
+                    {statement.closing.lessThan(0) ? ' Cr' : ''}
+                  </Td>
+                </tr>
+              </tbody>
+            </Table>
+          </Card>
+        </div>
+
+        <div>
+          <Card>
+            <CardHeader
+              title="Make payment"
+              description="Settles the oldest bills first."
+            />
+            <div className="p-4">
+              {due.greaterThan(0) ? (
+                <PaymentForm
+                  action={paySupplierAction}
+                  targetId={id}
+                  dueAmount={due.toFixed(2)}
+                  today={today}
+                  idField="partyId"
+                  amountLabel="Amount paid"
+                />
+              ) : (
+                <p className="text-sm text-muted">Nothing left to pay.</p>
+              )}
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}

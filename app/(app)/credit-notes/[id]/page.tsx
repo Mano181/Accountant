@@ -1,0 +1,150 @@
+import { notFound } from 'next/navigation'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { formatINR } from '@/lib/gst'
+import { deleteCreditNoteAction } from '../actions'
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
+import {
+  PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton,
+} from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Credit Note — Accountant' }
+
+const STATUS_TONE = { ISSUED: 'warning', PARTIAL: 'warning', APPLIED: 'positive' } as const
+const STATUS_LABEL = { ISSUED: 'Issued', PARTIAL: 'Partial', APPLIED: 'Applied' } as const
+
+export default async function CreditNoteDetailPage(
+  props: { params: Promise<{ id: string }> },
+) {
+  const { id } = await props.params
+  const { business } = await requireBusiness()
+
+  const creditNote = await prisma.creditNote.findFirst({
+    where: { id, businessId: business.id },
+    include: {
+      party: true,
+      lines: { orderBy: { id: 'asc' } },
+    },
+  })
+  if (!creditNote) notFound()
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={creditNote.number}
+        description={`${creditNote.party.name} · ${creditNote.date.toLocaleDateString('en-IN')}`}
+        action={
+          <div className="flex gap-2">
+            <LinkButton href={`/credit-notes/${id}/edit`} variant="secondary">Edit</LinkButton>
+            <LinkButton href="/credit-notes" variant="secondary">Back</LinkButton>
+          </div>
+        }
+      />
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2 grid gap-4">
+          <Card>
+            <CardHeader
+              title={creditNote.isGst ? 'GST credit note' : 'Credit note (non-GST)'}
+              description={creditNote.reason ? `Reason: ${creditNote.reason}` : undefined}
+              action={<Badge tone={STATUS_TONE[creditNote.status]}>{STATUS_LABEL[creditNote.status]}</Badge>}
+            />
+            <div className="p-4 grid gap-4">
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-muted">Customer</p>
+                  <p className="font-medium">{creditNote.party.name}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">GSTIN</p>
+                  <p className="font-mono text-xs">{creditNote.party.gstin ?? 'Unregistered'}</p>
+                </div>
+              </div>
+
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>#</Th>
+                    <Th>Description</Th>
+                    <Th>HSN</Th>
+                    <Th numeric>Qty</Th>
+                    <Th numeric>Rate</Th>
+                    {creditNote.isGst && <Th numeric>Taxable</Th>}
+                    {creditNote.isGst && <Th numeric>GST%</Th>}
+                    <Th numeric>Amount</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {creditNote.lines.map((line, i) => {
+                    const lineTotal = Number(line.taxableValue) + Number(line.cgstAmt) + Number(line.sgstAmt) + Number(line.igstAmt)
+                    return (
+                      <tr key={line.id} className="hover:bg-canvas">
+                        <Td>{i + 1}</Td>
+                        <Td>{line.description}</Td>
+                        <Td>{line.hsnCode ?? '—'}</Td>
+                        <Td numeric>{Number(line.qty)}</Td>
+                        <Td numeric>₹{formatINR(line.rate)}</Td>
+                        {creditNote.isGst && <Td numeric>₹{formatINR(line.taxableValue)}</Td>}
+                        {creditNote.isGst && <Td numeric>{Number(line.gstRatePct)}%</Td>}
+                        <Td numeric>₹{formatINR(lineTotal)}</Td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </Table>
+
+              <div className="flex justify-end">
+                <div className="w-64 grid gap-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted">Subtotal</span>
+                    <span>₹{formatINR(creditNote.subTotal)}</span>
+                  </div>
+                  {creditNote.isGst && (
+                    creditNote.isInterState ? (
+                      <div className="flex justify-between">
+                        <span className="text-muted">IGST</span>
+                        <span>₹{formatINR(creditNote.igstAmt)}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex justify-between">
+                          <span className="text-muted">CGST</span>
+                          <span>₹{formatINR(creditNote.cgstAmt)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted">SGST</span>
+                          <span>₹{formatINR(creditNote.sgstAmt)}</span>
+                        </div>
+                      </>
+                    )
+                  )}
+                  <div className="flex justify-between border-t border-line pt-1 font-semibold">
+                    <span>Total</span>
+                    <span>₹{formatINR(creditNote.total)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        <div className="grid gap-4 content-start">
+          <Card className="p-4">
+            <h3 className="mb-1 text-sm font-semibold">Delete this credit note</h3>
+            <p className="mb-3 text-xs text-muted">Permanently removes the credit note.</p>
+            <ConfirmDeleteButton
+              action={deleteCreditNoteAction}
+              hiddenFields={{ creditNoteId: id }}
+              triggerLabel="Delete credit note"
+              title="Delete this credit note?"
+              description="Permanently removes the credit note. This cannot be undone."
+              confirmLabel="Delete credit note"
+              cancelLabel="Keep credit note"
+            />
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}

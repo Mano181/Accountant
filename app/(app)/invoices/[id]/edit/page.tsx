@@ -1,0 +1,72 @@
+import { notFound } from 'next/navigation'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { updateInvoiceAction } from '../../actions'
+import { InvoiceForm } from '@/components/invoice-form'
+import { PageHeader } from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Edit invoice — Accountant' }
+
+export default async function EditInvoicePage(props: { params: Promise<{ id: string }> }) {
+  const { id } = await props.params
+  const { business } = await requireBusiness()
+
+  const [invoice, customers, items] = await Promise.all([
+    prisma.invoice.findFirst({
+      where: { id, businessId: business.id },
+      include: { lines: { orderBy: { id: 'asc' } } },
+    }),
+    prisma.party.findMany({
+      where: { businessId: business.id, type: { in: ['CUSTOMER', 'BOTH'] } },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.item.findMany({
+      where: { businessId: business.id },
+      orderBy: { name: 'asc' },
+    }),
+  ])
+
+  if (!invoice) notFound()
+
+  const action = updateInvoiceAction.bind(null, id)
+
+  return (
+    <div>
+      <PageHeader title={`Edit invoice ${invoice.number}`} />
+      <InvoiceForm
+        action={action}
+        parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
+        items={items.map((i) => ({
+          id: i.id,
+          name: i.name,
+          hsnCode: i.hsnCode ?? '',
+          unit: i.unit,
+          salePrice: String(i.salePrice),
+          gstRatePct: String(i.gstRatePct),
+          stockQty: String(i.stockQty),
+        }))}
+        businessStateCode={business.stateCode}
+        today={invoice.date.toISOString().slice(0, 10)}
+        defaultValues={{
+          partyId: invoice.partyId ?? '',
+          date: invoice.date.toISOString().slice(0, 10),
+          dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : '',
+          placeOfSupplyState: invoice.placeOfSupplyState,
+          isGst: invoice.isGst,
+          notes: invoice.notes ?? '',
+          lines: invoice.lines.map((l) => ({
+            itemId: l.itemId ?? '',
+            description: l.description,
+            hsnCode: l.hsnCode ?? '',
+            qty: String(l.qty),
+            unit: l.unit,
+            rate: String(l.rate),
+            discountPct: String(l.discountPct),
+            gstRatePct: String(l.gstRatePct),
+          })),
+        }}
+      />
+    </div>
+  )
+}

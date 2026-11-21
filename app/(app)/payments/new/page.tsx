@@ -1,0 +1,30 @@
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { createPaymentAction } from '../actions'
+import { StandalonePaymentForm } from '@/components/standalone-payment-form'
+import { PageHeader, LinkButton } from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Record payment in — Accountant' }
+
+export default async function NewPaymentPage() {
+  const { business } = await requireBusiness()
+  const today = new Date().toISOString().slice(0, 10)
+
+  const parties = await prisma.party.findMany({
+    where: { businessId: business.id, type: { in: ['CUSTOMER', 'BOTH'] } },
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  })
+
+  return (
+    <div className="grid gap-6 max-w-lg">
+      <PageHeader
+        title="Record payment in"
+        description="Record a payment received from a customer."
+        action={<LinkButton href="/payments" variant="secondary">Back</LinkButton>}
+      />
+      <StandalonePaymentForm action={createPaymentAction} parties={parties} today={today} />
+    </div>
+  )
+}

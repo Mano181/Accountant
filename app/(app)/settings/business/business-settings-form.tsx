@@ -1,0 +1,43 @@
+'use client'
+
+import { useActionState } from 'react'
+import { updateBusinessAction } from './actions'
+import { idleState } from '@/lib/action-result'
+import { BusinessFields } from '@/components/business-fields'
+import { Button, FormError } from '@/components/ui'
+import type { ActiveBusiness } from '@/lib/tenant'
+
+export function BusinessSettingsForm({ business }: { business: ActiveBusiness }) {
+  const [state, action, pending] = useActionState(updateBusinessAction, idleState)
+  const errors = state.status === 'error' ? state.fieldErrors : undefined
+
+  return (
+    <form action={action} className="grid gap-5">
+      <FormError
+        message={state.status === 'error' && !errors ? state.message : undefined}
+      />
+      <BusinessFields
+        defaults={{
+          name: business.name,
+          stateCode: business.stateCode,
+          gstin: business.gstin ?? '',
+          address: business.address ?? '',
+          phone: business.phone ?? '',
+          email: business.email ?? '',
+          invoicePrefix: business.invoicePrefix,
+          nonGstPrefix: business.nonGstPrefix,
+          defaultPaymentTermsDays: business.defaultPaymentTermsDays != null ? String(business.defaultPaymentTermsDays) : '',
+        }}
+        errors={errors}
+      />
+      {state.status === 'success' && state.message && (
+        <p className="text-sm text-positive">{state.message}</p>
+      )}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}>
+          {pending ? 'Saving…' : 'Save changes'}
+        </Button>
+      </div>
+    </form>
+  )
+}

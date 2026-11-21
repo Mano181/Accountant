@@ -1,0 +1,137 @@
+import { notFound } from 'next/navigation'
+import Decimal from 'decimal.js'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { STOCK_REASON_LABEL } from '@/lib/invoice-display'
+import { updateItemAction, adjustStockAction, deleteItemAction } from '../actions'
+import { ItemForm } from '@/components/item-form'
+import { StockAdjustForm } from '@/components/stock-adjust-form'
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  FormError,
+  LinkButton,
+} from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Item — Accountant' }
+
+export default async function ItemDetailPage(
+  props: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }
+) {
+  const { id } = await props.params
+  const { error } = await props.searchParams
+  const { business } = await requireBusiness()
+
+  const item = await prisma.item.findFirst({
+    where: { id, businessId: business.id },
+  })
+  if (!item) notFound()
+
+  const ledger = await prisma.stockLedger.findMany({
+    where: { itemId: id, businessId: business.id },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  })
+
+  const invoiceLineCount = await prisma.invoiceLine.count({
+    where: { itemId: id, invoice: { businessId: business.id } },
+  })
+
+  const boundUpdateAction = updateItemAction.bind(null, id)
+  const boundAdjustAction = adjustStockAction.bind(null, id)
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={item.name}
+        description={`${Number(item.stockQty)} ${item.unit} in stock`}
+        action={item.barcode ? <LinkButton href={`/items/${id}/barcode`}>Print barcode</LinkButton> : undefined}
+      />
+
+      {error === 'has-invoices' && (
+        <FormError message="This item appears on invoices, so it cannot be deleted. Edit its details instead." />
+      )}
+
+      {/* Edit */}
+      <Card className="p-6">
+        <h2 className="mb-4 text-sm font-semibold">Edit item</h2>
+        <ItemForm
+          action={boundUpdateAction}
+          submitLabel="Save changes"
+          defaults={{
+            name: item.name,
+            hsnCode: item.hsnCode ?? '',
+            barcode: item.barcode ?? '',
+            unit: item.unit,
+            salePrice: String(item.salePrice),
+            purchasePrice: item.purchasePrice ? String(item.purchasePrice) : '',
+            gstRatePct: String(item.gstRatePct),
+            lowStockAt: item.lowStockAt ? String(item.lowStockAt) : '',
+          }}
+        />
+      </Card>
+
+      {/* Stock adjust */}
+      <Card className="p-6">
+        <CardHeader
+          title="Correct stock"
+          description="Enter the quantity you actually counted; the difference is recorded as an adjustment."
+        />
+        <div className="p-4">
+          <StockAdjustForm
+            action={boundAdjustAction}
+            currentQty={String(item.stockQty)}
+            unit={item.unit}
+          />
+        </div>
+      </Card>
+
+      {/* Ledger */}
+      <Card>
+        <CardHeader title="Recent stock movement" />
+        <div className="divide-y divide-line">
+          {ledger.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-muted">No movements yet.</p>
+          ) : (
+            ledger.map((row) => {
+              const delta = new Decimal(row.qtyDelta)
+              return (
+                <div key={row.id} className="flex items-center justify-between px-4 py-2 text-sm">
+                  <span className="text-muted">
+                    {row.date.toLocaleDateString('en-IN')} · {STOCK_REASON_LABEL[row.reason]}
+                  </span>
+                  <span className={delta.greaterThan(0) ? 'text-positive font-medium' : 'text-danger font-medium'}>
+                    {delta.greaterThan(0) ? '+' : ''}{Number(delta)} {item.unit}
+                  </span>
+                </div>
+              )
+            })
+          )}
+        </div>
+      </Card>
+
+      {/* Delete */}
+      <Card className="p-6">
+        <h2 className="mb-1 text-sm font-semibold">Delete this item</h2>
+        <p className="mb-4 text-xs text-muted">
+          {invoiceLineCount > 0
+            ? 'Not available while invoices reference this item.'
+            : 'This cannot be undone.'}
+        </p>
+        <ConfirmDeleteButton
+          action={deleteItemAction}
+          hiddenFields={{ itemId: id }}
+          triggerLabel="Delete item"
+          title="Delete this item?"
+          description="Permanently removes the item from your catalogue. This cannot be undone."
+          confirmLabel="Delete item"
+          cancelLabel="Keep item"
+          disabled={invoiceLineCount > 0}
+        />
+      </Card>
+    </div>
+  )
+}

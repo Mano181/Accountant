@@ -1,0 +1,74 @@
+'use client'
+
+import { useActionState } from 'react'
+import { idleState, type ActionState } from '@/lib/action-result'
+import { EXPENSE_CATEGORIES } from '@/lib/schemas/expense'
+import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
+import { Button, Field, Input, Textarea, Select, FormError } from './ui'
+
+type DefaultValues = {
+  date: string
+  category: string
+  amount: string
+  mode: string
+  note: string
+}
+
+type Props = {
+  today: string
+  action: (prev: ActionState, formData: FormData) => Promise<ActionState>
+  defaultValues?: DefaultValues
+}
+
+export function ExpenseForm({ today, action, defaultValues }: Props) {
+  const [state, formAction, pending] = useActionState(action, idleState)
+  const errors = state.status === 'error' ? state.fieldErrors : undefined
+
+  return (
+    <form action={formAction} className="grid gap-4">
+      <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
+
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Date" htmlFor="date" error={errors?.date} required>
+          <Input id="date" name="date" type="date" defaultValue={defaultValues?.date ?? today} required />
+        </Field>
+        <Field label="Amount" htmlFor="amount" error={errors?.amount} required>
+          <Input id="amount" name="amount" type="number" step="0.01" min="0.01" defaultValue={defaultValues?.amount} required />
+        </Field>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Category" htmlFor="category" error={errors?.category} required>
+          <Input
+            id="category"
+            name="category"
+            list="expense-categories"
+            maxLength={60}
+            defaultValue={defaultValues?.category}
+            required
+          />
+          <datalist id="expense-categories">
+            {EXPENSE_CATEGORIES.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Paid by" htmlFor="mode" error={errors?.mode}>
+          <Select id="mode" name="mode" defaultValue={defaultValues?.mode ?? 'CASH'}>
+            {(Object.entries(PAYMENT_MODE_LABEL) as [string, string][]).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <Field label="Note" htmlFor="note" error={errors?.note}>
+        <Textarea id="note" name="note" maxLength={300} defaultValue={defaultValues?.note} />
+      </Field>
+
+      <Button type="submit" disabled={pending}>
+        {pending ? 'Saving…' : defaultValues ? 'Save changes' : 'Add expense'}
+      </Button>
+    </form>
+  )
+}

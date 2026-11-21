@@ -1,0 +1,599 @@
+'use client'
+
+import { useState, useActionState, useEffect } from 'react'
+import Link from 'next/link'
+import { Plus, Trash2, WifiOff, ArrowLeftRight } from 'lucide-react'
+import { idleState, type ActionState } from '@/lib/action-result'
+import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
+import { stateLabel } from '@/lib/states'
+import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
+import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError } from './ui'
+import { ItemSearchInput, type CatalogItem } from './item-search-input'
+import { getOfflineDb } from '@/lib/offline-db'
+
+interface ItemOption {
+  id: string
+  name: string
+  hsnCode: string
+  unit: string
+  salePrice: string
+  gstRatePct: string
+  stockQty: string
+}
+
+interface PartyOption {
+  id: string
+  name: string
+  stateCode: string | null
+}
+
+export interface InvoiceDefaultValues {
+  partyId: string
+  date: string
+  dueDate: string
+  placeOfSupplyState: string
+  isGst: boolean
+  notes: string
+  lines: Omit<LineRow, 'key' | 'rateMode' | 'totalIncTax'>[]
+}
+
+interface InvoiceFormProps {
+  action: (prev: ActionState, formData: FormData) => Promise<ActionState>
+  parties: PartyOption[]
+  items: ItemOption[]
+  businessStateCode: string
+  today: string
+  defaultValues?: InvoiceDefaultValues
+  partyOutstanding?: Record<string, string>
+  defaultPaymentTermsDays?: number | null
+}
+
+interface LineRow {
+  key: number
+  itemId: string
+  description: string
+  hsnCode: string
+  qty: string
+  unit: string
+  rate: string
+  discountPct: string
+  gstRatePct: string
+  /** 'rate' = enter price excl. tax (default); 'total' = enter tax-inclusive total, rate is back-calculated */
+  rateMode: 'rate' | 'total'
+  /** Tax-inclusive total entered by user when rateMode === 'total' */
+  totalIncTax: string
+}
+
+let nextKey = 1
+
+function blankRow(): LineRow {
+  return {
+    key: nextKey++,
+    itemId: '',
+    description: '',
+    hsnCode: '',
+    qty: '1',
+    unit: 'PCS',
+    rate: '',
+    discountPct: '0',
+    gstRatePct: '18',
+    rateMode: 'rate',
+    totalIncTax: '',
+  }
+}
+
+/**
+ * Back-calculate the per-unit rate (excl. tax) from a tax-inclusive line total.
+ * lineTotal = qty × rate × (1 − disc/100) × (1 + gst/100)
+ * => rate = lineTotal / (qty × (1 − disc/100) × (1 + gst/100))
+ */
+function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gstRatePct: string, isGst: boolean): string {
+  const t = parseFloat(totalIncTax)
+  const q = parseFloat(qty) || 1
+  const d = parseFloat(discountPct) || 0
+  const g = isGst ? (parseFloat(gstRatePct) || 0) : 0
+  if (!t || q === 0) return ''
+  const rate = t / (q * (1 - d / 100) * (1 + g / 100))
+  return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
+}
+
+export function InvoiceForm({ action, parties, items, businessStateCode, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
+  const [state, formAction, pending] = useActionState(action, idleState)
+  const errors = state.status === 'error' ? state.fieldErrors : undefined
+
+  const [isOnline, setIsOnline] = useState(true)
+  const [savedOffline, setSavedOffline] = useState(false)
+
+  useEffect(() => {
+    setIsOnline(navigator.onLine)
+    const goOnline = () => setIsOnline(true)
+    const goOffline = () => setIsOnline(false)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    return () => {
+      window.removeEventListener('online', goOnline)
+      window.removeEventListener('offline', goOffline)
+    }
+  }, [])
+
+  const [partyId, setPartyId] = useState(defaultValues?.partyId ?? '')
+  const [placeOfSupply, setPlaceOfSupply] = useState(defaultValues?.placeOfSupplyState ?? businessStateCode)
+  const [invoiceDate, setInvoiceDate] = useState(defaultValues?.date ?? today)
+  const isOldDate = (() => {
+    if (!invoiceDate) return false
+    return Date.now() - new Date(invoiceDate).getTime() > 60 * 24 * 60 * 60 * 1000
+  })()
+  const [lines, setLines] = useState<LineRow[]>(
+    defaultValues?.lines.map((l) => ({ ...l, key: nextKey++, rateMode: 'rate' as const, totalIncTax: '' })) ?? [blankRow()]
+  )
+  const [isGst, setIsGst] = useState(defaultValues?.isGst ?? true)
+
+  const interState = isInterState(businessStateCode, placeOfSupply)
+
+  // Map items to CatalogItem shape (salePrice → price)
+  const catalogItems: CatalogItem[] = items.map((i) => ({
+    id: i.id,
+    name: i.name,
+    hsnCode: i.hsnCode,
+    unit: i.unit,
+    price: i.salePrice,
+    gstRatePct: i.gstRatePct,
+    stockQty: i.stockQty,
+  }))
+
+  const filledLines = lines.filter((l) => l.description.trim() !== '' && l.rate !== '')
+  const totals = computeInvoice(
+    filledLines.map((l) => ({
+      qty: Number(l.qty) || 0,
+      rate: Number(l.rate) || 0,
+      discountPct: Number(l.discountPct) || 0,
+      gstRatePct: isGst ? Number(l.gstRatePct) || 0 : 0,
+    })),
+    interState,
+  )
+
+  function updateLine(key: number, patch: Partial<LineRow>) {
+    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  }
+
+  function removeLine(key: number) {
+    setLines((prev) => prev.filter((l) => l.key !== key))
+  }
+
+  function addLine() {
+    setLines((prev) => [...prev, blankRow()])
+  }
+
+  function handlePartyChange(id: string) {
+    setPartyId(id)
+    if (id === '') {
+      setPlaceOfSupply(businessStateCode)
+    } else {
+      const party = parties.find((p) => p.id === id)
+      setPlaceOfSupply(party?.stateCode ?? businessStateCode)
+    }
+  }
+
+  const submittableLines = filledLines.map((l) => ({
+    itemId: l.itemId || undefined,
+    description: l.description,
+    hsnCode: l.hsnCode || undefined,
+    qty: Number(l.qty),
+    unit: l.unit,
+    rate: Number(l.rate),
+    discountPct: Number(l.discountPct),
+    gstRatePct: Number(l.gstRatePct),
+  }))
+
+  const taxHint = interState
+    ? `Different state — IGST applies.`
+    : `Same state as your business — CGST + SGST apply.`
+
+  const taxDesc = isGst
+    ? `Tax shown as ${interState ? 'IGST' : 'CGST + SGST'} for ${stateLabel(placeOfSupply)}.`
+    : 'No GST on this bill.'
+
+  async function handleOfflineSubmit(e: React.FormEvent<HTMLFormElement>) {
+    if (isOnline) return // let React Server Action handle it normally
+    e.preventDefault()
+
+    const fd = new FormData(e.currentTarget)
+    const draft = {
+      id: crypto.randomUUID(),
+      tempNumber: `DRAFT-${Date.now()}`,
+      createdAt: Date.now(),
+      status: 'pending' as const,
+      payload: {
+        partyId: (fd.get('partyId') as string) || undefined,
+        placeOfSupplyState: fd.get('placeOfSupplyState') as string,
+        date: fd.get('date') as string,
+        dueDate: (fd.get('dueDate') as string) || undefined,
+        isGst: fd.get('isGst') as string,
+        lines: fd.get('lines') as string,
+        notes: (fd.get('notes') as string) || undefined,
+      },
+    }
+
+    const db = getOfflineDb()
+    await db.drafts.add(draft)
+
+    // Request Background Sync if SW supports it
+    try {
+      const reg = await navigator.serviceWorker?.ready
+      await (reg as ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }).sync?.register('invoice-create')
+    } catch {
+      // SW not available (dev mode / browser unsupported) — manual sync via indicator
+    }
+
+    window.dispatchEvent(new CustomEvent('offline-queue-changed'))
+    setSavedOffline(true)
+  }
+
+  if (savedOffline) {
+    return (
+      <div className="rounded-xl border border-line bg-surface p-8 text-center grid gap-3">
+        <div className="text-3xl">📋</div>
+        <h2 className="text-base font-semibold">Invoice saved offline</h2>
+        <p className="text-sm text-muted">
+          It will be submitted automatically when your connection returns.
+          You can also tap <strong>pending</strong> in the header to sync manually.
+        </p>
+        <Link href="/invoices" className="mt-2 text-sm text-brand hover:underline">
+          Back to invoices
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <form action={formAction} onSubmit={handleOfflineSubmit} className="grid gap-5">
+      {!isOnline && (
+        <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
+          <WifiOff className="h-4 w-4 shrink-0" />
+          You&apos;re offline. The invoice will be saved locally and synced when you reconnect.
+        </div>
+      )}
+      {errors?.lines && <FormError message={errors.lines} />}
+      <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
+
+      <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
+      <input type="hidden" name="isGst" value={isGst ? 'true' : 'false'} />
+
+      {/* Details card */}
+      <Card className="p-5">
+        <div className="grid gap-4">
+          <Field label="Customer" htmlFor="partyId" error={errors?.partyId}>
+            <Select
+              id="partyId"
+              name="partyId"
+              value={partyId}
+              onChange={(e) => handlePartyChange(e.target.value)}
+            >
+              <option value="">Walk-in / Cash sale</option>
+              {parties.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </Select>
+            {partyId && partyOutstanding?.[partyId] && (
+              <p className="mt-1 text-xs text-warning">
+                Outstanding: ₹{partyOutstanding[partyId]}
+              </p>
+            )}
+          </Field>
+
+          <Field
+            label="Place of supply"
+            htmlFor="placeOfSupplyState"
+            error={errors?.placeOfSupplyState}
+            hint={taxHint}
+          >
+            <Select
+              id="placeOfSupplyState"
+              name="placeOfSupplyState"
+              value={placeOfSupply}
+              onChange={(e) => setPlaceOfSupply(e.target.value)}
+            >
+              {GST_STATES.map((s) => (
+                <option key={s.code} value={s.code}>{s.code} - {s.name}</option>
+              ))}
+            </Select>
+          </Field>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Invoice date" htmlFor="date" error={errors?.date} required>
+              <Input
+                id="date"
+                name="date"
+                type="date"
+                defaultValue={defaultValues?.date ?? today}
+                required
+                onChange={(e) => setInvoiceDate(e.target.value)}
+              />
+              {isOldDate && (
+                <p className="mt-1 text-xs text-warning">
+                  Date is more than 60 days ago — confirm the GST period has not been filed.
+                </p>
+              )}
+            </Field>
+            <Field label="Due date" htmlFor="dueDate" error={errors?.dueDate} hint="Optional.">
+              <Input id="dueDate" name="dueDate" type="date" defaultValue={defaultValues?.dueDate ?? (defaultPaymentTermsDays ? (() => { const d = new Date(invoiceDate || today); d.setDate(d.getDate() + defaultPaymentTermsDays); return d.toISOString().slice(0, 10) })() : '')} />
+            </Field>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={isGst}
+              onChange={(e) => setIsGst(e.target.checked)}
+              className="accent-brand"
+            />
+            <span className="font-medium">GST invoice</span>
+            <span className="text-muted">
+              {isGst
+                ? 'Numbered in your GST invoice series, with tax.'
+                : 'Non-GST bill: no tax, numbered in its own series and left out of GST reports.'}
+            </span>
+          </label>
+        </div>
+      </Card>
+
+      {/* Items card */}
+      <Card>
+        <CardHeader title="Items" description={taxDesc} />
+        <div className="overflow-x-auto">
+          {/* Column headers */}
+          <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted min-w-[720px]">
+            <span className="min-w-[200px] flex-1">Description</span>
+            <span className="w-16 text-center">Qty</span>
+            <span className="w-20 text-center">Unit</span>
+            <span className="w-24 text-center flex items-center justify-center gap-1">
+              Rate
+              <button
+                type="button"
+                title="Toggle all rows between rate and total (incl. tax) entry"
+                className="text-muted hover:text-brand"
+                onClick={() => {
+                  const newMode = lines[0]?.rateMode === 'rate' ? 'total' as const : 'rate' as const
+                  setLines((prev) => prev.map((l) => {
+                    if (newMode === 'total') {
+                      const q = parseFloat(l.qty) || 1
+                      const r = parseFloat(l.rate) || 0
+                      const d = parseFloat(l.discountPct) || 0
+                      const g = isGst ? (parseFloat(l.gstRatePct) || 0) : 0
+                      const lineTotal = q * r * (1 - d / 100) * (1 + g / 100)
+                      return { ...l, rateMode: newMode, totalIncTax: r ? lineTotal.toFixed(2) : '' }
+                    }
+                    return { ...l, rateMode: newMode, totalIncTax: '' }
+                  }))
+                }}
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+              </button>
+            </span>
+            <span className="w-16 text-center">Disc%</span>
+            <span className="w-20 text-center">GST%</span>
+            <span className="w-20 text-center">HSN</span>
+            <span className="w-24 text-right">Amount</span>
+            <span className="w-8" />
+          </div>
+
+          {/* Rows */}
+          {lines.map((line) => {
+            const item = catalogItems.find((i) => i.id === line.itemId)
+            const totalBilled = lines
+              .filter((l) => l.itemId === line.itemId && line.itemId !== '')
+              .reduce((acc, l) => acc + (Number(l.qty) || 0), 0)
+            const showStockWarning = item && totalBilled > Number(item.stockQty)
+            const stockTitle = item
+              ? `${Number(item.stockQty)} ${item.unit} in stock${showStockWarning ? ` — ${totalBilled} ${item.unit} on this invoice` : ''}`
+              : undefined
+
+            const lineIdx = filledLines.findIndex((fl) => fl.key === line.key)
+            const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
+
+            return (
+              <div key={line.key} className="flex items-start gap-2 border-b border-line px-3 py-1.5 min-w-[720px] last:border-b-0">
+                <div className="min-w-[200px] flex-1">
+                  <ItemSearchInput
+                    items={catalogItems}
+                    description={line.description}
+                    itemId={line.itemId}
+                    onDescriptionChange={(desc) => updateLine(line.key, { description: desc })}
+                    onItemPick={(picked) =>
+                      updateLine(line.key, {
+                        itemId: picked.id,
+                        description: picked.name,
+                        hsnCode: picked.hsnCode,
+                        unit: picked.unit,
+                        rate: picked.price,
+                        gstRatePct: picked.gstRatePct,
+                      })
+                    }
+                    onItemClear={() => updateLine(line.key, { itemId: '' })}
+                    placeholder={stockTitle ?? 'Search items or type description…'}
+                  />
+                </div>
+                <Input
+                  className="!w-16 shrink-0 text-center"
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  value={line.qty}
+                  onChange={(e) => {
+                    const qty = e.target.value
+                    if (line.rateMode === 'total' && line.totalIncTax) {
+                      updateLine(line.key, { qty, rate: rateFromTotal(line.totalIncTax, qty, line.discountPct, line.gstRatePct, isGst) })
+                    } else {
+                      updateLine(line.key, { qty })
+                    }
+                  }}
+                />
+                <Select
+                  className="!w-20 shrink-0"
+                  value={line.unit}
+                  onChange={(e) => updateLine(line.key, { unit: e.target.value })}
+                >
+                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                </Select>
+                {line.rateMode === 'rate' ? (
+                  <Input
+                    className="!w-24 shrink-0 text-right"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Rate"
+                    value={line.rate}
+                    onChange={(e) => updateLine(line.key, { rate: e.target.value })}
+                  />
+                ) : (
+                  <Input
+                    className="!w-24 shrink-0 text-right"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Total"
+                    value={line.totalIncTax}
+                    onChange={(e) => {
+                      const totalIncTax = e.target.value
+                      const rate = rateFromTotal(totalIncTax, line.qty, line.discountPct, line.gstRatePct, isGst)
+                      updateLine(line.key, { totalIncTax, rate })
+                    }}
+                  />
+                )}
+                <Input
+                  className="!w-16 shrink-0 text-center"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={line.discountPct}
+                  onChange={(e) => {
+                    const discountPct = e.target.value
+                    if (line.rateMode === 'total' && line.totalIncTax) {
+                      updateLine(line.key, { discountPct, rate: rateFromTotal(line.totalIncTax, line.qty, discountPct, line.gstRatePct, isGst) })
+                    } else {
+                      updateLine(line.key, { discountPct })
+                    }
+                  }}
+                />
+                <Select
+                  className="!w-20 shrink-0"
+                  value={line.gstRatePct}
+                  disabled={!isGst}
+                  onChange={(e) => {
+                    const gstRatePct = e.target.value
+                    if (line.rateMode === 'total' && line.totalIncTax) {
+                      updateLine(line.key, { gstRatePct, rate: rateFromTotal(line.totalIncTax, line.qty, line.discountPct, gstRatePct, isGst) })
+                    } else {
+                      updateLine(line.key, { gstRatePct })
+                    }
+                  }}
+                >
+                  {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
+                </Select>
+                <Input
+                  className="!w-20 shrink-0"
+                  maxLength={10}
+                  value={line.hsnCode}
+                  onChange={(e) => updateLine(line.key, { hsnCode: e.target.value })}
+                />
+                <span className="w-24 shrink-0 text-right text-sm money self-center">
+                  {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
+                </span>
+                {lines.length > 1 ? (
+                  <button
+                    type="button"
+                    className="w-8 shrink-0 flex items-center justify-center text-muted hover:text-danger self-center"
+                    onClick={() => removeLine(line.key)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <span className="w-8 shrink-0" />
+                )}
+              </div>
+            )
+          })}
+
+          {/* Add row — below items */}
+          <div className="px-3 py-2">
+            <Button type="button" variant="ghost" size="sm" onClick={addLine}>
+              <Plus className="h-4 w-4" /> Add row
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Notes + Totals */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card className="p-4">
+          <Field label="Notes" htmlFor="notes" hint="Printed at the bottom of the invoice.">
+            <Textarea id="notes" name="notes" placeholder="Terms, delivery details…" defaultValue={defaultValues?.notes ?? ''} />
+          </Field>
+        </Card>
+
+        <Card className="p-4">
+          <h3 className="mb-3 text-sm font-semibold">Totals</h3>
+          <div className="grid gap-1 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted">Taxable value</span>
+              <span className="money">₹{formatINR(totals.subTotal)}</span>
+            </div>
+            {totals.discountAmt.greaterThan(0) && (
+              <div className="flex justify-between">
+                <span className="text-muted">Discount given</span>
+                <span className="money">−₹{formatINR(totals.discountAmt)}</span>
+              </div>
+            )}
+            {isGst && (
+              interState ? (
+                <div className="flex justify-between">
+                  <span className="text-muted">IGST</span>
+                  <span className="money">₹{formatINR(totals.igstAmt)}</span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-muted">CGST</span>
+                    <span className="money">₹{formatINR(totals.cgstAmt)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">SGST</span>
+                    <span className="money">₹{formatINR(totals.sgstAmt)}</span>
+                  </div>
+                </>
+              )
+            )}
+            {!totals.roundOff.isZero() && (
+              <div className="flex justify-between">
+                <span className="text-muted">Round off</span>
+                <span className="money">₹{formatINR(totals.roundOff)}</span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-line pt-1 font-semibold text-base">
+              <span>Total</span>
+              <span className="money">₹{formatINR(totals.total)}</span>
+            </div>
+          </div>
+
+          <Button
+            type="submit"
+            className="mt-4 w-full"
+            disabled={pending || filledLines.length === 0}
+          >
+            {pending
+              ? 'Saving…'
+              : isGst
+              ? 'Create invoice'
+              : 'Create bill'}
+          </Button>
+          {filledLines.length === 0 && (
+            <p className="mt-1 text-xs text-muted text-center">
+              Add a description and rate to at least one row.
+            </p>
+          )}
+        </Card>
+      </div>
+    </form>
+  )
+}

@@ -1,0 +1,115 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { loanSchema, loanPaymentSchema } from '@/lib/schemas/loan'
+import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
+
+export async function createLoanAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = loanSchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
+  }
+
+  const d = parsed.data
+  let loanId = ''
+
+  await prisma.$transaction(async (tx) => {
+    const biz = await tx.business.update({
+      where: { id: business.id },
+      data: { nextLoanNo: { increment: 1 } },
+      select: { nextLoanNo: true, loanPrefix: true },
+    })
+    const loanNumber = `${biz.loanPrefix}${biz.nextLoanNo - 1}`
+
+    const loan = await tx.loan.create({
+      data: {
+        businessId: business.id,
+        number: loanNumber,
+        lenderName: d.lenderName,
+        principalAmt: String(d.principalAmt),
+        interestRate: String(d.interestRate),
+        disbursalDate: d.disbursalDate,
+        maturityDate: d.maturityDate ?? null,
+        emiAmt: d.emiAmt != null ? String(d.emiAmt) : null,
+        notes: d.notes ?? null,
+      },
+    })
+    loanId = loan.id
+  })
+
+  revalidatePath('/loans')
+  revalidatePath('/dashboard')
+  redirect(`/loans/${loanId}`)
+}
+
+export async function recordLoanPaymentAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = loanPaymentSchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
+  }
+
+  const d = parsed.data
+
+  const loan = await prisma.loan.findFirst({
+    where: { id: d.loanId, businessId: business.id },
+  })
+  if (!loan) return actionError('That loan no longer exists.')
+  if (loan.status === 'CLOSED') return actionError('This loan is already closed.')
+
+  await prisma.loanPayment.create({
+    data: {
+      loanId: d.loanId,
+      date: d.date,
+      amount: String(d.amount),
+      type: d.type,
+      mode: d.mode,
+      note: d.note ?? null,
+    },
+  })
+
+  revalidatePath(`/loans/${d.loanId}`)
+  return { status: 'success', message: 'Payment recorded.' }
+}
+
+export async function closeLoanAction(formData: FormData) {
+  const { business } = await requireBusiness()
+  const loanId = formData.get('loanId') as string
+
+  await prisma.loan.updateMany({
+    where: { id: loanId, businessId: business.id },
+    data: { status: 'CLOSED' },
+  })
+
+  revalidatePath(`/loans/${loanId}`)
+  revalidatePath('/loans')
+  revalidatePath('/dashboard')
+  redirect(`/loans/${loanId}`)
+}
+
+export async function deleteLoanAction(formData: FormData) {
+  const { business } = await requireBusiness()
+  const loanId = formData.get('loanId') as string
+
+  await prisma.loan.deleteMany({
+    where: { id: loanId, businessId: business.id },
+  })
+
+  revalidatePath('/loans')
+  revalidatePath('/dashboard')
+  redirect('/loans')
+}

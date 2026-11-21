@@ -1,0 +1,660 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Auth.js ----------
+
+model User {
+  id           String   @id @default(cuid())
+  name         String?
+  email        String   @unique
+  passwordHash String?
+  image        String?
+  createdAt    DateTime @default(now())
+
+  accounts    Account[]
+  sessions    Session[]
+  memberships Membership[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------- Tenancy ----------
+
+enum Role {
+  OWNER
+}
+
+model Business {
+  id               String   @id @default(cuid())
+  name             String
+  gstin            String?
+  stateCode        String // GST state code, e.g. "33" for Tamil Nadu
+  address          String?
+  phone            String?
+  email            String?
+  logoUrl          String?
+  invoicePrefix    String   @default("INV-")
+  nextInvoiceNo    Int      @default(1)
+  nonGstPrefix     String   @default("BOS-")
+  nextNonGstNo     Int      @default(1)
+  estimatePrefix   String   @default("EST-")
+  nextEstimateNo   Int      @default(1)
+  creditNotePrefix String   @default("CR-")
+  nextCreditNoteNo Int      @default(1)
+  debitNotePrefix  String   @default("DR-")
+  nextDebitNoteNo  Int      @default(1)
+  loanPrefix       String   @default("LOAN-")
+  nextLoanNo       Int      @default(1)
+  defaultPaymentTermsDays Int?
+  createdAt        DateTime @default(now())
+
+  memberships      Membership[]
+  parties          Party[]
+  items            Item[]
+  invoices         Invoice[]
+  payments         Payment[]
+  expenses         Expense[]
+  purchases        Purchase[]
+  purchasePayments PurchasePayment[]
+  stockLedger      StockLedger[]
+  estimates        Estimate[]
+  creditNotes      CreditNote[]
+  debitNotes       DebitNote[]
+  loans            Loan[]
+}
+
+model Membership {
+  id         String @id @default(cuid())
+  userId     String
+  businessId String
+  role       Role   @default(OWNER)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessId])
+}
+
+// ---------- Masters ----------
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+model Party {
+  id             String    @id @default(cuid())
+  businessId     String
+  type           PartyType @default(CUSTOMER)
+  name           String
+  phone          String?
+  email          String?
+  gstin          String?
+  stateCode      String?
+  billingAddress String?
+  openingBalance Decimal   @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime  @default(now())
+
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoices         Invoice[]
+  payments         Payment[]
+  purchases        Purchase[]
+  purchasePayments PurchasePayment[]
+  estimates        Estimate[]
+  creditNotes      CreditNote[]
+  debitNotes       DebitNote[]
+
+  @@index([businessId, name])
+}
+
+model Item {
+  id            String   @id @default(cuid())
+  businessId    String
+  name          String
+  hsnCode       String?
+  barcode       String?
+  unit          String   @default("PCS")
+  salePrice     Decimal  @db.Decimal(14, 2)
+  purchasePrice Decimal? @db.Decimal(14, 2)
+  gstRatePct    Decimal  @default(0) @db.Decimal(5, 2)
+  stockQty      Decimal  @default(0) @db.Decimal(14, 3)
+  lowStockAt    Decimal? @db.Decimal(14, 3)
+  createdAt     DateTime @default(now())
+
+  business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoiceLines  InvoiceLine[]
+  purchaseLines PurchaseLine[]
+  stockLedger   StockLedger[]
+
+  @@index([businessId, name])
+  @@index([businessId, barcode])
+}
+
+// ---------- Sales ----------
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+model Invoice {
+  id                 String        @id @default(cuid())
+  businessId         String
+  partyId            String?
+  number             String
+  isGst              Boolean       @default(true) // false = informal no-tax bill on its own number series
+  date               DateTime
+  dueDate            DateTime?
+  placeOfSupplyState String
+  isInterState       Boolean
+  subTotal           Decimal       @db.Decimal(14, 2)
+  discountAmt        Decimal       @default(0) @db.Decimal(14, 2)
+  cgstAmt            Decimal       @default(0) @db.Decimal(14, 2)
+  sgstAmt            Decimal       @default(0) @db.Decimal(14, 2)
+  igstAmt            Decimal       @default(0) @db.Decimal(14, 2)
+  roundOff           Decimal       @default(0) @db.Decimal(14, 2)
+  total              Decimal       @db.Decimal(14, 2)
+  amountPaid         Decimal       @default(0) @db.Decimal(14, 2)
+  status             InvoiceStatus @default(UNPAID)
+  notes              String?
+  createdAt          DateTime      @default(now())
+
+  business          Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party             Party?                @relation(fields: [partyId], references: [id])
+  lines             InvoiceLine[]
+  allocations       PaymentAllocation[]
+  creditAllocations CreditNoteAllocation[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model InvoiceLine {
+  id           String  @id @default(cuid())
+  invoiceId    String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal @db.Decimal(14, 3)
+  unit         String  @default("PCS")
+  rate         Decimal @db.Decimal(14, 2)
+  discountPct  Decimal @default(0) @db.Decimal(5, 2)
+  gstRatePct   Decimal @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal @db.Decimal(14, 2)
+  cgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal @db.Decimal(14, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  item    Item?   @relation(fields: [itemId], references: [id])
+
+  @@index([invoiceId])
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK
+  CHEQUE
+  OTHER
+}
+
+model Payment {
+  id         String      @id @default(cuid())
+  businessId String
+  partyId    String?
+  date       DateTime
+  amount     Decimal     @db.Decimal(14, 2)
+  mode       PaymentMode @default(CASH)
+  reference  String?
+  notes      String?
+  createdAt  DateTime    @default(now())
+
+  business    Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party       Party?              @relation(fields: [partyId], references: [id])
+  allocations PaymentAllocation[]
+
+  @@index([businessId, date])
+  @@index([businessId, partyId])
+}
+
+model PaymentAllocation {
+  id        String  @id @default(cuid())
+  paymentId String
+  invoiceId String
+  amount    Decimal @db.Decimal(14, 2)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, invoiceId])
+  @@index([invoiceId])
+}
+
+// ---------- Purchases ----------
+
+/// Goods bought from a supplier. Mirrors Invoice, but the money is owed by us.
+model Purchase {
+  id           String        @id @default(cuid())
+  businessId   String
+  partyId      String
+  billNo       String // the supplier's own bill number
+  date         DateTime
+  dueDate      DateTime?
+  isInterState Boolean
+  subTotal     Decimal       @db.Decimal(14, 2)
+  cgstAmt      Decimal       @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal       @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal       @default(0) @db.Decimal(14, 2)
+  roundOff     Decimal       @default(0) @db.Decimal(14, 2)
+  total        Decimal       @db.Decimal(14, 2)
+  amountPaid   Decimal       @default(0) @db.Decimal(14, 2)
+  status       InvoiceStatus @default(UNPAID)
+  notes        String?
+  createdAt    DateTime      @default(now())
+
+  business          Business                     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party             Party                        @relation(fields: [partyId], references: [id])
+  lines             PurchaseLine[]
+  allocations       PurchasePaymentAllocation[]
+  debitAllocations  DebitNoteAllocation[]
+
+  @@unique([businessId, partyId, billNo])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model PurchaseLine {
+  id           String  @id @default(cuid())
+  purchaseId   String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal @db.Decimal(14, 3)
+  unit         String  @default("PCS")
+  rate         Decimal @db.Decimal(14, 2)
+  gstRatePct   Decimal @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal @db.Decimal(14, 2)
+  cgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal @db.Decimal(14, 2)
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  item     Item?    @relation(fields: [itemId], references: [id])
+
+  @@index([purchaseId])
+}
+
+/// Money we paid a supplier.
+model PurchasePayment {
+  id         String      @id @default(cuid())
+  businessId String
+  partyId    String
+  date       DateTime
+  amount     Decimal     @db.Decimal(14, 2)
+  mode       PaymentMode @default(CASH)
+  reference  String?
+  notes      String?
+  createdAt  DateTime    @default(now())
+
+  business    Business                     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party       Party                        @relation(fields: [partyId], references: [id])
+  allocations PurchasePaymentAllocation[]
+
+  @@index([businessId, date])
+  @@index([businessId, partyId])
+}
+
+model PurchasePaymentAllocation {
+  id         String  @id @default(cuid())
+  paymentId  String
+  purchaseId String
+  amount     Decimal @db.Decimal(14, 2)
+
+  payment  PurchasePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  purchase Purchase        @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, purchaseId])
+  @@index([purchaseId])
+}
+
+// ---------- Expenses ----------
+
+model Expense {
+  id         String      @id @default(cuid())
+  businessId String
+  date       DateTime
+  category   String
+  amount     Decimal     @db.Decimal(14, 2)
+  mode       PaymentMode @default(CASH)
+  note       String?
+  createdAt  DateTime    @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, date])
+}
+
+// ---------- Stock ----------
+
+enum StockReason {
+  OPENING
+  SALE
+  PURCHASE
+  SALES_RETURN
+  PURCHASE_RETURN
+  ADJUSTMENT
+}
+
+model StockLedger {
+  id         String      @id @default(cuid())
+  businessId String
+  itemId     String
+  date       DateTime
+  qtyDelta   Decimal     @db.Decimal(14, 3)
+  reason     StockReason
+  refType    String?
+  refId      String?
+  createdAt  DateTime    @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, itemId, date])
+}
+
+// ---------- Estimates ----------
+
+enum EstimateStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  EXPIRED
+}
+
+model Estimate {
+  id           String         @id @default(cuid())
+  businessId   String
+  partyId      String
+  number       String
+  date         DateTime
+  validUntil   DateTime?
+  status       EstimateStatus @default(DRAFT)
+  isGst        Boolean        @default(false)
+  isInterState Boolean        @default(false)
+  notes        String?
+  subTotal     Decimal        @db.Decimal(14, 2)
+  discountAmt  Decimal        @default(0) @db.Decimal(14, 2)
+  cgstAmt      Decimal        @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal        @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal        @default(0) @db.Decimal(14, 2)
+  roundOff     Decimal        @default(0) @db.Decimal(14, 2)
+  total        Decimal        @db.Decimal(14, 2)
+  createdAt    DateTime       @default(now())
+
+  business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party    Party          @relation(fields: [partyId], references: [id])
+  lines    EstimateLine[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+}
+
+model EstimateLine {
+  id           String   @id @default(cuid())
+  estimateId   String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal  @db.Decimal(14, 3)
+  unit         String   @default("PCS")
+  rate         Decimal  @db.Decimal(14, 2)
+  discountPct  Decimal  @default(0) @db.Decimal(5, 2)
+  gstRatePct   Decimal  @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal  @db.Decimal(14, 2)
+  cgstAmt      Decimal  @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal  @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal  @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal  @db.Decimal(14, 2)
+
+  estimate Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+
+  @@index([estimateId])
+}
+
+// ---------- Credit Notes (sales returns) ----------
+
+enum CreditNoteStatus {
+  ISSUED
+  PARTIAL
+  APPLIED
+}
+
+model CreditNote {
+  id            String           @id @default(cuid())
+  businessId    String
+  partyId       String
+  number        String
+  date          DateTime
+  invoiceId     String? // original invoice reference, optional
+  reason        String?
+  isGst         Boolean          @default(false)
+  isInterState  Boolean          @default(false)
+  subTotal      Decimal          @db.Decimal(14, 2)
+  cgstAmt       Decimal          @default(0) @db.Decimal(14, 2)
+  sgstAmt       Decimal          @default(0) @db.Decimal(14, 2)
+  igstAmt       Decimal          @default(0) @db.Decimal(14, 2)
+  total         Decimal          @db.Decimal(14, 2)
+  amountApplied Decimal          @default(0) @db.Decimal(14, 2)
+  status        CreditNoteStatus @default(ISSUED)
+  createdAt     DateTime         @default(now())
+
+  business    Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party       Party                 @relation(fields: [partyId], references: [id])
+  lines       CreditNoteLine[]
+  allocations CreditNoteAllocation[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model CreditNoteAllocation {
+  id           String  @id @default(cuid())
+  creditNoteId String
+  invoiceId    String
+  amount       Decimal @db.Decimal(14, 2)
+
+  creditNote CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  invoice    Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([creditNoteId, invoiceId])
+  @@index([invoiceId])
+}
+
+model CreditNoteLine {
+  id           String     @id @default(cuid())
+  creditNoteId String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal    @db.Decimal(14, 3)
+  unit         String     @default("PCS")
+  rate         Decimal    @db.Decimal(14, 2)
+  gstRatePct   Decimal    @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal    @db.Decimal(14, 2)
+  cgstAmt      Decimal    @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal    @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal    @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal    @db.Decimal(14, 2)
+
+  creditNote CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+
+  @@index([creditNoteId])
+}
+
+// ---------- Debit Notes (purchase returns) ----------
+
+enum DebitNoteStatus {
+  ISSUED
+  PARTIAL
+  APPLIED
+}
+
+model DebitNote {
+  id            String          @id @default(cuid())
+  businessId    String
+  partyId       String
+  number        String
+  date          DateTime
+  purchaseId    String? // original purchase reference, optional
+  reason        String?
+  isGst         Boolean         @default(false)
+  isInterState  Boolean         @default(false)
+  subTotal      Decimal         @db.Decimal(14, 2)
+  cgstAmt       Decimal         @default(0) @db.Decimal(14, 2)
+  sgstAmt       Decimal         @default(0) @db.Decimal(14, 2)
+  igstAmt       Decimal         @default(0) @db.Decimal(14, 2)
+  total         Decimal         @db.Decimal(14, 2)
+  amountApplied Decimal         @default(0) @db.Decimal(14, 2)
+  status        DebitNoteStatus @default(ISSUED)
+  createdAt     DateTime        @default(now())
+
+  business    Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party       Party                @relation(fields: [partyId], references: [id])
+  lines       DebitNoteLine[]
+  allocations DebitNoteAllocation[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model DebitNoteAllocation {
+  id          String  @id @default(cuid())
+  debitNoteId String
+  purchaseId  String
+  amount      Decimal @db.Decimal(14, 2)
+
+  debitNote DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
+  purchase  Purchase  @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@unique([debitNoteId, purchaseId])
+  @@index([purchaseId])
+}
+
+model DebitNoteLine {
+  id           String    @id @default(cuid())
+  debitNoteId  String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal   @db.Decimal(14, 3)
+  unit         String    @default("PCS")
+  rate         Decimal   @db.Decimal(14, 2)
+  gstRatePct   Decimal   @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal   @db.Decimal(14, 2)
+  cgstAmt      Decimal   @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal   @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal   @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal   @db.Decimal(14, 2)
+
+  debitNote DebitNote @relation(fields: [debitNoteId], references: [id], onDelete: Cascade)
+
+  @@index([debitNoteId])
+}
+
+// ---------- Loans ----------
+
+enum LoanStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum LoanPaymentType {
+  EMI
+  INTEREST
+  PRINCIPAL
+  OTHER
+}
+
+model Loan {
+  id            String      @id @default(cuid())
+  businessId    String
+  number        String
+  lenderName    String
+  principalAmt  Decimal     @db.Decimal(14, 2)
+  interestRate  Decimal     @default(0) @db.Decimal(5, 2) // annual %
+  disbursalDate DateTime
+  maturityDate  DateTime?
+  emiAmt        Decimal?    @db.Decimal(14, 2)
+  notes         String?
+  status        LoanStatus  @default(ACTIVE)
+  createdAt     DateTime    @default(now())
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments LoanPayment[]
+
+  @@unique([businessId, number])
+  @@index([businessId])
+}
+
+model LoanPayment {
+  id        String          @id @default(cuid())
+  loanId    String
+  date      DateTime
+  amount    Decimal         @db.Decimal(14, 2)
+  type      LoanPaymentType
+  mode      PaymentMode     @default(CASH)
+  note      String?
+  createdAt DateTime        @default(now())
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+}

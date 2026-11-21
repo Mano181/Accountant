@@ -1,0 +1,14 @@
+import { PageHeader, LinkButton } from '@/components/ui'
+import { TablePageSkeleton } from '@/components/skeletons'
+
+export default function Loading() {
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title="Estimates"
+        action={<LinkButton href="/estimates/new">New estimate</LinkButton>}
+      />
+      <TablePageSkeleton columns={6} />
+    </div>
+  )
+}

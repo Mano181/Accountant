@@ -1,0 +1,105 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { partySchema } from '@/lib/schemas/party'
+import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
+
+export async function createPartyAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = partySchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError(
+      'Please correct the highlighted fields.',
+      fieldErrorsFrom(parsed.error),
+    )
+  }
+
+  const d = parsed.data
+  await prisma.party.create({
+    data: {
+      businessId: business.id,
+      type: d.type,
+      name: d.name,
+      phone: d.phone ?? null,
+      email: d.email ?? null,
+      gstin: d.gstin?.toUpperCase() ?? null,
+      stateCode: d.stateCode ?? null,
+      billingAddress: d.billingAddress ?? null,
+      openingBalance: String(d.openingBalance),
+    },
+  })
+
+  revalidatePath('/parties')
+  redirect('/parties')
+}
+
+export async function updatePartyAction(
+  partyId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = partySchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError(
+      'Please correct the highlighted fields.',
+      fieldErrorsFrom(parsed.error),
+    )
+  }
+
+  const d = parsed.data
+  const result = await prisma.party.updateMany({
+    where: { id: partyId, businessId: business.id },
+    data: {
+      type: d.type,
+      name: d.name,
+      phone: d.phone ?? null,
+      email: d.email ?? null,
+      gstin: d.gstin?.toUpperCase() ?? null,
+      stateCode: d.stateCode ?? null,
+      billingAddress: d.billingAddress ?? null,
+      openingBalance: String(d.openingBalance),
+    },
+  })
+
+  if (result.count === 0) {
+    return actionError('That party no longer exists.')
+  }
+
+  revalidatePath('/parties')
+  redirect('/parties')
+}
+
+export async function deletePartyAction(formData: FormData) {
+  const { business } = await requireBusiness()
+  const partyId = formData.get('partyId') as string
+
+  const [invoiceCount, purchaseCount, paymentCount, purchasePaymentCount, creditNoteCount, debitNoteCount, estimateCount] =
+    await Promise.all([
+      prisma.invoice.count({ where: { partyId, businessId: business.id } }),
+      prisma.purchase.count({ where: { partyId, businessId: business.id } }),
+      prisma.payment.count({ where: { partyId, businessId: business.id } }),
+      prisma.purchasePayment.count({ where: { partyId, businessId: business.id } }),
+      prisma.creditNote.count({ where: { partyId, businessId: business.id } }),
+      prisma.debitNote.count({ where: { partyId, businessId: business.id } }),
+      prisma.estimate.count({ where: { partyId, businessId: business.id } }),
+    ])
+
+  if (invoiceCount + purchaseCount + paymentCount + purchasePaymentCount + creditNoteCount + debitNoteCount + estimateCount > 0) {
+    redirect(`/parties/${partyId}?error=has-invoices`)
+  }
+
+  await prisma.party.deleteMany({ where: { id: partyId, businessId: business.id } })
+  revalidatePath('/parties')
+  redirect('/parties')
+}

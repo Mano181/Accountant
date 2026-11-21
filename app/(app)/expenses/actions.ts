@@ -1,0 +1,93 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { expenseSchema } from '@/lib/schemas/expense'
+import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
+
+export async function createExpenseAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = expenseSchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError(
+      'Please correct the highlighted fields.',
+      fieldErrorsFrom(parsed.error),
+    )
+  }
+
+  const d = parsed.data
+
+  await prisma.expense.create({
+    data: {
+      businessId: business.id,
+      date: d.date,
+      category: d.category,
+      amount: d.amount.toFixed(2),
+      mode: d.mode,
+      note: d.note ?? null,
+    },
+  })
+
+  revalidatePath('/expenses')
+  revalidatePath('/dashboard')
+  redirect('/expenses?success=expense-saved')
+}
+
+export async function updateExpenseAction(
+  expenseId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { business } = await requireBusiness()
+
+  const raw = Object.fromEntries(formData)
+  const parsed = expenseSchema.safeParse(raw)
+  if (!parsed.success) {
+    return actionError(
+      'Please correct the highlighted fields.',
+      fieldErrorsFrom(parsed.error),
+    )
+  }
+
+  const d = parsed.data
+
+  const existing = await prisma.expense.findFirst({
+    where: { id: expenseId, businessId: business.id },
+  })
+  if (!existing) return actionError('Expense not found.')
+
+  await prisma.expense.update({
+    where: { id: expenseId },
+    data: {
+      date: d.date,
+      category: d.category,
+      amount: d.amount.toFixed(2),
+      mode: d.mode,
+      note: d.note ?? null,
+    },
+  })
+
+  revalidatePath('/expenses')
+  revalidatePath('/dashboard')
+  redirect('/expenses?success=expense-saved')
+}
+
+export async function deleteExpenseAction(formData: FormData) {
+  const { business } = await requireBusiness()
+  const expenseId = formData.get('expenseId') as string
+
+  await prisma.expense.deleteMany({
+    where: { id: expenseId, businessId: business.id },
+  })
+
+  revalidatePath('/expenses')
+  revalidatePath('/dashboard')
+  redirect('/expenses?success=expense-deleted')
+}

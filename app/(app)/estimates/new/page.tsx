@@ -1,0 +1,58 @@
+import { requireBusiness } from '@/lib/tenant'
+import { prisma } from '@/lib/db'
+import { createEstimateAction } from '../actions'
+import { DocumentLinesForm } from '@/components/document-lines-form'
+import { PageHeader, EmptyState, LinkButton } from '@/components/ui'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'New estimate — Accountant' }
+
+export default async function NewEstimatePage() {
+  const { business } = await requireBusiness()
+
+  const customers = await prisma.party.findMany({
+    where: { businessId: business.id, type: { in: ['CUSTOMER', 'BOTH'] } },
+    orderBy: { name: 'asc' },
+  })
+
+  const items = await prisma.item.findMany({
+    where: { businessId: business.id },
+    orderBy: { name: 'asc' },
+  })
+
+  const today = new Date().toISOString().slice(0, 10)
+
+  if (customers.length === 0) {
+    return (
+      <div>
+        <PageHeader title="New estimate" />
+        <EmptyState
+          title="Add a customer first"
+          description="An estimate needs a customer. Add one and come back."
+          action={<LinkButton href="/parties/new" variant="secondary">Add a customer</LinkButton>}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <PageHeader title="New estimate" />
+      <DocumentLinesForm
+        kind="estimate"
+        action={createEstimateAction}
+        parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
+        items={items.map((i) => ({
+          id: i.id,
+          name: i.name,
+          hsnCode: i.hsnCode ?? '',
+          unit: i.unit,
+          salePrice: String(i.salePrice),
+          gstRatePct: String(i.gstRatePct),
+        }))}
+        businessStateCode={business.stateCode}
+        today={today}
+      />
+    </div>
+  )
+}
