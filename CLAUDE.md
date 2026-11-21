@@ -19,14 +19,14 @@ After code changes, rebuild with the same command. The `migrate` service runs `p
 **This DB holds live business data.** Before any schema migration or data script, take a dump and run the health check:
 
 ```bash
-docker compose exec -T db pg_dump -U accountant -Fc accountant_v2 > backups/manual-$(date +%Y%m%d-%H%M%S).dump
+docker compose exec -T db pg_dump -U accountant -Fc accountant_dev > backups/manual-$(date +%Y%m%d-%H%M%S).dump
 npx tsx prisma/health-check.ts          # read-only; exit 1 if balances/stock are inconsistent
 # restore into a scratch DB (never straight over live):
 docker compose exec -T db psql -U accountant -d postgres -c "CREATE DATABASE restore_drill;"
 docker compose exec -T db pg_restore -U accountant -d restore_drill --no-owner < backups/<file>.dump
 ```
 
-The `backup` service writes `backups/daily-*.dump` (14 kept) and `weekly-*.dump` (8 kept). `backups/` and `ExcelSheet/` are git-ignored because they contain real data. The app has a Docker healthcheck on `GET /api/health`. Git is initialised; commit per phase of the improvement plan in `~/.claude/plans/`.
+The `backup` service writes `backups/daily-<db>-*.dump` (14 kept) and `weekly-*.dump` (8 kept). `backups/` and `ExcelSheet/` are git-ignored because they contain real data. The app has a Docker healthcheck on `GET /api/health`. Git is initialised; commit per phase of the improvement plan in `~/.claude/plans/`.
 
 Local scripts (tests, seed, one-off scripts in `prisma/`) run on the host and reach the Docker DB on `localhost:5433` through `.env`.
 
