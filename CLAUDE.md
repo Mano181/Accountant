@@ -11,10 +11,22 @@ GST billing, inventory and finance app for small Indian businesses (Vyapar-style
 The app runs in **Docker**, not a local dev server:
 
 ```bash
-docker compose up -d --build     # db (host port 5433) → migrate (prisma db push) → app on :3000
+docker compose up -d --build     # db (127.0.0.1:5433) → migrate (prisma migrate deploy) → app on :3000, plus a nightly backup service
 ```
 
-After code changes, rebuild with the same command. The `migrate` service runs `prisma db push`, so it syncs the schema without applying the files in `prisma/migrations/`. For schema changes, still create a migration locally with `npm run db:migrate` so the history stays in step.
+After code changes, rebuild with the same command. The `migrate` service runs `prisma migrate deploy`, so **every schema change needs a migration file** (`npm run db:migrate` locally, against the Docker DB). Never use `db push` on the live DB.
+
+**This DB holds live business data.** Before any schema migration or data script, take a dump and run the health check:
+
+```bash
+docker compose exec -T db pg_dump -U accountant -Fc accountant_v2 > backups/manual-$(date +%Y%m%d-%H%M%S).dump
+npx tsx prisma/health-check.ts          # read-only; exit 1 if balances/stock are inconsistent
+# restore into a scratch DB (never straight over live):
+docker compose exec -T db psql -U accountant -d postgres -c "CREATE DATABASE restore_drill;"
+docker compose exec -T db pg_restore -U accountant -d restore_drill --no-owner < backups/<file>.dump
+```
+
+The `backup` service writes `backups/daily-*.dump` (14 kept) and `weekly-*.dump` (8 kept). `backups/` and `ExcelSheet/` are git-ignored because they contain real data. The app has a Docker healthcheck on `GET /api/health`. Git is initialised; commit per phase of the improvement plan in `~/.claude/plans/`.
 
 Local scripts (tests, seed, one-off scripts in `prisma/`) run on the host and reach the Docker DB on `localhost:5433` through `.env`.
 
@@ -55,11 +67,11 @@ All npm scripts set `NODE_OPTIONS=--no-experimental-webstorage`; keep that if yo
 
 **Payments.** Party-level payments spread oldest-first through `allocateInOrder` (`lib/allocation.ts`). They are all-or-nothing in one transaction, and the amount is checked against the total due read inside that transaction.
 
-**Stock.** Stock changes only through `StockLedger` rows plus the cached `Item.stockQty`, both in the same transaction. Purchases update cost using a weighted average. Stock may go negative on sale.
+**Stock.** Stock changes only through `StockLedger` rows plus the cached `Item.stockQty`, both in the same transaction. Purchases update cost using a weighted average. **Current code blocks a sale when stock is short** (`StockError`/`InvoiceStockError`), but the agreed direction is to allow negative stock with a warning (improvement plan, phase 1d).
 
 **Numbering.** Invoice numbers come from a counter on the `Business` row, incremented inside the create transaction. GST and non-GST bills have separate series whose prefixes can't clash. Numbers aren't reused after a cancel.
 
-**Balances and reports.** `lib/balances.ts` covers party/supplier outstanding and statements and total receivable/payable. A supplier's opening balance counts as payable, a customer's as receivable, and a party statement's closing balance must equal `partyOutstanding`. Report logic lives in `lib/gstr1.ts`, `lib/gstr3b.ts`, `lib/reports.ts` (P&L, balance sheet, Indian FY helpers) and `lib/einvoice.ts`. CSV exports (`app/api/*/csv`, GSTR-1) must defuse formula injection.
+**Balances and reports.** `lib/balances.ts` covers party/supplier outstanding and statements and total receivable/payable. A supplier's opening balance counts as payable, a customer's as receivable, and a party statement's closing balance must equal `partyOutstanding`. Report logic lives in `lib/gstr1.ts`, `lib/gstr3b.ts`, `lib/reports.ts` (P&L, balance sheet, Indian FY helpers) and `lib/einvoice.ts`. CSV exports must defuse formula injection: only `lib/gstr1.ts` (`csvCell`) does; the invoices/purchases/expenses CSV routes do not yet (plan phase 1f).
 
 **Invoice creation** is shared by the Server Action and the offline-sync API route through `createInvoiceCore` in `lib/create-invoice.ts`. Change it there, not in each caller.
 

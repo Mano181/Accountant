@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: accountant
       POSTGRES_DB: accountant_v2
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - db_data_v2:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
     build:
       context: .
       target: builder
-    command: ["./node_modules/.bin/prisma", "db", "push"]
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
     environment:
       DATABASE_URL: postgresql://accountant:accountant@db:5432/accountant_v2
     depends_on:
@@ -34,13 +34,32 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgresql://accountant:accountant@db:5432/accountant_v2
-      AUTH_SECRET: ${AUTH_SECRET}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET must be set in .env}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://$$(hostname):3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  backup:
+    image: postgres:16-alpine
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGPASSWORD: accountant
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
