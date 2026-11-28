@@ -122,7 +122,9 @@ export async function supplierStatement(
   const party = await prisma.party.findFirst({ where: { id: partyId, businessId } })
   if (!party) return { opening: new Decimal(0), rows: [], closing: new Decimal(0) }
 
-  const opening = money(party.openingBalance).negated()
+  // Positive means we owe the supplier, like the bills below. Only a pure supplier carries an opening balance,
+  // which is the same rule supplierOutstanding uses, so the statement's closing equals the supplier's dues.
+  const opening = party.type === 'SUPPLIER' ? money(party.openingBalance) : new Decimal(0)
 
   const purchases = await prisma.purchase.findMany({
     where: { partyId, businessId, status: { not: 'CANCELLED' } },
@@ -259,7 +261,8 @@ export async function supplierOutstanding(
   const map = new Map<string, Decimal>()
 
   for (const party of parties) {
-    const opening = party.type === 'SUPPLIER' ? money(party.openingBalance).negated() : new Decimal(0)
+    // A supplier's opening balance is money we owe, so it counts as outstanding (positive), like unpaid bills
+    const opening = party.type === 'SUPPLIER' ? money(party.openingBalance) : new Decimal(0)
     map.set(party.id, opening)
   }
 

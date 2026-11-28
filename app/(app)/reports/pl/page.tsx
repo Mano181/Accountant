@@ -1,6 +1,7 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { profitAndLoss, indianFYStart, indianFYEnd, fyLabel } from '@/lib/reports'
 import { formatINR, money } from '@/lib/gst'
+import { todayIST } from '@/lib/dates'
 import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -12,7 +13,7 @@ export default async function PLPage(
   const { from: fromStr, to: toStr } = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
-  const now = new Date()
+  const now = todayIST()
   const defaultFrom = indianFYStart(now)
   const defaultTo = indianFYEnd(now)
 
@@ -70,24 +71,17 @@ export default async function PLPage(
         </Table>
       </Card>
 
-      {/* Cost of sales */}
+      {/* Cost of goods sold */}
       <Card>
-        <CardHeader title="Cost of sales" />
+        <CardHeader
+          title="Cost of goods sold"
+          description="What the goods you sold cost you, taken from your stock records."
+        />
         <Table>
           <tbody>
             <tr className="hover:bg-canvas">
-              <Td>Gross purchases (ex-GST)</Td>
-              <Td numeric>₹{formatINR(pl.grossPurchases)}</Td>
-            </tr>
-            {pl.purchaseReturns.greaterThan(0) && (
-              <tr className="hover:bg-canvas">
-                <Td className="text-muted">Less: Purchase returns (debit notes)</Td>
-                <Td numeric className="text-muted">−₹{formatINR(pl.purchaseReturns)}</Td>
-              </tr>
-            )}
-            <tr className="font-semibold border-t border-line">
-              <Td>Net purchases</Td>
-              <Td numeric>₹{formatINR(pl.netPurchases)}</Td>
+              <Td>Cost of goods sold</Td>
+              <Td numeric>₹{formatINR(pl.costOfGoodsSold)}</Td>
             </tr>
           </tbody>
         </Table>
@@ -108,26 +102,71 @@ export default async function PLPage(
         )}
       </Card>
 
-      {/* Operating expenses */}
-      {pl.expensesByCategory.length > 0 && (
-        <Card>
-          <CardHeader title="Operating expenses" />
-          <Table>
-            <tbody>
-              {pl.expensesByCategory.map((e) => (
-                <tr key={e.category} className="hover:bg-canvas">
-                  <Td>{e.category}</Td>
-                  <Td numeric>₹{formatINR(e.amount)}</Td>
-                </tr>
-              ))}
-              <tr className="font-semibold border-t border-line">
-                <Td>Total expenses</Td>
-                <Td numeric>₹{formatINR(pl.totalExpenses)}</Td>
+      {/* Running costs and other items */}
+      <Card>
+        <CardHeader title="Expenses and other items" />
+        <Table>
+          <tbody>
+            {pl.expensesByCategory.map((e) => (
+              <tr key={e.category} className="hover:bg-canvas">
+                <Td>{e.category}</Td>
+                <Td numeric>−₹{formatINR(e.amount)}</Td>
               </tr>
-            </tbody>
-          </Table>
-        </Card>
-      )}
+            ))}
+            {pl.loanInterest.greaterThan(0) && (
+              <tr className="hover:bg-canvas">
+                <Td>Loan interest</Td>
+                <Td numeric>−₹{formatINR(pl.loanInterest)}</Td>
+              </tr>
+            )}
+            {!pl.ineligibleGst.isZero() && (
+              <tr className="hover:bg-canvas">
+                <Td>
+                  GST you cannot claim
+                  <span className="block text-xs text-muted">On bills from suppliers without a GSTIN.</span>
+                </Td>
+                <Td numeric>−₹{formatINR(pl.ineligibleGst)}</Td>
+              </tr>
+            )}
+            {!pl.stockCorrections.isZero() && (
+              <tr className="hover:bg-canvas">
+                <Td>
+                  Stock corrections
+                  <span className="block text-xs text-muted">Differences found when counting stock.</span>
+                </Td>
+                <Td numeric className={pl.stockCorrections.isNegative() ? '' : 'text-positive'}>
+                  {pl.stockCorrections.isNegative() ? '−' : '+'}₹{formatINR(pl.stockCorrections.abs())}
+                </Td>
+              </tr>
+            )}
+            {!pl.roundOff.isZero() && (
+              <tr className="hover:bg-canvas">
+                <Td className="text-muted">Rounding on invoices and bills</Td>
+                <Td numeric className="text-muted">{pl.roundOff.isNegative() ? '−' : '+'}₹{formatINR(pl.roundOff.abs())}</Td>
+              </tr>
+            )}
+          </tbody>
+        </Table>
+      </Card>
+
+      {/* How stock moved */}
+      <Card>
+        <CardHeader title="How your stock moved" description="Stock value at cost over this period." />
+        <Table>
+          <tbody>
+            <tr className="hover:bg-canvas"><Td>Opening stock</Td><Td numeric>₹{formatINR(pl.openingStock)}</Td></tr>
+            <tr className="hover:bg-canvas"><Td>Add: purchases, less returns to suppliers</Td><Td numeric>+₹{formatINR(pl.purchases)}</Td></tr>
+            {!pl.newOpeningStock.isZero() && (
+              <tr className="hover:bg-canvas"><Td>Add: stock entered for new items</Td><Td numeric>+₹{formatINR(pl.newOpeningStock)}</Td></tr>
+            )}
+            {!pl.stockCorrections.isZero() && (
+              <tr className="hover:bg-canvas"><Td>Stock corrections</Td><Td numeric>{pl.stockCorrections.isNegative() ? '−' : '+'}₹{formatINR(pl.stockCorrections.abs())}</Td></tr>
+            )}
+            <tr className="hover:bg-canvas"><Td>Less: cost of goods sold</Td><Td numeric>−₹{formatINR(pl.costOfGoodsSold)}</Td></tr>
+            <tr className="font-semibold border-t border-line"><Td>Closing stock</Td><Td numeric>₹{formatINR(pl.closingStock)}</Td></tr>
+          </tbody>
+        </Table>
+      </Card>
 
       {/* Net profit */}
       <Card className="p-4">

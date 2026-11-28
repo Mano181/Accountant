@@ -5,9 +5,10 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { paymentPosting } from '@/lib/accounts'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
-import { moveStock } from '@/lib/stock'
+import { moveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { invoiceSchema } from '@/lib/schemas/invoice'
 import { paymentSchema, partyPaymentSchema } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -116,6 +117,7 @@ export async function recordPaymentAction(
           date: d.date,
           amount: String(d.amount),
           mode: d.mode,
+          ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
           reference: d.reference ?? null,
         },
       })
@@ -193,6 +195,7 @@ export async function receivePartyPaymentAction(
         date: d.date,
         amount: String(d.amount),
         mode: d.mode,
+        ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
         reference: d.reference ?? null,
       },
     })
@@ -242,18 +245,13 @@ export async function deleteInvoiceAction(formData: FormData) {
 
     // Reverse stock
     const today = todayIST()
-    for (const line of invoice.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        qtyDelta: line.qty.toString(),
-        date: today,
-        reason: 'ADJUSTMENT',
-        refType: 'INVOICE_CANCELLED',
-        refId: invoiceId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: invoiceId,
+      refTypes: STOCK_FAMILIES.invoice,
+      reversalRefType: 'INVOICE_CANCELLED',
+      date: today,
+    })
 
     // Remove payment and credit note allocations (freed back to unallocated)
     await tx.paymentAllocation.deleteMany({ where: { invoiceId } })
@@ -313,6 +311,7 @@ export async function bulkMarkPaidAction(formData: FormData) {
           date: today,
           amount: remaining.toFixed(2),
           mode: 'CASH',
+          ...(await paymentPosting(tx, business.id, 'CASH', null)),
         },
       })
       await tx.paymentAllocation.create({
@@ -399,18 +398,13 @@ export async function updateInvoiceAction(
   const today = todayIST()
   await prisma.$transaction(async (tx) => {
     // Reverse stock for old lines
-    for (const line of existing.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        qtyDelta: line.qty.toString(),
-        date: today,
-        reason: 'ADJUSTMENT',
-        refType: 'INVOICE_EDITED',
-        refId: invoiceId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: invoiceId,
+      refTypes: STOCK_FAMILIES.invoice,
+      reversalRefType: 'INVOICE_EDITED',
+      date: today,
+    })
 
     // Delete old lines
     await tx.invoiceLine.deleteMany({ where: { invoiceId } })

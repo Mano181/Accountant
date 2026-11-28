@@ -25,6 +25,10 @@ const MESSAGES: Record<string, string> = {
   'invoices-marked-paid': 'Selected invoices marked as paid.',
   'staff-reset': 'Password reset. They must change it when they sign in.',
   'staff-removed': 'Staff member removed.',
+  'opening-saved': 'Opening balance saved.',
+  'cheque-deposited': 'Cheque marked as deposited.',
+  'cheque-cleared': 'Cheque cleared. It now counts as money in the bank.',
+  'cheque-bounced': 'Cheque bounced. The invoice it paid is due again.',
 }
 
 // Errors that can come from any page (the rest are shown by the page itself)

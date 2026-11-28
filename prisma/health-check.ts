@@ -6,6 +6,7 @@
 import 'dotenv/config'
 import { prisma } from '../lib/db'
 import { partyOutstanding, partyStatement } from '../lib/balances'
+import { balanceSheet } from '../lib/reports'
 
 type Row = Record<string, unknown>
 let problems = 0
@@ -79,6 +80,25 @@ async function main() {
       WHERE it."stockQty" <> COALESCE(l.s,0)`),
   )
 
+  report(
+    'Item.stockValue equals the value total of the StockLedger',
+    await prisma.$queryRawUnsafe<Row[]>(`
+      SELECT it.name, it."businessId", it."stockValue"::text AS cached, COALESCE(l.s,0)::text AS ledger
+      FROM "Item" it
+      LEFT JOIN (SELECT "itemId", SUM("valueDelta") s FROM "StockLedger" GROUP BY 1) l ON l."itemId" = it.id
+      WHERE ABS(it."stockValue" - COALESCE(l.s,0)) > 0.01`),
+  )
+
+  report(
+    'Every payment, expense and loan flow is posted to an account',
+    await prisma.$queryRawUnsafe<Row[]>(`
+      SELECT 'Payment' AS kind, id, amount::text FROM "Payment" WHERE "accountId" IS NULL
+      UNION ALL SELECT 'PurchasePayment', id, amount::text FROM "PurchasePayment" WHERE "accountId" IS NULL
+      UNION ALL SELECT 'Expense', id, amount::text FROM "Expense" WHERE "accountId" IS NULL
+      UNION ALL SELECT 'LoanPayment', id, amount::text FROM "LoanPayment" WHERE "accountId" IS NULL
+      UNION ALL SELECT 'Loan', id, "principalAmt"::text FROM "Loan" WHERE "accountId" IS NULL`),
+  )
+
   // Informational only (negative stock is allowed by design — shown for awareness)
   const neg = await prisma.$queryRawUnsafe<Row[]>(
     `SELECT name, "stockQty"::text FROM "Item" WHERE "stockQty" < 0 ORDER BY "stockQty" LIMIT 20`,
@@ -101,6 +121,17 @@ async function main() {
     }
   }
   report('Party statement closing equals partyOutstanding', mismatches)
+
+  // The balance sheet must balance for every business: assets = liabilities + capital
+  const unbalanced: Row[] = []
+  const tomorrow = new Date(Date.now() + 36 * 60 * 60 * 1000)
+  for (const biz of businesses) {
+    const bs = await balanceSheet(biz.id, tomorrow)
+    if (!bs.balanced) {
+      unbalanced.push({ business: biz.name, assets: bs.totalAssets.toFixed(2), liabilities: bs.totalLiabilities.toFixed(2), capital: bs.totalEquity.toFixed(2), difference: bs.difference.toFixed(2) })
+    }
+  }
+  report('Balance sheet balances (assets = liabilities + capital)', unbalanced)
 
   console.log(problems === 0 ? '\nAll checks passed.' : `\n${problems} problem row(s) found. Nothing was modified.`)
   await prisma.$disconnect()

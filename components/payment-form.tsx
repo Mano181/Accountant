@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { Button, Field, Input, Select, FormError } from './ui'
+import { AccountSelect } from './account-select'
 
 interface PaymentFormProps {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -13,6 +14,7 @@ interface PaymentFormProps {
   today: string
   idField?: string
   amountLabel?: string
+  accounts?: { id: string; name: string }[]
 }
 
 export function PaymentForm({
@@ -22,6 +24,7 @@ export function PaymentForm({
   today,
   idField = 'invoiceId',
   amountLabel = 'Amount received',
+  accounts,
 }: PaymentFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -74,6 +77,8 @@ export function PaymentForm({
           ))}
         </Select>
       </Field>
+
+      <AccountSelect accounts={accounts} />
 
       <Field
         label="Reference"

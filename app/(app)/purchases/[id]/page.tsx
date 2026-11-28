@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { accountOptions } from '@/lib/accounts'
 import { formatINR, money } from '@/lib/gst'
 import { STATUS_TONE, STATUS_LABEL, PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { recordPurchasePaymentAction, deletePurchaseAction } from '../actions'
@@ -28,6 +29,7 @@ export default async function PurchaseDetailPage(
   const { id } = await props.params
   const { error } = await props.searchParams
   const { business } = await requireBusiness()
+  const accounts = await accountOptions(business.id)
 
   const purchase = await prisma.purchase.findFirst({
     where: { id, businessId: business.id },
@@ -165,6 +167,7 @@ export default async function PurchaseDetailPage(
             <div className="p-4">
               {due.greaterThan(0) ? (
                 <PaymentForm
+                accounts={accounts}
                   action={recordPurchasePaymentAction}
                   targetId={id}
                   dueAmount={due.toFixed(2)}

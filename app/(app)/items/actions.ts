@@ -29,6 +29,9 @@ export async function createItemAction(
   }
 
   const d = parsed.data
+  // Opening stock is valued at the cost given (staff never enter one, so theirs starts at zero value)
+  const cost = role !== 'STAFF' && d.purchasePrice != null ? new Decimal(d.purchasePrice) : null
+  const openingValue = cost ? cost.times(d.openingStock) : new Decimal(0)
   await prisma.$transaction(async (tx) => {
     const item = await tx.item.create({
       data: {
@@ -38,7 +41,9 @@ export async function createItemAction(
         barcode: d.barcode ?? null,
         unit: d.unit,
         salePrice: String(d.salePrice),
-        purchasePrice: role !== 'STAFF' && d.purchasePrice != null ? String(d.purchasePrice) : null,
+        purchasePrice: cost ? cost.toString() : null,
+        avgCost: cost ? cost.toString() : null,
+        stockValue: openingValue.toString(),
         gstRatePct: String(d.gstRatePct),
         stockQty: String(d.openingStock),
         lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
@@ -50,8 +55,9 @@ export async function createItemAction(
         data: {
           businessId: business.id,
           itemId: item.id,
-          date: new Date(),
+          date: todayIST(),
           qtyDelta: String(d.openingStock),
+          valueDelta: openingValue.toString(),
           reason: 'OPENING',
           refType: 'ITEM',
           refId: item.id,
@@ -264,6 +270,8 @@ export async function importItemsAction(
   await prisma.$transaction(
     async (tx) => {
       for (const { data: d } of toCreate) {
+        const cost = d.purchasePrice != null ? new Decimal(d.purchasePrice) : null
+        const openingValue = cost ? cost.times(d.openingStock) : new Decimal(0)
         const item = await tx.item.create({
           data: {
             businessId: business.id,
@@ -272,7 +280,9 @@ export async function importItemsAction(
             barcode: d.barcode ?? null,
             unit: d.unit,
             salePrice: String(d.salePrice),
-            purchasePrice: d.purchasePrice != null ? String(d.purchasePrice) : null,
+            purchasePrice: cost ? cost.toString() : null,
+            avgCost: cost ? cost.toString() : null,
+            stockValue: openingValue.toString(),
             gstRatePct: String(d.gstRatePct),
             stockQty: String(d.openingStock),
             lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
@@ -285,6 +295,7 @@ export async function importItemsAction(
               itemId: item.id,
               date: today,
               qtyDelta: String(d.openingStock),
+              valueDelta: openingValue.toString(),
               reason: 'OPENING',
               refType: 'ITEM',
               refId: item.id,

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
+import { accountForMode } from '@/lib/accounts'
 import { loanSchema, loanPaymentSchema } from '@/lib/schemas/loan'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -33,6 +34,7 @@ export async function createLoanAction(
     const loan = await tx.loan.create({
       data: {
         businessId: business.id,
+        accountId: await accountForMode(tx, business.id, 'BANK'),
         number: loanNumber,
         lenderName: d.lenderName,
         principalAmt: String(d.principalAmt),
@@ -78,6 +80,7 @@ export async function recordLoanPaymentAction(
       amount: String(d.amount),
       type: d.type,
       mode: d.mode,
+      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
       note: d.note ?? null,
     },
   })

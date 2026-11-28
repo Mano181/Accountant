@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { paymentPosting } from '@/lib/accounts'
 import { posSaleSchema } from '@/lib/schemas/pos'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { recalcInvoice } from '@/lib/recalc'
@@ -140,6 +141,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
             date: today,
             amount: allocAmt.toFixed(2),
             mode: tender.mode,
+            ...(await paymentPosting(tx, business.id, tender.mode, null)),
             reference: tender.reference ?? undefined,
           },
         })

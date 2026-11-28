@@ -131,6 +131,8 @@ export default async function Gstr3bPage(
             {taxRow('4A(5) ITC on bills from registered suppliers', data.itcPurchases)}
             {data.itcReverseCharge.taxableValue.greaterThan(0) &&
               taxRow('4A(3) ITC on reverse-charge purchases', data.itcReverseCharge)}
+            {data.itcExpenses.taxableValue.greaterThan(0) &&
+              taxRow('ITC on expenses (rent, repairs, etc.)', data.itcExpenses)}
             {data.purchaseReturns.taxableValue.greaterThan(0) &&
               taxRow('Less: Debit notes (purchase returns)', data.purchaseReturns, true)}
             <tr className="font-semibold bg-canvas">

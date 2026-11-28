@@ -26,6 +26,12 @@ import {
   Search,
   History,
   UserCog,
+  Wallet,
+  BookOpen,
+  TrendingUp,
+  Hourglass,
+  Boxes,
+  BadgeCheck,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -79,12 +85,19 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
       { label: 'Items', href: '/items', icon: Package },
       { label: 'Expenses', href: '/expenses', icon: Receipt, ownerOnly: true },
       { label: 'Loans', href: '/loans', icon: Landmark, ownerOnly: true },
+      { label: 'Accounts', href: '/accounts', icon: Wallet, ownerOnly: true },
+      { label: 'Cheques', href: '/cheques', icon: BadgeCheck, ownerOnly: true },
     ],
   },
   {
     label: 'Reports',
     items: [
       { label: 'P&L / BS', href: '/reports/pl', icon: BarChart2, ownerOnly: true },
+      { label: 'Sales & profit', href: '/reports/margins', icon: TrendingUp, ownerOnly: true },
+      { label: 'Dues by age', href: '/reports/ageing', icon: Hourglass, ownerOnly: true },
+      { label: 'Stock summary', href: '/reports/stock', icon: Boxes, ownerOnly: true },
+      { label: 'Day book', href: '/reports/daybook', icon: BookOpen, ownerOnly: true },
+      { label: 'Cash book', href: '/reports/cashbook', icon: BookOpen, ownerOnly: true },
       { label: 'GSTR-1', href: '/reports/gstr1', icon: FileSpreadsheet, ownerOnly: true },
       { label: 'GSTR-3B', href: '/reports/gstr3b', icon: FileSpreadsheet, ownerOnly: true },
     ],

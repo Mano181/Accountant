@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db'
+import { accountForMode } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { partyPaymentSchema } from '@/lib/schemas/payment'
@@ -61,6 +62,7 @@ export async function createPurchasePaymentAction(
           date: d.date,
           amount: String(d.amount),
           mode: d.mode,
+          accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
           reference: d.reference ?? null,
         },
       })

@@ -1,5 +1,6 @@
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { accountOptions } from '@/lib/accounts'
 import { createPaymentAction } from '../actions'
 import { StandalonePaymentForm } from '@/components/standalone-payment-form'
 import { PageHeader, LinkButton } from '@/components/ui'
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: 'Record payment in — Accountant' }
 
 export default async function NewPaymentPage() {
   const { business } = await requireBusiness()
+  const accounts = await accountOptions(business.id)
   const today = todayISTString()
 
   const parties = await prisma.party.findMany({
@@ -25,7 +27,7 @@ export default async function NewPaymentPage() {
         description="Record a payment received from a customer."
         action={<LinkButton href="/payments" variant="secondary">Back</LinkButton>}
       />
-      <StandalonePaymentForm action={createPaymentAction} parties={parties} today={today} />
+      <StandalonePaymentForm action={createPaymentAction} parties={parties} today={today} accounts={accounts} />
     </div>
   )
 }

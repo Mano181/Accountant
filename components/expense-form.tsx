@@ -5,22 +5,25 @@ import { idleState, type ActionState } from '@/lib/action-result'
 import { EXPENSE_CATEGORIES } from '@/lib/schemas/expense'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { Button, Field, Input, Textarea, Select, FormError } from './ui'
+import { AccountSelect } from './account-select'
 
 type DefaultValues = {
   date: string
   category: string
   amount: string
   mode: string
+  gstAmt?: string
   note: string
 }
 
 type Props = {
   today: string
+  accounts?: { id: string; name: string }[]
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   defaultValues?: DefaultValues
 }
 
-export function ExpenseForm({ today, action, defaultValues }: Props) {
+export function ExpenseForm({ today, action, defaultValues, accounts }: Props) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -53,6 +56,15 @@ export function ExpenseForm({ today, action, defaultValues }: Props) {
             ))}
           </datalist>
         </Field>
+        <Field
+          label="GST in this amount"
+          htmlFor="gstAmt"
+          error={errors?.gstAmt}
+          hint="Optional. If the bill shows GST you can claim, enter it here. It is claimed as input credit, not counted as a cost."
+        >
+          <Input id="gstAmt" name="gstAmt" type="number" step="0.01" min="0" defaultValue={defaultValues?.gstAmt && defaultValues.gstAmt !== '0' ? defaultValues.gstAmt : ''} />
+        </Field>
+
         <Field label="Paid by" htmlFor="mode" error={errors?.mode}>
           <Select id="mode" name="mode" defaultValue={defaultValues?.mode ?? 'CASH'}>
             {(Object.entries(PAYMENT_MODE_LABEL) as [string, string][]).map(([k, v]) => (
@@ -61,6 +73,8 @@ export function ExpenseForm({ today, action, defaultValues }: Props) {
           </Select>
         </Field>
       </div>
+
+      <AccountSelect accounts={accounts} label="Paid from account" />
 
       <Field label="Note" htmlFor="note" error={errors?.note}>
         <Textarea id="note" name="note" maxLength={300} defaultValue={defaultValues?.note} />

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
+import { accountForMode } from '@/lib/accounts'
 import { expenseSchema } from '@/lib/schemas/expense'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -31,6 +32,8 @@ export async function createExpenseAction(
       category: d.category,
       amount: d.amount.toFixed(2),
       mode: d.mode,
+      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
+      gstAmt: String(d.gstAmt ?? 0),
       note: d.note ?? null,
     },
   })
@@ -70,6 +73,8 @@ export async function updateExpenseAction(
       category: d.category,
       amount: d.amount.toFixed(2),
       mode: d.mode,
+      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
+      gstAmt: String(d.gstAmt ?? 0),
       note: d.note ?? null,
     },
   })

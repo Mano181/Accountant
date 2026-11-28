@@ -10,7 +10,7 @@ import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
 import { nextDocumentNumber } from '@/lib/numbering'
-import { moveStock } from '@/lib/stock'
+import { moveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { debitNoteSchema } from '@/lib/schemas/debit-note'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -103,6 +103,8 @@ export async function createDebitNoteAction(
         itemId: line.itemId,
         date: d.date,
         qtyDelta: new Decimal(line.qty).negated().toString(),
+        // Valued at what the supplier credits (the note's taxable value), not today's average cost
+        value: new Decimal(totals.lines[i].taxableValue).negated(),
         reason: 'PURCHASE_RETURN',
         refType: 'DEBIT_NOTE',
         refId: debitNote.id,
@@ -160,18 +162,13 @@ export async function updateDebitNoteAction(
 
   await prisma.$transaction(async (tx) => {
     // Reverse old stock entries (debit notes originally decremented stock, so reversal increments)
-    for (const line of existing.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        date: todayIST(),
-        qtyDelta: line.qty.toString(),
-        reason: 'ADJUSTMENT',
-        refType: 'DEBIT_NOTE_EDITED',
-        refId: debitNoteId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: debitNoteId,
+      refTypes: STOCK_FAMILIES.debitNote,
+      reversalRefType: 'DEBIT_NOTE_EDITED',
+      date: todayIST(),
+    })
 
     // Delete old lines
     await tx.debitNoteLine.deleteMany({ where: { debitNoteId } })
@@ -203,7 +200,9 @@ export async function updateDebitNoteAction(
           itemId: line.itemId,
           date: d.date,
           qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'PURCHASE_RETURN',
+          // Valued at what the supplier credits (the note's taxable value), not today's average cost
+        value: new Decimal(totals.lines[i].taxableValue).negated(),
+        reason: 'PURCHASE_RETURN',
           refType: 'DEBIT_NOTE',
           refId: debitNoteId,
         })
@@ -360,18 +359,13 @@ export async function deleteDebitNoteAction(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     // Reverse stock (items go back into our inventory)
-    for (const line of debitNote.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        date: todayIST(),
-        qtyDelta: line.qty.toString(),
-        reason: 'ADJUSTMENT',
-        refType: 'DEBIT_NOTE_CANCELLED',
-        refId: debitNoteId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: debitNoteId,
+      refTypes: STOCK_FAMILIES.debitNote,
+      reversalRefType: 'DEBIT_NOTE_CANCELLED',
+      date: todayIST(),
+    })
 
     await tx.debitNote.delete({ where: { id: debitNoteId } })
 

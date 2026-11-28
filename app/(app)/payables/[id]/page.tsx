@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { accountOptions } from '@/lib/accounts'
 import { supplierOutstanding, supplierStatement } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
 import { paySupplierAction } from '@/app/(app)/purchases/actions'
@@ -17,6 +18,7 @@ export default async function PayableDetailPage(
 ) {
   const { id } = await props.params
   const { business } = await requireBusiness()
+  const accounts = await accountOptions(business.id)
 
   const party = await prisma.party.findFirst({
     where: { id, businessId: business.id },
@@ -35,7 +37,14 @@ export default async function PayableDetailPage(
       <PageHeader
         title={party.name}
         description={`Outstanding: ₹${formatINR(due)}`}
-        action={<LinkButton href="/payables" variant="secondary">Back</LinkButton>}
+        action={
+          <div className="flex gap-2">
+            <LinkButton href="/payables" variant="secondary">Back</LinkButton>
+            <LinkButton href={`/api/parties/${id}/statement/pdf?as=supplier`} target="_blank" prefetch={false} variant="secondary">
+              Statement PDF
+            </LinkButton>
+          </div>
+        }
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -115,6 +124,7 @@ export default async function PayableDetailPage(
             <div className="p-4">
               {due.greaterThan(0) ? (
                 <PaymentForm
+                accounts={accounts}
                   action={paySupplierAction}
                   targetId={id}
                   dueAmount={due.toFixed(2)}

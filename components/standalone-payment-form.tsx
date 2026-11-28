@@ -4,6 +4,7 @@ import { useState, useActionState, useEffect } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { Button, Field, Input, Select, FormError } from './ui'
 import { PartyPicker } from './party-picker'
+import { AccountSelect } from './account-select'
 
 interface OutstandingDoc {
   id: string
@@ -23,9 +24,10 @@ interface Props {
   parties: { id: string; name: string }[]
   today: string
   variant?: 'payment-in' | 'payment-out'
+  accounts?: { id: string; name: string }[]
 }
 
-export function StandalonePaymentForm({ action, parties, today, variant = 'payment-in' }: Props) {
+export function StandalonePaymentForm({ action, parties, today, variant = 'payment-in', accounts }: Props) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -135,6 +137,8 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
           </Select>
         </Field>
       </div>
+
+      <AccountSelect accounts={accounts} label={variant === 'payment-out' ? 'Pay from account' : 'Pay into account'} />
 
       <Field label="Reference" htmlFor="reference" hint="Optional — cheque no., UPI ref, etc.">
         <Input id="reference" name="reference" type="text" placeholder="Reference number" />

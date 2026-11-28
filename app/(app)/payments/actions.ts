@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db'
+import { paymentPosting } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { partyPaymentSchema } from '@/lib/schemas/payment'
@@ -63,6 +64,7 @@ export async function createPaymentAction(
           date: d.date,
           amount: String(d.amount),
           mode: d.mode,
+          ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
           reference: d.reference ?? null,
         },
       })

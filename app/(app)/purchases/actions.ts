@@ -5,10 +5,11 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { accountForMode } from '@/lib/accounts'
 import { periodLockError } from '@/lib/period'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
-import { moveStock, receiveStock } from '@/lib/stock'
+import { receiveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { purchaseSchema, purchasePaymentSchema, supplierPaymentSchema } from '@/lib/schemas/purchase'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -124,6 +125,7 @@ export async function createPurchaseAction(
         itemId: line.itemId,
         qty: line.qty,
         rate: line.rate,
+        value: totals.lines[i].taxableValue,
         date: d.date,
         refType: 'PURCHASE',
         refId: purchase.id,
@@ -188,6 +190,7 @@ export async function recordPurchasePaymentAction(
         date: d.date,
         amount: String(d.amount),
         mode: d.mode,
+        accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
         reference: d.reference ?? null,
       },
     })
@@ -261,6 +264,7 @@ export async function paySupplierAction(
         date: d.date,
         amount: String(d.amount),
         mode: d.mode,
+        accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
         reference: d.reference ?? null,
       },
     })
@@ -353,18 +357,13 @@ export async function updatePurchaseAction(
 
   await prisma.$transaction(async (tx) => {
     // Reverse stock for old lines
-    for (const line of existing.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        qtyDelta: new Decimal(line.qty.toString()).negated(),
-        date: todayIST(),
-        reason: 'ADJUSTMENT',
-        refType: 'PURCHASE_EDITED',
-        refId: purchaseId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: purchaseId,
+      refTypes: STOCK_FAMILIES.purchase,
+      reversalRefType: 'PURCHASE_EDITED',
+      date: todayIST(),
+    })
 
     // Delete old lines
     await tx.purchaseLine.deleteMany({ where: { purchaseId } })
@@ -396,6 +395,7 @@ export async function updatePurchaseAction(
           itemId: line.itemId,
           qty: line.qty,
           rate: line.rate,
+          value: totals.lines[i].taxableValue,
           date: d.date,
           refType: 'PURCHASE',
           refId: purchaseId,
@@ -466,18 +466,13 @@ export async function deletePurchaseAction(formData: FormData) {
     }
 
     // Reverse stock
-    for (const line of purchase.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        qtyDelta: new Decimal(line.qty.toString()).negated(),
-        date: todayIST(),
-        reason: 'ADJUSTMENT',
-        refType: 'PURCHASE_CANCELLED',
-        refId: purchaseId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: purchaseId,
+      refTypes: STOCK_FAMILIES.purchase,
+      reversalRefType: 'PURCHASE_CANCELLED',
+      date: todayIST(),
+    })
 
     // Remove payment and debit note allocations (freed back to unallocated)
     await tx.purchasePaymentAllocation.deleteMany({ where: { purchaseId } })

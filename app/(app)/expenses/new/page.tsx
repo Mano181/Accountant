@@ -1,4 +1,5 @@
 import { requireOwnerBusiness } from '@/lib/roles'
+import { accountOptions } from '@/lib/accounts'
 import { ExpenseForm } from '@/components/expense-form'
 import { createExpenseAction } from '../actions'
 import { PageHeader, Card, LinkButton } from '@/components/ui'
@@ -8,7 +9,8 @@ import { todayISTString } from '@/lib/dates'
 export const metadata: Metadata = { title: 'Add expense — Accountant' }
 
 export default async function NewExpensePage() {
-  await requireOwnerBusiness()
+  const { business } = await requireOwnerBusiness()
+  const accounts = await accountOptions(business.id)
   const today = todayISTString()
 
   return (
@@ -19,7 +21,7 @@ export default async function NewExpensePage() {
         action={<LinkButton href="/expenses" variant="secondary">Back</LinkButton>}
       />
       <Card className="p-5">
-        <ExpenseForm today={today} action={createExpenseAction} />
+        <ExpenseForm today={today} action={createExpenseAction} accounts={accounts} />
       </Card>
     </div>
   )

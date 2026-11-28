@@ -10,7 +10,7 @@ import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
 import { nextDocumentNumber } from '@/lib/numbering'
-import { moveStock } from '@/lib/stock'
+import { moveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { creditNoteSchema } from '@/lib/schemas/credit-note'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -160,18 +160,13 @@ export async function updateCreditNoteAction(
 
   await prisma.$transaction(async (tx) => {
     // Reverse old stock entries
-    for (const line of existing.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        date: todayIST(),
-        qtyDelta: new Decimal(line.qty).negated().toString(),
-        reason: 'ADJUSTMENT',
-        refType: 'CREDIT_NOTE_EDITED',
-        refId: creditNoteId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: creditNoteId,
+      refTypes: STOCK_FAMILIES.creditNote,
+      reversalRefType: 'CREDIT_NOTE_EDITED',
+      date: todayIST(),
+    })
 
     // Delete old lines
     await tx.creditNoteLine.deleteMany({ where: { creditNoteId } })
@@ -369,18 +364,13 @@ export async function deleteCreditNoteAction(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     // Reverse stock (items that were returned now leave again)
-    for (const line of creditNote.lines) {
-      if (!line.itemId) continue
-      await moveStock(tx, {
-        businessId: business.id,
-        itemId: line.itemId,
-        date: todayIST(),
-        qtyDelta: new Decimal(line.qty).negated().toString(),
-        reason: 'ADJUSTMENT',
-        refType: 'CREDIT_NOTE_CANCELLED',
-        refId: creditNoteId,
-      })
-    }
+    await reverseStock(tx, {
+      businessId: business.id,
+      refId: creditNoteId,
+      refTypes: STOCK_FAMILIES.creditNote,
+      reversalRefType: 'CREDIT_NOTE_CANCELLED',
+      date: todayIST(),
+    })
 
     // Delete — cascades CreditNoteAllocation rows
     await tx.creditNote.delete({ where: { id: creditNoteId } })

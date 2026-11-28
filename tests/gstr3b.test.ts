@@ -53,4 +53,18 @@ describe('GSTR-3B input credit', () => {
     const g = await computeGstr3b(bizId, 2031, 8)
     expect(g.itcPurchases.taxableValue.toNumber()).toBe(1000)
   })
+
+  it('GST on expenses counts as input credit; a GST payment does not', async () => {
+    const account = await prisma.moneyAccount.create({ data: { businessId: bizId, name: 'Cash', type: 'CASH' } })
+    const day = new Date('2031-08-12T00:00:00Z')
+    await prisma.expense.create({ data: { businessId: bizId, date: day, category: 'Rent', amount: '1180', gstAmt: '180', mode: 'CASH', accountId: account.id } })
+    await prisma.expense.create({ data: { businessId: bizId, date: day, category: 'GST payment', amount: '500', gstAmt: '0', mode: 'CASH', accountId: account.id } })
+    await prisma.expense.create({ data: { businessId: bizId, date: day, category: 'Transport', amount: '300', mode: 'CASH', accountId: account.id } })
+    const g = await computeGstr3b(bizId, 2031, 8)
+    expect(g.itcExpenses.taxableValue.toNumber()).toBe(1000)
+    expect(g.itcExpenses.cgst.toNumber()).toBe(90)
+    expect(g.itcExpenses.sgst.toNumber()).toBe(90)
+    // net credit: 90 (registered supplier) + 180 (reverse charge) + 90 (expenses), in CGST
+    expect(g.netItc.cgst.toNumber()).toBe(90 + 180 + 90)
+  })
 })

@@ -39,6 +39,8 @@ export async function createBusinessAction(
       memberships: {
         create: { userId, role: 'OWNER' },
       },
+      // Every business starts with a Cash account; bank accounts are added from Accounts
+      moneyAccounts: { create: { name: 'Cash', type: 'CASH' } },
     },
   })
 

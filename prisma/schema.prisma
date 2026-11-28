@@ -98,6 +98,7 @@ model Business {
   memberships      Membership[]
   auditLogs        AuditLog[]
   documentCounters DocumentCounter[]
+  moneyAccounts    MoneyAccount[]
   parties          Party[]
   items            Item[]
   invoices         Invoice[]
@@ -110,6 +111,7 @@ model Business {
   creditNotes      CreditNote[]
   debitNotes       DebitNote[]
   loans            Loan[]
+  accountTransfers AccountTransfer[]
 }
 
 model Membership {
@@ -168,6 +170,8 @@ model Item {
   purchasePrice Decimal? @db.Decimal(14, 2)
   gstRatePct    Decimal  @default(0) @db.Decimal(5, 2)
   stockQty      Decimal  @default(0) @db.Decimal(14, 3)
+  stockValue    Decimal  @default(0) @db.Decimal(16, 4) // cache of the stock ledger's value total
+  avgCost       Decimal? @db.Decimal(14, 4) // average cost per unit; what a sale is costed at
   lowStockAt    Decimal? @db.Decimal(14, 3)
   createdAt     DateTime @default(now())
 
@@ -258,19 +262,23 @@ enum PaymentMode {
 }
 
 model Payment {
-  id         String      @id @default(cuid())
-  businessId String
-  partyId    String?
-  date       DateTime
-  amount     Decimal     @db.Decimal(14, 2)
-  mode       PaymentMode @default(CASH)
-  reference  String?
-  notes      String?
-  createdAt  DateTime    @default(now())
+  id           String        @id @default(cuid())
+  businessId   String
+  partyId      String?
+  date         DateTime
+  amount       Decimal       @db.Decimal(14, 2)
+  mode         PaymentMode   @default(CASH)
+  reference    String?
+  accountId    String?
+  chequeNo     String?
+  chequeStatus ChequeStatus? // only for cheques: received, deposited, cleared
+  notes        String?
+  createdAt    DateTime      @default(now())
 
   business    Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
   party       Party?              @relation(fields: [partyId], references: [id])
   allocations PaymentAllocation[]
+  account     MoneyAccount?       @relation(fields: [accountId], references: [id])
 
   @@index([businessId, date])
   @@index([businessId, partyId])
@@ -355,10 +363,12 @@ model PurchasePayment {
   amount     Decimal     @db.Decimal(14, 2)
   mode       PaymentMode @default(CASH)
   reference  String?
+  accountId  String?
   notes      String?
   createdAt  DateTime    @default(now())
 
   business    Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  account     MoneyAccount?               @relation(fields: [accountId], references: [id])
   party       Party                       @relation(fields: [partyId], references: [id])
   allocations PurchasePaymentAllocation[]
 
@@ -387,11 +397,14 @@ model Expense {
   date       DateTime
   category   String
   amount     Decimal     @db.Decimal(14, 2)
+  gstAmt     Decimal     @default(0) @db.Decimal(14, 2) // GST included in amount, claimed as input credit
+  accountId  String?
   mode       PaymentMode @default(CASH)
   note       String?
   createdAt  DateTime    @default(now())
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  account  MoneyAccount? @relation(fields: [accountId], references: [id])
 
   @@index([businessId, date])
 }
@@ -413,6 +426,7 @@ model StockLedger {
   itemId     String
   date       DateTime
   qtyDelta   Decimal     @db.Decimal(14, 3)
+  valueDelta Decimal     @default(0) @db.Decimal(16, 4) // rupee value of this movement
   reason     StockReason
   refType    String?
   refId      String?
@@ -651,9 +665,11 @@ model Loan {
   emiAmt        Decimal?   @db.Decimal(14, 2)
   notes         String?
   status        LoanStatus @default(ACTIVE)
+  accountId     String? // account the loan money was received into
   createdAt     DateTime   @default(now())
 
   business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  account  MoneyAccount? @relation(fields: [accountId], references: [id])
   payments LoanPayment[]
 
   @@unique([businessId, number])
@@ -667,10 +683,12 @@ model LoanPayment {
   amount    Decimal         @db.Decimal(14, 2)
   type      LoanPaymentType
   mode      PaymentMode     @default(CASH)
+  accountId String?
   note      String?
   createdAt DateTime        @default(now())
 
-  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  loan    Loan          @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  account MoneyAccount? @relation(fields: [accountId], references: [id])
 
   @@index([loanId])
 }
@@ -713,4 +731,54 @@ model DocumentCounter {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@unique([businessId, series, fy])
+}
+
+enum AccountType {
+  CASH
+  BANK
+}
+
+enum ChequeStatus {
+  RECEIVED
+  DEPOSITED
+  CLEARED
+}
+
+/// Cash in hand and bank/UPI accounts. Every payment, expense and loan flow posts to one.
+model MoneyAccount {
+  id             String      @id @default(cuid())
+  businessId     String
+  name           String
+  type           AccountType
+  openingBalance Decimal     @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime    @default(now())
+
+  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments         Payment[]
+  purchasePayments PurchasePayment[]
+  expenses         Expense[]
+  loans            Loan[]
+  loanPayments     LoanPayment[]
+  transfersOut     AccountTransfer[] @relation("TransferFrom")
+  transfersIn      AccountTransfer[] @relation("TransferTo")
+
+  @@unique([businessId, name])
+}
+
+/// Money moved between the business's own accounts (e.g. cash deposited into the bank).
+model AccountTransfer {
+  id            String   @id @default(cuid())
+  businessId    String
+  date          DateTime
+  fromAccountId String
+  toAccountId   String
+  amount        Decimal  @db.Decimal(14, 2)
+  note          String?
+  createdAt     DateTime @default(now())
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  fromAccount MoneyAccount @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount   MoneyAccount @relation("TransferTo", fields: [toAccountId], references: [id])
+
+  @@index([businessId, date])
 }

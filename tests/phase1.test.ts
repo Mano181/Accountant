@@ -303,12 +303,11 @@ describe('1e reports and dates', () => {
     const sup = (await prisma.party.create({ data: { businessId: otherBizId, name: 'Adv supp', type: 'SUPPLIER' } })).id
     await prisma.purchasePayment.create({ data: { businessId: otherBizId, partyId: sup, date: new Date('2023-01-01T00:00:00Z'), amount: '300', mode: 'CASH' } })
     const bs = await balanceSheet(otherBizId, new Date('2024-01-01T00:00:00Z'))
-    expect(Number(bs.advancePaymentsReceived)).toBe(700)
-    expect(Number(bs.advancePaymentsMade)).toBe(300)
-    // customer advance → liabilities side; supplier advance → assets side
-    expect(Number(bs.totalLiabilities)).toBeGreaterThanOrEqual(700)
-    expect(Number(bs.totalAssets)).toBeGreaterThanOrEqual(300)
-    expect(Number(bs.totalAssets)).toBeLessThan(700 + 300 + 1) // not double counted on assets
+    expect(Number(bs.customerAdvances)).toBe(700)
+    expect(Number(bs.supplierAdvances)).toBe(300)
+    // customer advance → liabilities side; supplier advance → assets side, counted once each
+    expect(Number(bs.totalLiabilities)).toBe(700)
+    expect(Number(bs.totalAssets)).toBe(300)
   })
 })
 

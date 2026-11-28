@@ -67,6 +67,10 @@ export interface Gstr3bData {
   rcmInward: TaxSplit
   itcReverseCharge: TaxSplit
 
+  // GST on expenses (rent, repairs...) claimed as input credit. Expenses record one GST amount with no
+  // IGST/CGST/SGST split, so it is shown half CGST and half SGST.
+  itcExpenses: TaxSplit
+
   // Bills from unregistered suppliers (no reverse charge): no ITC can be claimed
   purchasesNotClaimed: TaxSplit
 
@@ -87,7 +91,7 @@ export async function computeGstr3b(
   const to = new Date(Date.UTC(year, month, 1))
   const dateFilter = { gte: from, lt: to }
 
-  const [invoices, creditNotes, purchases, debitNotes] = await Promise.all([
+  const [invoices, creditNotes, purchases, debitNotes, expenses] = await Promise.all([
     prisma.invoice.findMany({
       where: { businessId, date: dateFilter, isGst: true, status: { not: 'CANCELLED' } },
       include: { party: { select: { gstin: true } } },
@@ -107,6 +111,10 @@ export async function computeGstr3b(
     prisma.debitNote.findMany({
       where: { businessId, date: dateFilter, isGst: true },
       select: { subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true },
+    }),
+    prisma.expense.aggregate({
+      where: { businessId, date: dateFilter, gstAmt: { gt: 0 }, NOT: { category: { equals: 'GST payment', mode: 'insensitive' } } },
+      _sum: { amount: true, gstAmt: true },
     }),
   ])
 
@@ -162,6 +170,14 @@ export async function computeGstr3b(
   }
   const itcReverseCharge = rcmInward
 
+  const expenseGst = money(expenses._sum.gstAmt ?? 0)
+  const itcExpenses: TaxSplit = {
+    taxableValue: money(money(expenses._sum.amount ?? 0).minus(expenseGst)),
+    igst: money(0),
+    cgst: money(expenseGst.div(2)),
+    sgst: money(expenseGst.minus(money(expenseGst.div(2)))),
+  }
+
   // Debit notes — reduce ITC
   let purchaseReturns = zeroSplit()
   for (const dn of debitNotes) {
@@ -173,7 +189,7 @@ export async function computeGstr3b(
     })
   }
 
-  const netItc = subSplit(addSplit(itcPurchases, itcReverseCharge), purchaseReturns)
+  const netItc = subSplit(addSplit(addSplit(itcPurchases, itcReverseCharge), itcExpenses), purchaseReturns)
 
   // 6.1 Net tax payable = outward tax − ITC
   const netTaxPayable = {
@@ -196,6 +212,7 @@ export async function computeGstr3b(
     netItc,
     rcmInward,
     itcReverseCharge,
+    itcExpenses,
     purchasesNotClaimed,
     netTaxPayable,
   }

@@ -32,7 +32,7 @@ import { vi } from 'vitest'
 const { prisma } = await import('@/lib/db')
 const { createPurchaseAction, deletePurchaseAction, recordPurchasePaymentAction } = await import('@/app/(app)/purchases/actions')
 const { createInvoiceAction } = await import('@/app/(app)/invoices/actions')
-const { totalPayable } = await import('@/lib/balances')
+const { totalPayable, supplierOutstanding, supplierStatement } = await import('@/lib/balances')
 
 async function run(fn: () => Promise<unknown>) {
   try { await fn() } catch (e: unknown) {
@@ -168,7 +168,14 @@ describe('Purchases', () => {
     // After BILL-001 (10 @ 100) and BILL-MUM-001 (10 @ 200), cost should be avg
     const item = await prisma.item.findUnique({ where: { id: itemId } })
     const expectedCost = (10 * 100 + 10 * 200) / 20
-    expect(Number(item!.purchasePrice)).toBeCloseTo(expectedCost, 2)
+    // The average cost follows the stock ledger (value / quantity)...
+    expect(Number(item!.avgCost)).toBeCloseTo(expectedCost, 2)
+    // ...and the item's reference purchase price is simply the latest rate
+    expect(Number(item!.purchasePrice)).toBe(200)
+    // The cached value is the ledger's total
+    const ledger = await prisma.stockLedger.aggregate({ where: { itemId }, _sum: { valueDelta: true } })
+    expect(Number(item!.stockValue)).toBeCloseTo(Number(ledger._sum.valueDelta), 4)
+    expect(Number(item!.stockValue)).toBeCloseTo(3000, 2)
   })
 
   it('unpaid bills count as payable', async () => {
@@ -297,6 +304,13 @@ describe('Purchases', () => {
     const payableWith = await totalPayable(bizId)
     // Adding a supplier with 5000 opening balance should increase payable by 5000
     expect(payableWith.minus(payableWithout).toFixed(2)).toBe('5000.00')
+    // The Supplier dues list must agree: the opening balance is outstanding, not an advance
+    const map = await supplierOutstanding(bizId)
+    expect(map.get(supplierWithOpening.id)?.toFixed(2)).toBe('5000.00')
+    // ...and the supplier's statement ends on the same figure
+    const statement = await supplierStatement(bizId, supplierWithOpening.id)
+    expect(statement.opening.toFixed(2)).toBe('5000.00')
+    expect(statement.closing.toFixed(2)).toBe('5000.00')
     // Clean up
     await prisma.party.delete({ where: { id: supplierWithOpening.id } })
   })
