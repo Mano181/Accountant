@@ -18,7 +18,7 @@ export type ImportState =
   | { status: 'done'; created: number; skipped: SkippedRow[] }
 
 type Field =
-  | 'name' | 'hsnCode' | 'barcode' | 'unit' | 'salePrice'
+  | 'name' | 'hsnCode' | 'barcode' | 'unit' | 'salePrice' | 'wholesalePrice' | 'category'
   | 'purchasePrice' | 'gstRatePct' | 'openingStock' | 'lowStockAt'
 
 /** Template column headers, in order. */
@@ -28,6 +28,8 @@ export const IMPORT_HEADERS: Record<Field, string> = {
   barcode: 'Barcode',
   unit: 'Unit',
   salePrice: 'Sale Price',
+  wholesalePrice: 'Wholesale Price',
+  category: 'Category',
   purchasePrice: 'Purchase Price',
   gstRatePct: 'GST %',
   openingStock: 'Opening Stock',
@@ -41,6 +43,8 @@ const ALIASES: Record<string, Field> = {
   barcode: 'barcode', sku: 'barcode', itemcode: 'barcode',
   unit: 'unit', uom: 'unit',
   saleprice: 'salePrice', sellingprice: 'salePrice', price: 'salePrice', rate: 'salePrice',
+  wholesaleprice: 'wholesalePrice', wholesale: 'wholesalePrice',
+  category: 'category', group: 'category', itemgroup: 'category',
   purchaseprice: 'purchasePrice', costprice: 'purchasePrice', cost: 'purchasePrice',
   gst: 'gstRatePct', gstrate: 'gstRatePct', gstpct: 'gstRatePct', gstratepct: 'gstRatePct',
   openingstock: 'openingStock', openingquantity: 'openingStock', stock: 'openingStock', quantity: 'openingStock',
@@ -127,6 +131,8 @@ export function parseItemSheet(data: ArrayBuffer | Buffer): {
       barcode: raw.barcode ?? '',
       unit: raw.unit ? raw.unit.toUpperCase() : undefined,
       salePrice: raw.salePrice,
+      wholesalePrice: raw.wholesalePrice ?? '',
+      category: raw.category ?? '',
       purchasePrice: raw.purchasePrice ?? '',
       gstRatePct: (raw.gstRatePct ?? '').replace(/%$/, ''),
       openingStock: raw.openingStock ?? '',

@@ -31,6 +31,12 @@ const MESSAGES: Record<string, string> = {
   'cheque-bounced': 'Cheque bounced. The invoice it paid is due again.',
 }
 
+// Notices after something succeeded (they never block it). The URL may carry several, comma-separated.
+const WARNING_MESSAGES: Record<string, string> = {
+  'negative-stock': 'Saved. Stock for one or more items is now below zero: record the purchase or correct the stock.',
+  'over-credit-limit': 'Saved. This customer is now over their credit limit.',
+}
+
 // Errors that can come from any page (the rest are shown by the page itself)
 const ERROR_MESSAGES: Record<string, string> = {
   'owner-only': 'Only the owner can do that.',
@@ -43,6 +49,7 @@ export function SearchParamToast() {
   const pathname = usePathname()
   const success = searchParams.get('success')
   const error = searchParams.get('error')
+  const warning = searchParams.get('warning')
 
   useEffect(() => {
     if (!success) return
@@ -54,6 +61,17 @@ export function SearchParamToast() {
     const next = params.size > 0 ? `${pathname}?${params}` : pathname
     router.replace(next, { scroll: false })
   }, [success]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!warning) return
+    for (const code of warning.split(',')) {
+      const message = WARNING_MESSAGES[code]
+      if (message) toast.warning(message)
+    }
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('warning')
+    router.replace(params.size > 0 ? `${pathname}?${params}` : pathname, { scroll: false })
+  }, [warning]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!error || !ERROR_MESSAGES[error]) return

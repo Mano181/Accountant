@@ -65,7 +65,12 @@ export default async function PartiesPage(
       <PageHeader
         title="Parties"
         description="Customers and suppliers you trade with."
-        action={<LinkButton href="/parties/new">Add party</LinkButton>}
+        action={
+          <div className="flex gap-2">
+            <LinkButton href="/parties/import" variant="secondary">Import</LinkButton>
+            <LinkButton href="/parties/new">Add party</LinkButton>
+          </div>
+        }
       />
 
       <Suspense>

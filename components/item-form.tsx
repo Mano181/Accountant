@@ -11,12 +11,16 @@ interface ItemFormProps {
   showOpeningStock?: boolean
   /** Staff don't see or edit cost prices. */
   hideCost?: boolean
+  /** Categories already in use, offered as suggestions. */
+  categories?: string[]
   defaults?: {
     name?: string
     hsnCode?: string
     barcode?: string
     unit?: string
     salePrice?: string
+    wholesalePrice?: string
+    category?: string
     purchasePrice?: string
     gstRatePct?: string
     openingStock?: string
@@ -24,7 +28,7 @@ interface ItemFormProps {
   }
 }
 
-export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, defaults }: ItemFormProps) {
+export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, categories, defaults }: ItemFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -123,6 +127,37 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, defa
             />
           </Field>
         )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field
+          label="Wholesale price"
+          htmlFor="wholesalePrice"
+          error={errors?.wholesalePrice}
+          hint="Optional. Used instead of the sale price for customers set to the wholesale price level."
+        >
+          <Input
+            id="wholesalePrice"
+            name="wholesalePrice"
+            type="number"
+            step="0.01"
+            min="0"
+            defaultValue={defaults?.wholesalePrice ?? ''}
+          />
+        </Field>
+
+        <Field label="Category" htmlFor="category" error={errors?.category} hint="Optional, for example Fans or Lighting.">
+          <Input
+            id="category"
+            name="category"
+            maxLength={60}
+            list="item-categories"
+            defaultValue={defaults?.category ?? ''}
+          />
+          <datalist id="item-categories">
+            {(categories ?? []).map((c) => <option key={c} value={c} />)}
+          </datalist>
+        </Field>
       </div>
 
       {showOpeningStock && (

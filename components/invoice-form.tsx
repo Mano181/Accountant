@@ -20,6 +20,7 @@ interface ItemOption {
   hsnCode: string
   unit: string
   salePrice: string
+  wholesalePrice?: string
   gstRatePct: string
   stockQty: string
 }
@@ -28,6 +29,7 @@ interface PartyOption {
   id: string
   name: string
   stateCode: string | null
+  priceLevel?: 'RETAIL' | 'WHOLESALE'
 }
 
 export interface InvoiceDefaultValues {
@@ -52,6 +54,8 @@ interface InvoiceFormProps {
   today: string
   defaultValues?: InvoiceDefaultValues
   partyOutstanding?: Record<string, string>
+  /** Credit limit and current dues for customers who have a limit (new invoices only). */
+  creditInfo?: Record<string, { limit: number; due: number }>
   defaultPaymentTermsDays?: number | null
 }
 
@@ -104,7 +108,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -145,10 +149,19 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
     hsnCode: i.hsnCode,
     unit: i.unit,
     price: i.salePrice,
+    wholesalePrice: i.wholesalePrice ?? '',
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
     barcode: i.barcode ?? '',
   }))
+
+  // Wholesale customers get an item's wholesale price when it has one; everyone else the sale price
+  type Level = 'RETAIL' | 'WHOLESALE'
+  const [priceLevel, setPriceLevel] = useState<Level>(
+    parties.find((p) => p.id === (defaultValues?.partyId ?? ''))?.priceLevel ?? 'RETAIL',
+  )
+  const priceFor = (it: CatalogItem, level: Level = priceLevel) =>
+    level === 'WHOLESALE' && it.wholesalePrice ? it.wholesalePrice : it.price
 
   // Barcode scanning: add the scanned item, or bump its quantity if it is already on the bill
   const [scanning, setScanning] = useState(false)
@@ -165,7 +178,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
       }
       const blank = prev.findIndex((l) => l.description.trim() === '' && l.rate === '')
       const base = blank >= 0 ? prev[blank] : blankRow()
-      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, rate: it.price, gstRatePct: it.gstRatePct, qty: '1' }
+      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, rate: priceFor(it), gstRatePct: it.gstRatePct, qty: '1' }
       return blank >= 0 ? prev.map((l, i) => (i === blank ? row : l)) : [...prev, row]
     })
   }
@@ -195,11 +208,20 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
 
   function handlePartyChange(id: string, picked?: PickerParty) {
     setPartyId(id)
-    if (id === '') {
-      setPlaceOfSupply(businessStateCode)
-    } else {
-      const party = parties.find((p) => p.id === id) ?? picked
-      setPlaceOfSupply(party?.stateCode ?? businessStateCode)
+    const party = id === '' ? undefined : (parties.find((p) => p.id === id) ?? picked)
+    setPlaceOfSupply(party?.stateCode ?? businessStateCode)
+
+    // Moving to a customer on a different price level re-prices the lines still at the old level's price
+    const next: Level = (parties.find((p) => p.id === id)?.priceLevel ?? 'RETAIL') as Level
+    if (next !== priceLevel) {
+      setLines((prev) =>
+        prev.map((l) => {
+          const item = catalogItems.find((i) => i.id === l.itemId)
+          if (!item || l.rateMode !== 'rate' || l.rate !== priceFor(item, priceLevel)) return l
+          return { ...l, rate: priceFor(item, next) }
+        }),
+      )
+      setPriceLevel(next)
     }
   }
 
@@ -318,6 +340,15 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                 Outstanding: ₹{partyOutstanding[partyId]}
               </p>
             )}
+            {(() => {
+              const credit = partyId ? creditInfo?.[partyId] : undefined
+              if (!credit || credit.due + totals.total.toNumber() <= credit.limit) return null
+              return (
+                <p className="mt-1 text-xs text-danger" role="alert">
+                  This bill takes them over their credit limit of ₹{credit.limit.toLocaleString('en-IN')} (they owe ₹{credit.due.toLocaleString('en-IN')} already).
+                </p>
+              )
+            })()}
           </Field>
 
           <Field
@@ -485,7 +516,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                         description: picked.name,
                         hsnCode: picked.hsnCode,
                         unit: picked.unit,
-                        rate: picked.price,
+                        rate: priceFor(picked),
                         gstRatePct: picked.gstRatePct,
                       })
                     }

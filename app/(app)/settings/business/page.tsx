@@ -56,6 +56,16 @@ export default async function BusinessSettingsPage() {
 
       <Card>
         <CardHeader
+          title="Your data"
+          description="A copy of everything: items, parties, invoices, bills, payments, expenses, loans and stock movements."
+        />
+        <div className="px-4 py-3">
+          <LinkButton href="/api/export" prefetch={false} variant="secondary">Download all my data (Excel)</LinkButton>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
           title="Invoice numbering"
           description="Numbers restart each financial year (April to March), are allocated automatically and never reused."
         />

@@ -10,6 +10,16 @@ function sheet(aoa: unknown[][]): Buffer {
 
 const H = ['Item Name', 'HSN/SAC', 'Barcode', 'Unit', 'Sale Price', 'Purchase Price', 'GST %', 'Opening Stock', 'Low Stock Alert']
 
+function parsePartyLessSheet() {
+  return parseItemSheet(
+    sheet([
+      ['Item Name', 'Sale Price', 'Wholesale Price', 'Category'],
+      ['Fan', 1500, 1300, 'Fans'],
+      ['Wire', 50, '', ''],
+    ]),
+  )
+}
+
 describe('parseItemSheet', () => {
   it('parses valid rows, including numeric HSN and "18%" GST', () => {
     const { items, skipped } = parseItemSheet(
@@ -63,6 +73,14 @@ describe('parseItemSheet', () => {
     expect(items[0].data).toMatchObject({
       name: 'Fan', salePrice: 1500, purchasePrice: 1000, openingStock: 12, unit: 'PCS', gstRatePct: 0,
     })
+  })
+
+  it('reads Wholesale Price and Category, and treats them as optional', () => {
+    const { items, skipped } = parsePartyLessSheet()
+    expect(skipped).toEqual([])
+    expect(items[0].data).toMatchObject({ name: 'Fan', salePrice: 1500, wholesalePrice: 1300, category: 'Fans' })
+    expect(items[1].data.wholesalePrice).toBeUndefined()
+    expect(items[1].data.category).toBeUndefined()
   })
 
   it('rejects files without the required columns', () => {

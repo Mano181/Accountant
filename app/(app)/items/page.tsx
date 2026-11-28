@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
+import { itemCategories } from '@/lib/item-categories'
 import { formatINR } from '@/lib/gst'
 import type { Metadata } from 'next'
 
@@ -14,9 +15,9 @@ export const metadata: Metadata = { title: 'Items — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function ItemsPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; stock?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; stock?: string; category?: string }> }
 ) {
-  const { page: pageStr, q, stock: stockFilter } = await props.searchParams
+  const { page: pageStr, q, stock: stockFilter, category } = await props.searchParams
   const negativeOnly = stockFilter === 'negative'
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
@@ -24,6 +25,7 @@ export default async function ItemsPage(
   const where: Prisma.ItemWhereInput = {
     businessId: business.id,
     ...(negativeOnly ? { stockQty: { lt: 0 } } : {}),
+    ...(category ? { category } : {}),
     ...(q ? {
       OR: [
         { name: { contains: q, mode: 'insensitive' } },
@@ -32,6 +34,7 @@ export default async function ItemsPage(
     } : {}),
   }
 
+  const categories = await itemCategories(business.id)
   const [items, total, negativeCount] = await Promise.all([
     prisma.item.findMany({
       where,
@@ -51,6 +54,7 @@ export default async function ItemsPage(
         action={
           <div className="flex gap-2">
             <LinkButton href="/items/import" variant="secondary">Import</LinkButton>
+            <LinkButton href={`/items/labels${category ? `?category=${encodeURIComponent(category)}` : ''}`} variant="secondary">Print labels</LinkButton>
             <LinkButton href="/items/new">Add item</LinkButton>
           </div>
         }
@@ -59,6 +63,21 @@ export default async function ItemsPage(
       <Suspense>
         <SearchBar placeholder="Search by name or HSN…" />
       </Suspense>
+
+      {categories.length > 0 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label="Filter by category">
+          <Link href={negativeOnly ? '/items?stock=negative' : '/items'} className={!category ? 'font-medium' : 'text-brand hover:underline'}>All categories</Link>
+          {categories.map((c) => (
+            <Link
+              key={c}
+              href={`/items?category=${encodeURIComponent(c)}${negativeOnly ? '&stock=negative' : ''}`}
+              className={category === c ? 'font-medium' : 'text-brand hover:underline'}
+            >
+              {c}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {(negativeCount > 0 || negativeOnly) && (
         <div className="flex gap-2 text-sm">
@@ -107,6 +126,7 @@ export default async function ItemsPage(
                           >
                             {item.name}
                           </Link>
+                          {item.category && <span className="ml-2 text-xs text-muted">{item.category}</span>}
                         </Td>
                         <Td>{item.hsnCode ?? '—'}</Td>
                         <Td numeric>₹{formatINR(item.salePrice)}</Td>
@@ -155,7 +175,7 @@ export default async function ItemsPage(
           pageSize={PAGE_SIZE}
           total={total}
           basePath="/items"
-          extraParams={{ ...(q ? { q } : {}), ...(negativeOnly ? { stock: 'negative' } : {}) }}
+          extraParams={{ ...(q ? { q } : {}), ...(negativeOnly ? { stock: 'negative' } : {}), ...(category ? { category } : {}) }}
         />
       </Card>
     </div>

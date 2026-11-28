@@ -36,7 +36,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
       <PageHeader title={`Edit invoice ${invoice.number}`} />
       <InvoiceForm
         action={action}
-        parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
+        parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode, priceLevel: p.priceLevel }))}
         items={items.map((i) => ({
           id: i.id,
           name: i.name,
@@ -44,6 +44,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
           hsnCode: i.hsnCode ?? '',
           unit: i.unit,
           salePrice: String(i.salePrice),
+          wholesalePrice: i.wholesalePrice ? String(i.wholesalePrice) : '',
           gstRatePct: String(i.gstRatePct),
           stockQty: String(i.stockQty),
         }))}

@@ -24,6 +24,8 @@ export const itemSchema = z.object({
   barcode: optionalText(50),
   unit: unitField(),
   salePrice: moneyField('Sale price'),
+  wholesalePrice: optionalMoneyField().optional(),
+  category: optionalText(60),
   purchasePrice: optionalMoneyField(),
   gstRatePct: pctField().default(0),
   openingStock: stockField().default(0),

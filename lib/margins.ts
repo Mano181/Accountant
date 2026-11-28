@@ -22,12 +22,12 @@ const finish = (key: string, name: string, qty: Decimal, revenue: Decimal, cost:
 })
 
 /**
- * Sales margin by item or by customer for invoices dated in [from, to), net of credit notes.
+ * Sales margin by item, customer or item category for invoices dated in [from, to), net of credit notes.
  * Cost is the stock ledger's value for those documents, so it is what the goods really cost at
  * the time they were sold (and a cancelled or edited invoice's cost is already reversed).
  * Lines typed without an item have no stock movement, so they count as revenue with no cost.
  */
-export async function salesMargins(businessId: string, from: Date, to: Date, by: 'item' | 'customer'): Promise<MarginRow[]> {
+export async function salesMargins(businessId: string, from: Date, to: Date, by: 'item' | 'customer' | 'category'): Promise<MarginRow[]> {
   const range = { gte: from, lt: to }
   const [invoices, notes] = await Promise.all([
     prisma.invoice.findMany({
@@ -52,9 +52,9 @@ export async function salesMargins(businessId: string, from: Date, to: Date, by:
   const costOf = new Map<string, Decimal>() // `${docId}|${itemId}`
   for (const l of ledger) costOf.set(`${l.refId}|${l.itemId}`, dec(l._sum.valueDelta).negated())
 
-  const itemNames = new Map(
-    (await prisma.item.findMany({ where: { businessId }, select: { id: true, name: true } })).map((i) => [i.id, i.name]),
-  )
+  const itemRows = await prisma.item.findMany({ where: { businessId }, select: { id: true, name: true, category: true } })
+  const itemNames = new Map(itemRows.map((i) => [i.id, i.name]))
+  const itemCategory = new Map(itemRows.map((i) => [i.id, i.category]))
 
   const acc = new Map<string, { name: string; qty: Decimal; revenue: Decimal; cost: Decimal }>()
   const add = (key: string, name: string, qty: Decimal, revenue: Decimal, cost: Decimal) => {
@@ -83,6 +83,9 @@ export async function salesMargins(businessId: string, from: Date, to: Date, by:
       if (by === 'item') {
         const key = line.itemId ?? `text:${line.description}`
         add(key, line.itemId ? (itemNames.get(line.itemId) ?? line.description) : `${line.description} (no item)`, qty, revenue, cost)
+      } else if (by === 'category') {
+        const cat = (line.itemId && itemCategory.get(line.itemId)) || null
+        add(cat ?? '(none)', cat ?? 'No category', qty, revenue, cost)
       } else {
         add(doc.partyId ?? 'walkin', doc.party?.name ?? 'Walk-in customers', qty, revenue, cost)
       }

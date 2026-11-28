@@ -30,6 +30,12 @@ export default async function NewInvoicePage() {
     if (amt.greaterThan(0)) partyOutstandingRecord[id] = formatINR(amt)
   }
 
+  // Customers with a credit limit, and what they owe now, so the form can warn before a bill goes over it
+  const creditInfo: Record<string, { limit: number; due: number }> = {}
+  for (const p of customers) {
+    if (p.creditLimit) creditInfo[p.id] = { limit: Number(p.creditLimit), due: Math.max(0, outstandingMap.get(p.id)?.toNumber() ?? 0) }
+  }
+
   const today = todayISTString()
 
   return (
@@ -41,7 +47,9 @@ export default async function NewInvoicePage() {
           id: p.id,
           name: p.name,
           stateCode: p.stateCode,
+          priceLevel: p.priceLevel,
         }))}
+        creditInfo={creditInfo}
         items={items.map((i) => ({
           id: i.id,
           name: i.name,
@@ -49,6 +57,7 @@ export default async function NewInvoicePage() {
           hsnCode: i.hsnCode ?? '',
           unit: i.unit,
           salePrice: String(i.salePrice),
+          wholesalePrice: i.wholesalePrice ? String(i.wholesalePrice) : '',
           gstRatePct: String(i.gstRatePct),
           stockQty: String(i.stockQty),
         }))}

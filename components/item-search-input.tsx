@@ -11,6 +11,8 @@ export interface CatalogItem {
   gstRatePct: string
   stockQty: string
   barcode?: string
+  /** Price for customers on the wholesale level, when the item has one. */
+  wholesalePrice?: string
 }
 
 interface Props {

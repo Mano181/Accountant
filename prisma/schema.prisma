@@ -128,6 +128,11 @@ model Membership {
 
 // ---------- Masters ----------
 
+enum PriceLevel {
+  RETAIL
+  WHOLESALE
+}
+
 enum PartyType {
   CUSTOMER
   SUPPLIER
@@ -135,17 +140,19 @@ enum PartyType {
 }
 
 model Party {
-  id             String    @id @default(cuid())
+  id             String     @id @default(cuid())
   businessId     String
-  type           PartyType @default(CUSTOMER)
+  type           PartyType  @default(CUSTOMER)
   name           String
   phone          String?
   email          String?
   gstin          String?
   stateCode      String?
   billingAddress String?
-  openingBalance Decimal   @default(0) @db.Decimal(14, 2)
-  createdAt      DateTime  @default(now())
+  openingBalance Decimal    @default(0) @db.Decimal(14, 2)
+  priceLevel     PriceLevel @default(RETAIL)
+  creditLimit    Decimal?   @db.Decimal(14, 2) // warn when billing takes them over this
+  createdAt      DateTime   @default(now())
 
   business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
   invoices         Invoice[]
@@ -160,20 +167,22 @@ model Party {
 }
 
 model Item {
-  id            String   @id @default(cuid())
-  businessId    String
-  name          String
-  hsnCode       String?
-  barcode       String?
-  unit          String   @default("PCS")
-  salePrice     Decimal  @db.Decimal(14, 2)
-  purchasePrice Decimal? @db.Decimal(14, 2)
-  gstRatePct    Decimal  @default(0) @db.Decimal(5, 2)
-  stockQty      Decimal  @default(0) @db.Decimal(14, 3)
-  stockValue    Decimal  @default(0) @db.Decimal(16, 4) // cache of the stock ledger's value total
-  avgCost       Decimal? @db.Decimal(14, 4) // average cost per unit; what a sale is costed at
-  lowStockAt    Decimal? @db.Decimal(14, 3)
-  createdAt     DateTime @default(now())
+  id             String   @id @default(cuid())
+  businessId     String
+  name           String
+  hsnCode        String?
+  barcode        String?
+  unit           String   @default("PCS")
+  salePrice      Decimal  @db.Decimal(14, 2)
+  wholesalePrice Decimal? @db.Decimal(14, 2) // used for customers on the wholesale price level
+  category       String? // free text, e.g. "Fans"; filters the item list and groups sales
+  purchasePrice  Decimal? @db.Decimal(14, 2)
+  gstRatePct     Decimal  @default(0) @db.Decimal(5, 2)
+  stockQty       Decimal  @default(0) @db.Decimal(14, 3)
+  stockValue     Decimal  @default(0) @db.Decimal(16, 4) // cache of the stock ledger's value total
+  avgCost        Decimal? @db.Decimal(14, 4) // average cost per unit; what a sale is costed at
+  lowStockAt     Decimal? @db.Decimal(14, 3)
+  createdAt      DateTime @default(now())
 
   business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
   invoiceLines  InvoiceLine[]

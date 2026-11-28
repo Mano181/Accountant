@@ -6,6 +6,7 @@ import {
   phoneField,
   emailField,
   moneyField,
+  optionalMoneyField,
 } from './common'
 import { STATE_CODES } from '../states'
 
@@ -23,6 +24,8 @@ export const partySchema = z
       .pipe(z.enum(STATE_CODES).optional()),
     billingAddress: optionalText(500),
     openingBalance: moneyField('Opening balance').default(0),
+    priceLevel: z.enum(['RETAIL', 'WHOLESALE']).default('RETAIL'),
+    creditLimit: optionalMoneyField().optional(),
   })
   .refine(
     (d) => {

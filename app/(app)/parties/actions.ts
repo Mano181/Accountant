@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/audit'
+import { MAX_IMPORT_BYTES, type ImportState, type SkippedRow } from '@/lib/item-import'
+import { parsePartySheet } from '@/lib/party-import'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { partySchema } from '@/lib/schemas/party'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -36,6 +38,8 @@ export async function createPartyAction(
       stateCode: d.stateCode ?? null,
       billingAddress: d.billingAddress ?? null,
       openingBalance: String(d.openingBalance),
+      priceLevel: d.priceLevel,
+      creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
     },
   })
 
@@ -80,6 +84,8 @@ export async function updatePartyAction(
       stateCode: d.stateCode ?? null,
       billingAddress: d.billingAddress ?? null,
       openingBalance: String(d.openingBalance),
+      priceLevel: d.priceLevel,
+      creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
     },
   })
 
@@ -182,4 +188,61 @@ export async function quickCreatePartyAction(input: {
 
   revalidatePath('/parties')
   return { ok: true, party }
+}
+
+export async function importPartiesAction(_prev: ImportState, formData: FormData): Promise<ImportState> {
+  const { business, userId } = await requireBusiness()
+
+  const file = formData.get('file')
+  if (!(file instanceof File) || file.size === 0) return { status: 'error', message: 'Choose a file to import.' }
+  if (file.size > MAX_IMPORT_BYTES) return { status: 'error', message: 'That file is over 1 MB. Split it into smaller files.' }
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return { status: 'error', message: 'Upload an .xlsx, .xls or .csv file.' }
+
+  let parsed
+  try {
+    parsed = parsePartySheet(Buffer.from(await file.arrayBuffer()))
+  } catch (err) {
+    return { status: 'error', message: err instanceof Error ? err.message : 'Could not read that file.' }
+  }
+
+  const skipped: SkippedRow[] = [...parsed.skipped]
+  const existing = await prisma.party.findMany({ where: { businessId: business.id }, select: { name: true } })
+  const seen = new Set(existing.map((p) => p.name.toLowerCase()))
+  const toCreate = parsed.parties.filter(({ row, data }) => {
+    const key = data.name.toLowerCase()
+    if (seen.has(key)) {
+      skipped.push({ row, name: data.name, reason: 'A party with this name already exists' })
+      return false
+    }
+    seen.add(key)
+    return true
+  })
+
+  await prisma.party.createMany({
+    data: toCreate.map(({ data: d }) => ({
+      businessId: business.id,
+      type: d.type,
+      name: d.name,
+      phone: d.phone ?? null,
+      email: d.email ?? null,
+      gstin: d.gstin ?? null,
+      stateCode: d.stateCode ?? null,
+      billingAddress: d.billingAddress ?? null,
+      openingBalance: String(d.openingBalance),
+      priceLevel: d.priceLevel,
+      creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
+    })),
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'party.import',
+    entity: 'Party',
+    summary: `Imported ${toCreate.length} part${toCreate.length === 1 ? 'y' : 'ies'} from a file`,
+  })
+
+  revalidatePath('/parties')
+  skipped.sort((a, b) => a.row - b.row)
+  return { status: 'done', created: toCreate.length, skipped }
 }

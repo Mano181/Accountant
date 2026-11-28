@@ -7,9 +7,11 @@ import { Button, FormError, Table, Th, Td } from './ui'
 
 interface Props {
   action: (prev: ImportState, formData: FormData) => Promise<ImportState>
+  /** What is being imported, singular and plural, and where to see the result. */
+  noun?: { one: string; many: string; listHref: string; listLabel: string }
 }
 
-export function ItemImportForm({ action }: Props) {
+export function ItemImportForm({ action, noun = { one: 'item', many: 'items', listHref: '/items', listLabel: 'View items' } }: Props) {
   const [state, formAction, pending] = useActionState(action, { status: 'idle' } as ImportState)
 
   return (
@@ -25,7 +27,7 @@ export function ItemImportForm({ action }: Props) {
         />
         <div className="flex justify-end">
           <Button type="submit" disabled={pending}>
-            {pending ? 'Importing…' : 'Import items'}
+            {pending ? 'Importing…' : `Import ${noun.many}`}
           </Button>
         </div>
       </form>
@@ -33,16 +35,16 @@ export function ItemImportForm({ action }: Props) {
       {state.status === 'done' && (
         <div className="grid gap-3" role="status">
           <p className="font-medium">
-            Imported {state.created} {state.created === 1 ? 'item' : 'items'}
+            Imported {state.created} {state.created === 1 ? noun.one : noun.many}
             {state.skipped.length > 0 && `, skipped ${state.skipped.length}`}.{' '}
-            <Link href="/items" className="underline">View items</Link>
+            <Link href={noun.listHref} className="underline">{noun.listLabel}</Link>
           </p>
           {state.skipped.length > 0 && (
             <Table>
               <thead>
                 <tr>
                   <Th>Row</Th>
-                  <Th>Item</Th>
+                  <Th>{noun.one[0].toUpperCase() + noun.one.slice(1)}</Th>
                   <Th>Why it was skipped</Th>
                 </tr>
               </thead>

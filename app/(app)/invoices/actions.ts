@@ -17,6 +17,7 @@ import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
 import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
 import { audit } from '@/lib/audit'
+import { partyOutstanding } from '@/lib/balances'
 import { periodLockError } from '@/lib/period'
 
 class PaymentError extends Error {}
@@ -69,7 +70,17 @@ export async function createInvoiceAction(
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')
-  redirect(`/invoices/${invoiceId}${warnings.length ? '?warning=negative-stock' : ''}`)
+  // Warnings never block a bill; they are shown as a notice once it is saved
+  const codes: string[] = []
+  if (warnings.length) codes.push('negative-stock')
+  if (d.partyId) {
+    const party = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id }, select: { creditLimit: true } })
+    if (party?.creditLimit) {
+      const owed = (await partyOutstanding(business.id)).get(d.partyId)
+      if (owed && owed.greaterThan(party.creditLimit.toString())) codes.push('over-credit-limit')
+    }
+  }
+  redirect(`/invoices/${invoiceId}${codes.length ? `?warning=${codes.join(',')}` : ''}`)
 }
 
 /** Record payment from the invoice detail page. */

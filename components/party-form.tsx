@@ -18,6 +18,8 @@ interface PartyFormProps {
     stateCode?: string
     billingAddress?: string
     openingBalance?: string
+    priceLevel?: string
+    creditLimit?: string
   }
 }
 
@@ -135,6 +137,36 @@ export function PartyForm({ action, submitLabel, defaults }: PartyFormProps) {
           defaultValue={defaults?.openingBalance ?? '0'}
         />
       </Field>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field
+          label="Price level"
+          htmlFor="priceLevel"
+          error={errors?.priceLevel}
+          hint="Wholesale customers get each item's wholesale price when you bill them."
+        >
+          <Select id="priceLevel" name="priceLevel" defaultValue={defaults?.priceLevel ?? 'RETAIL'}>
+            <option value="RETAIL">Retail</option>
+            <option value="WHOLESALE">Wholesale</option>
+          </Select>
+        </Field>
+
+        <Field
+          label="Credit limit"
+          htmlFor="creditLimit"
+          error={errors?.creditLimit}
+          hint="Optional. You are warned when a bill takes them over this."
+        >
+          <Input
+            id="creditLimit"
+            name="creditLimit"
+            type="number"
+            step="0.01"
+            min="0"
+            defaultValue={defaults?.creditLimit ?? ''}
+          />
+        </Field>
+      </div>
 
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>

@@ -18,7 +18,7 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
   const today = todayIST()
   const from = sp.from && DATE.test(sp.from) ? new Date(sp.from + 'T00:00:00Z') : indianFYStart(today)
   const toInclusive = sp.to && DATE.test(sp.to) ? new Date(sp.to + 'T00:00:00Z') : new Date(indianFYEnd(today).getTime() - 86_400_000)
-  const by = sp.by === 'customer' ? 'customer' : 'item'
+  const by = sp.by === 'customer' ? 'customer' : sp.by === 'category' ? 'category' : 'item'
 
   const rows = await salesMargins(business.id, from, new Date(toInclusive.getTime() + 86_400_000), by)
   const sum = (pick: (r: (typeof rows)[number]) => Decimal) => rows.reduce((s, r) => s.plus(pick(r)), new Decimal(0))
@@ -39,6 +39,7 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
 
       <div className="flex gap-4 text-sm">
         <Link href={`/reports/margins?by=item&${base}`} className={by === 'item' ? 'font-medium' : 'text-brand hover:underline'}>By item</Link>
+        <Link href={`/reports/margins?by=category&${base}`} className={by === 'category' ? 'font-medium' : 'text-brand hover:underline'}>By category</Link>
         <Link href={`/reports/margins?by=customer&${base}`} className={by === 'customer' ? 'font-medium' : 'text-brand hover:underline'}>By customer</Link>
       </div>
 
@@ -49,7 +50,7 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
           <Table>
             <thead>
               <tr>
-                <Th>{by === 'item' ? 'Item' : 'Customer'}</Th>
+                <Th>{by === 'item' ? 'Item' : by === 'category' ? 'Category' : 'Customer'}</Th>
                 <Th numeric>Quantity</Th>
                 <Th numeric>Sales</Th>
                 <Th numeric>Cost</Th>

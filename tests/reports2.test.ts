@@ -75,6 +75,16 @@ describe('margins', () => {
     expect([b.revenue.toNumber(), b.cost.toNumber()]).toEqual([180, 120])
   })
 
+  it('groups profit by item category', async () => {
+    await prisma.item.update({ where: { id: itemP }, data: { category: 'Fans' } })
+    await prisma.item.update({ where: { id: itemQ }, data: { category: 'Lights' } })
+    const rows = await salesMargins(bizId, new Date('2030-05-01T00:00:00Z'), new Date('2030-06-01T00:00:00Z'), 'category')
+    const fans = rows.find((r) => r.name === 'Fans')!, lights = rows.find((r) => r.name === 'Lights')!
+    expect([fans.revenue.toNumber(), fans.cost.toNumber()]).toEqual([680, 420])
+    expect([lights.revenue.toNumber(), lights.cost.toNumber()]).toEqual([300, 100])
+    await prisma.item.updateMany({ where: { businessId: bizId }, data: { category: null } })
+  })
+
   it('returns reduce both revenue and cost; a cancelled sale disappears from both', async () => {
     await run(() => cn.createCreditNoteAction(idle, form({ partyId: custA, date: '2030-05-04', placeOfSupplyState: '33', isGst: 'false', lines: lines([{ item: itemP, qty: 1, rate: 100 }]) })))
     const inv2 = await sell(custB, '2030-05-05', [{ item: itemQ, qty: 4, rate: 50 }])

@@ -194,6 +194,8 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
             stateCode: party.stateCode ?? '',
             billingAddress: party.billingAddress ?? '',
             openingBalance: String(party.openingBalance),
+            priceLevel: party.priceLevel,
+            creditLimit: party.creditLimit ? String(party.creditLimit) : '',
           }}
         />
       </Card>

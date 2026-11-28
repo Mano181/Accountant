@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
+import { itemCategories } from '@/lib/item-categories'
 import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { STOCK_REASON_LABEL } from '@/lib/invoice-display'
@@ -30,6 +31,7 @@ export default async function ItemDetailPage(
     where: { id, businessId: business.id },
   })
   if (!item) notFound()
+  const categories = await itemCategories(business.id)
 
   const ledger = await prisma.stockLedger.findMany({
     where: { itemId: id, businessId: business.id },
@@ -63,12 +65,15 @@ export default async function ItemDetailPage(
           action={boundUpdateAction}
           submitLabel="Save changes"
           hideCost={!isOwner(role)}
+          categories={categories}
           defaults={{
             name: item.name,
             hsnCode: item.hsnCode ?? '',
             barcode: item.barcode ?? '',
             unit: item.unit,
             salePrice: String(item.salePrice),
+            wholesalePrice: item.wholesalePrice ? String(item.wholesalePrice) : '',
+            category: item.category ?? '',
             purchasePrice: item.purchasePrice ? String(item.purchasePrice) : '',
             gstRatePct: String(item.gstRatePct),
             lowStockAt: item.lowStockAt ? String(item.lowStockAt) : '',
