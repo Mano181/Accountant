@@ -37,6 +37,7 @@ export interface InvoiceDefaultValues {
   placeOfSupplyState: string
   isGst: boolean
   notes: string
+  ewayBillNo?: string
   lines: Omit<LineRow, 'key' | 'rateMode' | 'totalIncTax'>[]
 }
 
@@ -46,6 +47,8 @@ interface InvoiceFormProps {
   items: ItemOption[]
   businessStateCode: string
   businessId: string
+  /** True when the business has a GSTIN (GST-registered). */
+  businessHasGstin?: boolean
   today: string
   defaultValues?: InvoiceDefaultValues
   partyOutstanding?: Record<string, string>
@@ -101,7 +104,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ action, parties, items, businessStateCode, businessId, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -131,6 +134,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
     defaultValues?.lines.map((l) => ({ ...l, key: nextKey++, rateMode: 'rate' as const, totalIncTax: '' })) ?? [blankRow()]
   )
   const [isGst, setIsGst] = useState(defaultValues?.isGst ?? true)
+  const [ewayBillNo, setEwayBillNo] = useState(defaultValues?.ewayBillNo ?? '')
 
   const interState = isInterState(businessStateCode, placeOfSupply)
 
@@ -214,6 +218,15 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
     ? `Different state — IGST applies.`
     : `Same state as your business — CGST + SGST apply.`
 
+  // Goods (anything not a 99xxxx service code) above ₹50,000 usually need an e-way bill
+  const needsEway =
+    isGst && totals.total.greaterThan(50000) && filledLines.some((l) => !(l.hsnCode || '').startsWith('99'))
+  // A registered business normally charges GST; a non-GST bill is for exempt or nil-rated goods
+  const billOfSupplyWarning =
+    !isGst &&
+    Boolean(businessHasGstin) &&
+    filledLines.some((l) => Number(catalogItems.find((i) => i.id === l.itemId)?.gstRatePct ?? 0) > 0)
+
   const taxDesc = isGst
     ? `Tax shown as ${interState ? 'IGST' : 'CGST + SGST'} for ${stateLabel(placeOfSupply)}.`
     : 'No GST on this bill.'
@@ -237,6 +250,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
         isGst: fd.get('isGst') as string,
         lines: fd.get('lines') as string,
         notes: (fd.get('notes') as string) || undefined,
+        ewayBillNo: (fd.get('ewayBillNo') as string) || undefined,
         businessId,
         clientId: draftId, // idempotency key: a retried sync can't create a duplicate
       },
@@ -340,6 +354,21 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                 </p>
               )}
             </Field>
+            <Field
+              label={<>E-way bill no.<HelpHint text="Goods worth more than ₹50,000 moved by road normally need an e-way bill from the GST portal. Enter its 12-digit number here and it prints on the invoice. Optional." /></>}
+              htmlFor="ewayBillNo"
+              error={errors?.ewayBillNo}
+              hint={needsEway && !ewayBillNo ? 'This invoice is above ₹50,000. If the goods are moving, generate an e-way bill and enter its number.' : 'Optional.'}
+            >
+              <Input
+                id="ewayBillNo"
+                name="ewayBillNo"
+                inputMode="numeric"
+                maxLength={12}
+                value={ewayBillNo}
+                onChange={(e) => setEwayBillNo(e.target.value.replace(/\D/g, ''))}
+              />
+            </Field>
             <Field label="Due date" htmlFor="dueDate" error={errors?.dueDate} hint="Optional.">
               <Input id="dueDate" name="dueDate" type="date" defaultValue={defaultValues?.dueDate ?? (defaultPaymentTermsDays ? (() => { const d = new Date(invoiceDate || today); d.setDate(d.getDate() + defaultPaymentTermsDays); return d.toISOString().slice(0, 10) })() : '')} />
             </Field>
@@ -359,6 +388,12 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                 : 'Non-GST bill: no tax, numbered in its own series and left out of GST reports.'}
             </span>
           </label>
+          {billOfSupplyWarning && (
+            <p className="text-sm text-warning" role="alert">
+              You are registered for GST, and some items on this bill normally carry GST. A non-GST bill is only for
+              exempt or nil-rated goods. Check with your CA before issuing it.
+            </p>
+          )}
         </div>
       </Card>
 

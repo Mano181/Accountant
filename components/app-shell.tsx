@@ -85,6 +85,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     label: 'Reports',
     items: [
       { label: 'P&L / BS', href: '/reports/pl', icon: BarChart2, ownerOnly: true },
+      { label: 'GSTR-1', href: '/reports/gstr1', icon: FileSpreadsheet, ownerOnly: true },
       { label: 'GSTR-3B', href: '/reports/gstr3b', icon: FileSpreadsheet, ownerOnly: true },
     ],
   },

@@ -54,6 +54,7 @@ export default async function NewInvoicePage() {
         }))}
         businessStateCode={business.stateCode}
         businessId={business.id}
+        businessHasGstin={Boolean(business.gstin)}
         today={today}
         partyOutstanding={partyOutstandingRecord}
         defaultPaymentTermsDays={business.defaultPaymentTermsDays}

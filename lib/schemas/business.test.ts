@@ -34,3 +34,28 @@ describe('businessSchema prefix validation', () => {
     expect(result.success).toBe(true)
   })
 })
+
+describe('GSTIN check digit', () => {
+  const base = { name: 'Biz', stateCode: '27', invoicePrefix: 'INV-', nonGstPrefix: 'BOS-' }
+  it('accepts a real GSTIN and rejects a one-character typo', () => {
+    expect(businessSchema.safeParse({ ...base, gstin: '27AAPFU0939F1ZV' }).success).toBe(true)
+    const bad = businessSchema.safeParse({ ...base, gstin: '27AAPFU0939F1ZW' })
+    expect(bad.success).toBe(false)
+    if (!bad.success) expect(bad.error.issues[0].message).toMatch(/check-digit/)
+  })
+})
+
+describe('payment details', () => {
+  const base = { name: 'Biz', stateCode: '33', invoicePrefix: 'INV-', nonGstPrefix: 'BOS-' }
+  it('accepts blank payment details and valid ones', () => {
+    expect(businessSchema.safeParse(base).success).toBe(true)
+    const ok = businessSchema.safeParse({ ...base, bankName: 'HDFC Bank', bankAccountNo: '501000123456', bankIfsc: 'hdfc0001234', upiId: 'shop@okbank' })
+    expect(ok.success).toBe(true)
+    if (ok.success) expect(ok.data.bankIfsc).toBe('HDFC0001234')
+  })
+  it('rejects a malformed IFSC, account number and UPI ID', () => {
+    expect(businessSchema.safeParse({ ...base, bankIfsc: 'HDFC1234567' }).success).toBe(false)
+    expect(businessSchema.safeParse({ ...base, bankAccountNo: '12' }).success).toBe(false)
+    expect(businessSchema.safeParse({ ...base, upiId: 'not a upi id' }).success).toBe(false)
+  })
+})

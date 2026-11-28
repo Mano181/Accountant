@@ -1,6 +1,7 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { computeGstr3b } from '@/lib/gstr3b'
 import { formatINR } from '@/lib/gst'
+import { istMonthRange } from '@/lib/dates'
 import Decimal from 'decimal.js'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, Input, Button, Field } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -13,8 +14,9 @@ export default async function Gstr3bPage(
   const { month: monthStr } = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
-  const now = new Date()
-  const defaultMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+  // The India month, not the UTC month (they differ in the first hours of a new month)
+  const { start: thisMonth } = istMonthRange()
+  const defaultMonth = `${thisMonth.getUTCFullYear()}-${String(thisMonth.getUTCMonth() + 1).padStart(2, '0')}`
   const month = monthStr ?? defaultMonth
 
   const [yearStr, mStr] = month.split('-')
@@ -126,7 +128,9 @@ export default async function Gstr3bPage(
             </tr>
           </thead>
           <tbody>
-            {taxRow('4A(5) All other ITC (purchases)', data.itcPurchases)}
+            {taxRow('4A(5) ITC on bills from registered suppliers', data.itcPurchases)}
+            {data.itcReverseCharge.taxableValue.greaterThan(0) &&
+              taxRow('4A(3) ITC on reverse-charge purchases', data.itcReverseCharge)}
             {data.purchaseReturns.taxableValue.greaterThan(0) &&
               taxRow('Less: Debit notes (purchase returns)', data.purchaseReturns, true)}
             <tr className="font-semibold bg-canvas">
@@ -182,6 +186,33 @@ export default async function Gstr3bPage(
           </tbody>
         </Table>
       </Card>
+
+      {(data.rcmInward.taxableValue.greaterThan(0) || data.purchasesNotClaimed.taxableValue.greaterThan(0)) && (
+        <Card>
+          <CardHeader
+            title="Reverse charge and unclaimed bills"
+            description="Shown so nothing is missed. These are not part of the net payable above."
+          />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Description</Th>
+                <Th numeric>Taxable value</Th>
+                <Th numeric>IGST</Th>
+                <Th numeric>CGST</Th>
+                <Th numeric>SGST</Th>
+                <Th numeric>Total tax</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rcmInward.taxableValue.greaterThan(0) &&
+                taxRow('3.1(d) Reverse charge: tax you pay in cash, then claim as ITC 4A(3)', data.rcmInward)}
+              {data.purchasesNotClaimed.taxableValue.greaterThan(0) &&
+                taxRow('Bills from unregistered suppliers: no ITC can be claimed', data.purchasesNotClaimed, true)}
+            </tbody>
+          </Table>
+        </Card>
+      )}
 
       <p className="text-xs text-muted">
         Note: This is a summary for reference. Always verify figures in the GST portal before filing.

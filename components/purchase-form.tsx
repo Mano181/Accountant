@@ -33,6 +33,7 @@ export interface PurchaseDefaultValues {
   date: string
   dueDate: string
   notes: string
+  reverseCharge?: boolean
   lines: Omit<LineRow, 'key'>[]
 }
 
@@ -76,6 +77,7 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   const [supplierId, setSupplierId] = useState(defaultValues?.partyId ?? '')
+  const [reverseCharge, setReverseCharge] = useState(defaultValues?.reverseCharge ?? false)
   const [pickedSupplier, setPickedSupplier] = useState<PickerParty | undefined>()
   const [lines, setLines] = useState<LineRow[]>(
     defaultValues?.lines.map((l) => ({ ...l, key: nextKey++ })) ?? [blankRow()]
@@ -173,6 +175,7 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
+      <input type="hidden" name="reverseCharge" value={reverseCharge ? 'true' : 'false'} />
 
       {/* Details card */}
       <Card className="p-5">
@@ -187,6 +190,20 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
               required
             />
           </Field>
+
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={reverseCharge}
+              onChange={(e) => setReverseCharge(e.target.checked)}
+              className="mt-0.5 accent-brand"
+            />
+            <span>
+              <span className="font-medium">Reverse charge</span>
+              <HelpHint text="Tick this when the law makes you, the buyer, pay the GST on this bill (for example some purchases from unregistered suppliers). You pay it in cash and then claim it as input credit. Ask your CA if unsure." />
+              <span className="block text-muted">I pay the tax on this bill, not the supplier.</span>
+            </span>
+          </label>
 
           <Field label="Supplier bill number" htmlFor="billNo" error={errors?.billNo} required>
             <Input

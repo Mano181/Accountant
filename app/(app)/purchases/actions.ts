@@ -93,6 +93,7 @@ export async function createPurchaseAction(
         amountPaid: '0',
         status: 'UNPAID',
         notes: d.notes ?? null,
+        reverseCharge: d.reverseCharge,
         lines: {
           create: d.lines.map((line, i) => ({
             itemId: line.itemId ?? null,
@@ -418,6 +419,7 @@ export async function updatePurchaseAction(
         roundOff: totals.roundOff.toString(),
         total: totals.total.toString(),
         notes: d.notes ?? null,
+        reverseCharge: d.reverseCharge,
       },
     })
 

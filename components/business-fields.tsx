@@ -1,4 +1,5 @@
 import { GST_STATES } from '@/lib/states'
+import { syncStateFromGstin } from '@/lib/gstin-dom'
 import { Field, Input, Textarea, Select, HelpHint } from './ui'
 
 interface BusinessFieldsProps {
@@ -68,6 +69,7 @@ export function BusinessFields({ defaults, errors }: BusinessFieldsProps) {
             className="uppercase"
             placeholder="33AAAAA0000A1Z5"
             defaultValue={defaults?.gstin ?? ''}
+            onInput={(e) => syncStateFromGstin(e.currentTarget.value.toUpperCase())}
           />
         </Field>
       </div>

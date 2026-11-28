@@ -36,6 +36,11 @@ export async function updateBusinessAction(
       invoicePrefix: d.invoicePrefix || 'INV-',
       nonGstPrefix: d.nonGstPrefix || 'BOS-',
       defaultPaymentTermsDays: d.defaultPaymentTermsDays ?? null,
+      bankName: d.bankName ?? null,
+      bankAccountNo: d.bankAccountNo ?? null,
+      bankIfsc: d.bankIfsc ?? null,
+      upiId: d.upiId ?? null,
+      termsAndConditions: d.termsAndConditions ?? null,
     },
   })
 

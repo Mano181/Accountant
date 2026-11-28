@@ -4,10 +4,17 @@ import { useActionState } from 'react'
 import { updateBusinessAction } from './actions'
 import { idleState } from '@/lib/action-result'
 import { BusinessFields } from '@/components/business-fields'
+import { BankFields } from '@/components/bank-fields'
 import { Button, FormError } from '@/components/ui'
 import type { ActiveBusiness } from '@/lib/tenant'
 
-export function BusinessSettingsForm({ business }: { business: ActiveBusiness }) {
+export function BusinessSettingsForm({
+  business,
+  bank,
+}: {
+  business: ActiveBusiness
+  bank: { bankName: string; bankAccountNo: string; bankIfsc: string; upiId: string; termsAndConditions: string }
+}) {
   const [state, action, pending] = useActionState(updateBusinessAction, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -30,6 +37,7 @@ export function BusinessSettingsForm({ business }: { business: ActiveBusiness })
         }}
         errors={errors}
       />
+      <BankFields defaults={bank} errors={errors} />
       {state.status === 'success' && state.message && (
         <p className="text-sm text-positive">{state.message}</p>
       )}

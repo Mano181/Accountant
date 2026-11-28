@@ -26,6 +26,22 @@ export const businessSchema = z
     invoicePrefix: prefixField,
     nonGstPrefix: nonGstPrefixField,
     defaultPaymentTermsDays: z.coerce.number().int().min(0).max(365).optional(),
+    // Printed on invoices so customers can pay
+    bankName: optionalText(100),
+    bankAccountNo: optionalText(30).pipe(
+      z.string().regex(/^[0-9A-Za-z -]{6,30}$/, 'Enter a valid account number').optional(),
+    ),
+    bankIfsc: optionalText(11).pipe(
+      z
+        .string()
+        .transform((v) => v.toUpperCase())
+        .refine((v) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), 'IFSC is 11 characters, like HDFC0001234')
+        .optional(),
+    ),
+    upiId: optionalText(100).pipe(
+      z.string().regex(/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9]{2,}$/, 'UPI ID looks like name@bank').optional(),
+    ),
+    termsAndConditions: optionalText(1000),
   })
   .refine(
     (d) => {

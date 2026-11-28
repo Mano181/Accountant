@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GSTIN_REGEX, STATE_CODES, UNITS } from '../states'
+import { GSTIN_REGEX, STATE_CODES, UNITS, isValidGstin } from '../states'
 
 export function optionalText(max = 500) {
   return z
@@ -111,6 +111,10 @@ export function gstinField() {
       .string()
       .transform((v) => v.toUpperCase())
       .refine((v) => GSTIN_REGEX.test(v), 'Enter a valid 15-character GSTIN')
+      .refine(
+        (v) => !GSTIN_REGEX.test(v) || isValidGstin(v),
+        'This GSTIN does not pass the check-digit test. Please re-check it.',
+      )
       .optional(),
   )
 }

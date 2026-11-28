@@ -9,6 +9,7 @@ import { periodLockError } from '@/lib/period'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
+import { nextDocumentNumber } from '@/lib/numbering'
 import { moveStock } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { creditNoteSchema } from '@/lib/schemas/credit-note'
@@ -46,12 +47,16 @@ export async function createCreditNoteAction(
   let creditNoteId = ''
 
   await prisma.$transaction(async (tx) => {
-    const biz = await tx.business.update({
+    const prefix = await tx.business.findUniqueOrThrow({
       where: { id: business.id },
-      data: { nextCreditNoteNo: { increment: 1 } },
-      select: { nextCreditNoteNo: true, creditNotePrefix: true },
+      select: { creditNotePrefix: true },
     })
-    const number = `${biz.creditNotePrefix}${biz.nextCreditNoteNo - 1}`
+    const number = await nextDocumentNumber(tx, {
+      businessId: business.id,
+      series: 'CREDIT_NOTE',
+      prefix: prefix.creditNotePrefix,
+      date: d.date,
+    })
 
     const creditNote = await tx.creditNote.create({
       data: {

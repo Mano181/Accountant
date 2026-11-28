@@ -30,7 +30,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingIncludes: {
-    '/api/invoices/[id]/pdf': ['./node_modules/pdfkit/**/*'],
+    '/api/invoices/[id]/pdf': ['./node_modules/pdfkit/**/*', './assets/fonts/**/*'],
   },
   async headers() {
     return [

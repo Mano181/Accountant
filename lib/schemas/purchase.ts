@@ -38,6 +38,11 @@ export const purchaseSchema = z.object({
         .optional(),
     ),
   notes: optionalText(500),
+  /** The buyer pays the tax under reverse charge (GSTR-3B 3.1(d)). */
+  reverseCharge: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   lines: z
     .string()
     .transform((v, ctx) => {

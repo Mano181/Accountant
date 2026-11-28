@@ -290,6 +290,8 @@ describe('1e reports and dates', () => {
       data: { businessId: bizId, partyId: supplierId, billNo, date: new Date('2023-06-10T00:00:00Z'),
         isInterState: false, subTotal: '1000', cgstAmt: '90', sgstAmt: '90', igstAmt: '0', total: '1180', amountPaid: '0', status },
     })
+    // Input credit needs a GST-registered supplier
+    await prisma.party.update({ where: { id: supplierId }, data: { gstin: '27AAPFU0939F1ZV' } })
     await mk('B-OK', 'UNPAID'); await mk('B-CXL', 'CANCELLED')
     const g = await computeGstr3b(bizId, 2023, 6)
     expect(Number(g.itcPurchases.cgst)).toBe(90)
@@ -356,5 +358,45 @@ describe('1g idempotent create', () => {
     expect(b.invoiceId).toBe(a.invoiceId)
     expect(await stockOf(it6)).toBe(8)
     expect(await prisma.invoice.count({ where: { businessId: bizId, clientId: 'draft-uuid-1' } })).toBe(1)
+  })
+})
+
+describe('financial-year numbering', () => {
+  it('counts per series and per FY, rolls over on 1 April, and numbers by the invoice date', async () => {
+    const mk = async (date: string, isGst = true) => {
+      await run(() => inv.createInvoiceAction(idle, docForm(partyId, [line(itemId, 1, 100)], { date, isGst: String(isGst) })))
+      return (await prisma.invoice.findFirstOrThrow({ where: { businessId: bizId }, orderBy: { createdAt: 'desc' } })).number
+    }
+    const a = await mk('2030-02-10')
+    const b = await mk('2030-03-31')
+    const c = await mk('2030-04-01') // new financial year restarts at 0001
+    const d = await mk('2030-04-02')
+    const bos = await mk('2030-04-03', false) // its own series
+    const back = await mk('2030-01-05') // an earlier date continues that year's series
+    expect(a).toBe('P1/29-30/0001')
+    expect(b).toBe('P1/29-30/0002')
+    expect(c).toBe('P1/30-31/0001')
+    expect(d).toBe('P1/30-31/0002')
+    expect(bos).toBe('P1N/30-31/0001')
+    expect(back).toBe('P1/29-30/0003')
+    for (const n of [a, b, c, d, bos, back]) expect(n.length).toBeLessThanOrEqual(16)
+  })
+
+  it('never hands out the same number twice under concurrency, and a failed create burns none', async () => {
+    const before = await prisma.invoice.count({ where: { businessId: bizId } })
+    await Promise.all(Array.from({ length: 6 }, () => run(() => inv.createInvoiceAction(idle, docForm(partyId, [line(itemId, 1, 100)], { date: '2031-05-05' })))))
+    const nums = (await prisma.invoice.findMany({ where: { businessId: bizId, date: new Date('2031-05-05T00:00:00Z') } })).map((i) => i.number).sort()
+    expect(new Set(nums).size).toBe(6)
+    expect(nums).toEqual(['P1/31-32/0001', 'P1/31-32/0002', 'P1/31-32/0003', 'P1/31-32/0004', 'P1/31-32/0005', 'P1/31-32/0006'])
+    expect(await prisma.invoice.count({ where: { businessId: bizId } })).toBe(before + 6)
+  })
+
+  it('credit and debit notes have their own FY series', async () => {
+    const f = new FormData()
+    f.set('partyId', partyId); f.set('date', '2032-06-01'); f.set('placeOfSupplyState', '33'); f.set('isGst', 'true')
+    f.set('lines', JSON.stringify([line(undefined, 1, 100)]))
+    await run(() => cn.createCreditNoteAction(idle, f))
+    const note = await prisma.creditNote.findFirstOrThrow({ where: { businessId: bizId }, orderBy: { createdAt: 'desc' } })
+    expect(note.number).toMatch(/^CR\/32-33\/0001$/)
   })
 })

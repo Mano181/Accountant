@@ -1,5 +1,7 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
+import { fyCode, formatDocumentNumber } from '@/lib/numbering'
+import { todayIST } from '@/lib/dates'
 import { BusinessSettingsForm } from './business-settings-form'
 import { Card, CardHeader, PageHeader, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -12,12 +14,24 @@ export default async function BusinessSettingsPage() {
   const biz = await prisma.business.findUnique({
     where: { id: business.id },
     select: {
-      nextInvoiceNo: true,
-      nextNonGstNo: true,
       invoicePrefix: true,
       nonGstPrefix: true,
+      bankName: true,
+      bankAccountNo: true,
+      bankIfsc: true,
+      upiId: true,
+      termsAndConditions: true,
     },
   })
+
+  // Preview the next numbers in this financial year's series
+  const fy = fyCode(todayIST())
+  const counters = await prisma.documentCounter.findMany({
+    where: { businessId: business.id, fy, series: { in: ['INVOICE', 'NONGST'] } },
+  })
+  const last = (series: string) => counters.find((c) => c.series === series)?.next ?? 0
+  const nextInvoice = formatDocumentNumber(biz?.invoicePrefix ?? 'INV-', fy, last('INVOICE') + 1)
+  const nextBill = formatDocumentNumber(biz?.nonGstPrefix ?? 'BOS-', fy, last('NONGST') + 1)
 
   return (
     <div className="grid gap-6">
@@ -28,26 +42,26 @@ export default async function BusinessSettingsPage() {
       />
 
       <Card className="p-6">
-        <BusinessSettingsForm business={business} />
+        <BusinessSettingsForm
+          business={business}
+          bank={{
+            bankName: biz?.bankName ?? '',
+            bankAccountNo: biz?.bankAccountNo ?? '',
+            bankIfsc: biz?.bankIfsc ?? '',
+            upiId: biz?.upiId ?? '',
+            termsAndConditions: biz?.termsAndConditions ?? '',
+          }}
+        />
       </Card>
 
       <Card>
         <CardHeader
           title="Invoice numbering"
-          description="Numbers are allocated automatically and never reused."
+          description="Numbers restart each financial year (April to March), are allocated automatically and never reused."
         />
         <div className="px-4 py-3 text-sm">
-          Your next invoice will be{' '}
-          <strong>
-            {biz?.invoicePrefix ?? 'INV-'}
-            {biz?.nextInvoiceNo ?? 1}
-          </strong>
-          , and your next non-GST bill will be{' '}
-          <strong>
-            {biz?.nonGstPrefix ?? 'BOS-'}
-            {biz?.nextNonGstNo ?? 1}
-          </strong>
-          .
+          Your next invoice will be <strong>{nextInvoice}</strong>, and your next non-GST bill will be{' '}
+          <strong>{nextBill}</strong>.
         </div>
       </Card>
     </div>

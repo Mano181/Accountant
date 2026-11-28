@@ -131,7 +131,8 @@ describe('Invoice flow - intra-state', () => {
 
   it('uses number prefix with advancing counter', async () => {
     const inv = await prisma.invoice.findFirst({ where: { businessId: bizId }, orderBy: { createdAt: 'desc' } })
-    expect(inv!.number).toMatch(/^T-\d+$/)
+    // Financial-year series: prefix / FY of the invoice date (2024-01-15 is FY 23-24) / sequence
+    expect(inv!.number).toMatch(/^T\/23-24\/\d{4}$/)
   })
 
   it('decrements stock and writes ledger row', async () => {
@@ -296,7 +297,7 @@ describe('Non-GST bills', () => {
       orderBy: { createdAt: 'desc' },
     })
     expect(inv).toBeTruthy()
-    expect(inv!.number).toMatch(/^TN-/)
+    expect(inv!.number).toMatch(/^TN\//)
     expect(Number(inv!.cgstAmt)).toBe(0)
     expect(Number(inv!.igstAmt)).toBe(0)
     const after = await prisma.item.findUnique({ where: { id: itemId } })
@@ -306,11 +307,11 @@ describe('Non-GST bills', () => {
     const gstInvoices = await prisma.invoice.findMany({
       where: { businessId: bizId, isGst: true },
     })
-    expect(gstInvoices.every((i) => i.number.startsWith('T-'))).toBe(true)
+    expect(gstInvoices.every((i) => i.number.startsWith('T/'))).toBe(true)
     const nonGstInvoices = await prisma.invoice.findMany({
       where: { businessId: bizId, isGst: false },
     })
-    expect(nonGstInvoices.every((i) => i.number.startsWith('TN-'))).toBe(true)
+    expect(nonGstInvoices.every((i) => i.number.startsWith('TN/'))).toBe(true)
   })
 })
 

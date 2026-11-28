@@ -56,6 +56,7 @@ export default async function EditPurchasePage(props: { params: Promise<{ id: st
           date: purchase.date.toISOString().slice(0, 10),
           dueDate: purchase.dueDate ? purchase.dueDate.toISOString().slice(0, 10) : '',
           notes: purchase.notes ?? '',
+          reverseCharge: purchase.reverseCharge,
           lines: purchase.lines.map((l) => ({
             itemId: l.itemId ?? '',
             description: l.description,

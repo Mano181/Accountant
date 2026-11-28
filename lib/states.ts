@@ -64,6 +64,24 @@ export type Unit = (typeof UNITS)[number]
 
 export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/
 
+const GSTIN_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/** The 15th character of a GSTIN, calculated from the first 14 (the GST check-digit algorithm). */
+export function gstinCheckChar(first14: string): string {
+  let sum = 0
+  for (let i = 0; i < 14; i++) {
+    const product = GSTIN_CHARS.indexOf(first14[i]) * (i % 2 === 0 ? 1 : 2)
+    sum += Math.floor(product / 36) + (product % 36)
+  }
+  return GSTIN_CHARS[(36 - (sum % 36)) % 36]
+}
+
+/** Format, a known state code and the check digit must all be right. */
+export function isValidGstin(gstin: string): boolean {
+  const g = gstin.toUpperCase()
+  return GSTIN_REGEX.test(g) && STATE_CODES.includes(g.slice(0, 2) as never) && gstinCheckChar(g.slice(0, 14)) === g[14]
+}
+
 export function stateCodeFromGstin(gstin: string): string {
   return gstin.slice(0, 2)
 }

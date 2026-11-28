@@ -9,6 +9,7 @@ import { periodLockError } from '@/lib/period'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
+import { nextDocumentNumber } from '@/lib/numbering'
 import { moveStock } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { debitNoteSchema } from '@/lib/schemas/debit-note'
@@ -46,12 +47,16 @@ export async function createDebitNoteAction(
   let debitNoteId = ''
 
   await prisma.$transaction(async (tx) => {
-    const biz = await tx.business.update({
+    const prefix = await tx.business.findUniqueOrThrow({
       where: { id: business.id },
-      data: { nextDebitNoteNo: { increment: 1 } },
-      select: { nextDebitNoteNo: true, debitNotePrefix: true },
+      select: { debitNotePrefix: true },
     })
-    const number = `${biz.debitNotePrefix}${biz.nextDebitNoteNo - 1}`
+    const number = await nextDocumentNumber(tx, {
+      businessId: business.id,
+      series: 'DEBIT_NOTE',
+      prefix: prefix.debitNotePrefix,
+      date: d.date,
+    })
 
     const debitNote = await tx.debitNote.create({
       data: {

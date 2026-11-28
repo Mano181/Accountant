@@ -47,6 +47,13 @@ export const invoiceSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   notes: optionalText(500),
+  /** E-way bill number (12 digits), printed on the invoice. */
+  ewayBillNo: z
+    .string()
+    .trim()
+    .transform((v) => (v === '' ? undefined : v))
+    .optional()
+    .pipe(z.string().regex(/^\d{12}$/, 'An e-way bill number has 12 digits').optional()),
   /** Offline-draft UUID, so a retried sync returns the same invoice instead of a duplicate. */
   clientId: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   lines: z

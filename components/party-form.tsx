@@ -4,6 +4,7 @@ import { useActionState } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES } from '@/lib/states'
 import { Button, Field, Input, Select, Textarea, FormError, HelpHint } from './ui'
+import { syncStateFromGstin } from '@/lib/gstin-dom'
 
 interface PartyFormProps {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -104,6 +105,7 @@ export function PartyForm({ action, submitLabel, defaults }: PartyFormProps) {
             maxLength={15}
             className="uppercase"
             defaultValue={defaults?.gstin ?? ''}
+            onInput={(e) => syncStateFromGstin(e.currentTarget.value.toUpperCase())}
           />
         </Field>
       </div>

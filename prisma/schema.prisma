@@ -88,10 +88,16 @@ model Business {
   nextLoanNo              Int       @default(1)
   defaultPaymentTermsDays Int?
   lockedThrough           DateTime? // documents dated on or before this day can't be created, edited or cancelled
+  bankName                String? // printed on invoices so customers can pay
+  bankAccountNo           String?
+  bankIfsc                String?
+  upiId                   String? // makes a UPI QR for the amount due on the invoice PDF
+  termsAndConditions      String?
   createdAt               DateTime  @default(now())
 
   memberships      Membership[]
   auditLogs        AuditLog[]
+  documentCounters DocumentCounter[]
   parties          Party[]
   items            Item[]
   invoices         Invoice[]
@@ -205,6 +211,7 @@ model Invoice {
   notes              String?
   clientId           String? // offline-draft UUID; makes sync retries idempotent
   createdById        String? // user who created it
+  ewayBillNo         String? // e-way bill number, printed on the invoice
   createdAt          DateTime      @default(now())
 
   business          Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -286,24 +293,25 @@ model PaymentAllocation {
 
 /// Goods bought from a supplier. Mirrors Invoice, but the money is owed by us.
 model Purchase {
-  id           String        @id @default(cuid())
-  businessId   String
-  partyId      String
-  billNo       String // the supplier's own bill number
-  date         DateTime
-  dueDate      DateTime?
-  isInterState Boolean
-  subTotal     Decimal       @db.Decimal(14, 2)
-  cgstAmt      Decimal       @default(0) @db.Decimal(14, 2)
-  sgstAmt      Decimal       @default(0) @db.Decimal(14, 2)
-  igstAmt      Decimal       @default(0) @db.Decimal(14, 2)
-  roundOff     Decimal       @default(0) @db.Decimal(14, 2)
-  total        Decimal       @db.Decimal(14, 2)
-  amountPaid   Decimal       @default(0) @db.Decimal(14, 2)
-  status       InvoiceStatus @default(UNPAID)
-  notes        String?
-  createdById  String? // user who created it
-  createdAt    DateTime      @default(now())
+  id            String        @id @default(cuid())
+  businessId    String
+  partyId       String
+  billNo        String // the supplier's own bill number
+  date          DateTime
+  dueDate       DateTime?
+  isInterState  Boolean
+  subTotal      Decimal       @db.Decimal(14, 2)
+  cgstAmt       Decimal       @default(0) @db.Decimal(14, 2)
+  sgstAmt       Decimal       @default(0) @db.Decimal(14, 2)
+  igstAmt       Decimal       @default(0) @db.Decimal(14, 2)
+  roundOff      Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @db.Decimal(14, 2)
+  amountPaid    Decimal       @default(0) @db.Decimal(14, 2)
+  status        InvoiceStatus @default(UNPAID)
+  notes         String?
+  createdById   String? // user who created it
+  reverseCharge Boolean       @default(false) // tax payable by us under reverse charge (GSTR-3B 3.1(d))
+  createdAt     DateTime      @default(now())
 
   business         Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   party            Party                       @relation(fields: [partyId], references: [id])
@@ -692,4 +700,17 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+}
+
+/// Gap-free document numbers per series and financial year (e.g. INV/26-27/0001).
+model DocumentCounter {
+  id         String @id @default(cuid())
+  businessId String
+  series     String // INVOICE | NONGST | CREDIT_NOTE | DEBIT_NOTE
+  fy         String // "26-27"
+  next       Int // last number issued
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, series, fy])
 }

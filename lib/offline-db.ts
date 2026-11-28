@@ -16,6 +16,7 @@ export interface OfflineDraft {
     clientId?: string   // idempotency key; defaults to the draft id at sync time
     lines: string   // JSON
     notes?: string
+    ewayBillNo?: string
   }
 }
 

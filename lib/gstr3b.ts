@@ -2,8 +2,8 @@
  * GSTR-3B computation.
  *
  * GSTR-3B is a monthly self-declaration return summarising:
- *   3.1  Outward taxable supplies (sales)
- *   4A   Eligible Input Tax Credit (ITC) from purchases
+ *   3.1  Outward taxable supplies (sales), and 3.1(d) inward supplies under reverse charge
+ *   4A   Eligible Input Tax Credit (ITC): from registered suppliers (4A(5)) and on reverse charge (4A(3))
  *   6.1  Net tax payable
  *
  * This module computes values from invoices, credit notes,
@@ -59,9 +59,16 @@ export interface Gstr3bData {
   netOutward: TaxSplit         // outwardTotal - salesReturns
 
   // Table 4A(5) — ITC from purchases
-  itcPurchases: TaxSplit       // 4A(5) all other ITC
+  itcPurchases: TaxSplit       // 4A(5) ITC on bills from GST-registered suppliers
   purchaseReturns: TaxSplit    // debit notes (reduces ITC)
-  netItc: TaxSplit             // itcPurchases - purchaseReturns
+  netItc: TaxSplit             // itcPurchases + itcReverseCharge - purchaseReturns
+
+  // Reverse charge: 3.1(d) tax we owe, paid in cash, then claimed back as ITC 4A(3)
+  rcmInward: TaxSplit
+  itcReverseCharge: TaxSplit
+
+  // Bills from unregistered suppliers (no reverse charge): no ITC can be claimed
+  purchasesNotClaimed: TaxSplit
 
   // Table 6.1 — Net tax payable
   netTaxPayable: {
@@ -91,7 +98,11 @@ export async function computeGstr3b(
     }),
     prisma.purchase.findMany({
       where: { businessId, date: dateFilter, status: { not: 'CANCELLED' } },
-      select: { subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true },
+      select: {
+        subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true,
+        reverseCharge: true,
+        party: { select: { gstin: true } },
+      },
     }),
     prisma.debitNote.findMany({
       where: { businessId, date: dateFilter, isGst: true },
@@ -133,16 +144,23 @@ export async function computeGstr3b(
 
   const netOutward = subSplit(outwardTotal, salesReturns)
 
-  // 4A(5) ITC from purchases
+  // 4A(5) ITC from purchases: only bills from GST-registered suppliers qualify. A bill the buyer
+  // pays tax on under reverse charge is reported in 3.1(d) and claimed as ITC in 4A(3).
   let itcPurchases = zeroSplit()
+  let rcmInward = zeroSplit()
+  let purchasesNotClaimed = zeroSplit()
   for (const pur of purchases) {
-    itcPurchases = addSplit(itcPurchases, {
+    const split: TaxSplit = {
       taxableValue: money(pur.subTotal),
       igst: money(pur.igstAmt),
       cgst: money(pur.cgstAmt),
       sgst: money(pur.sgstAmt),
-    })
+    }
+    if (pur.reverseCharge) rcmInward = addSplit(rcmInward, split)
+    else if ((pur.party?.gstin ?? '').length === 15) itcPurchases = addSplit(itcPurchases, split)
+    else purchasesNotClaimed = addSplit(purchasesNotClaimed, split)
   }
+  const itcReverseCharge = rcmInward
 
   // Debit notes — reduce ITC
   let purchaseReturns = zeroSplit()
@@ -155,7 +173,7 @@ export async function computeGstr3b(
     })
   }
 
-  const netItc = subSplit(itcPurchases, purchaseReturns)
+  const netItc = subSplit(addSplit(itcPurchases, itcReverseCharge), purchaseReturns)
 
   // 6.1 Net tax payable = outward tax − ITC
   const netTaxPayable = {
@@ -176,6 +194,9 @@ export async function computeGstr3b(
     itcPurchases,
     purchaseReturns,
     netItc,
+    rcmInward,
+    itcReverseCharge,
+    purchasesNotClaimed,
     netTaxPayable,
   }
 }

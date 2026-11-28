@@ -468,6 +468,7 @@ export async function updateInvoiceAction(
         roundOff: totals.roundOff.toString(),
         total: totals.total.toString(),
         notes: d.notes ?? null,
+        ewayBillNo: d.ewayBillNo ?? null,
       },
     })
 

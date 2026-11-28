@@ -6,6 +6,7 @@ import { type InvoiceInput } from './schemas/invoice'
 import { computeInvoice, isInterState } from './gst'
 import type { ActiveBusiness } from './tenant'
 import { audit } from './audit'
+import { nextDocumentNumber } from './numbering'
 import { periodLockError } from './period'
 
 /** The invoice date falls in a period the owner has locked. */
@@ -52,22 +53,17 @@ export async function createInvoiceCore(
 
   try {
   await prisma.$transaction(async (tx) => {
-    const biz = await tx.business.update({
+    // FY-wise series (INV/26-27/0001); the GST and non-GST bills have separate counters
+    const prefixes = await tx.business.findUniqueOrThrow({
       where: { id: business.id },
-      data: d.isGst
-        ? { nextInvoiceNo: { increment: 1 } }
-        : { nextNonGstNo: { increment: 1 } },
-      select: {
-        nextInvoiceNo: true,
-        nextNonGstNo: true,
-        invoicePrefix: true,
-        nonGstPrefix: true,
-      },
+      select: { invoicePrefix: true, nonGstPrefix: true },
     })
-
-    const counter = d.isGst ? biz.nextInvoiceNo - 1 : biz.nextNonGstNo - 1
-    const prefix = d.isGst ? biz.invoicePrefix : biz.nonGstPrefix
-    const number = `${prefix}${counter}`
+    const number = await nextDocumentNumber(tx, {
+      businessId: business.id,
+      series: d.isGst ? 'INVOICE' : 'NONGST',
+      prefix: d.isGst ? prefixes.invoicePrefix : prefixes.nonGstPrefix,
+      date: d.date,
+    })
 
     const invoice = await tx.invoice.create({
       data: {
@@ -91,6 +87,7 @@ export async function createInvoiceCore(
         amountPaid: '0',
         status: 'UNPAID',
         notes: d.notes ?? null,
+        ewayBillNo: d.ewayBillNo ?? null,
         lines: {
           create: lines.map((line, i) => ({
             itemId: line.itemId ?? null,

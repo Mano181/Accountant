@@ -49,6 +49,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
         }))}
         businessStateCode={business.stateCode}
         businessId={business.id}
+        businessHasGstin={Boolean(business.gstin)}
         today={invoice.date.toISOString().slice(0, 10)}
         defaultValues={{
           partyId: invoice.partyId ?? '',
@@ -56,6 +57,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
           dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : '',
           placeOfSupplyState: invoice.placeOfSupplyState,
           isGst: invoice.isGst,
+          ewayBillNo: invoice.ewayBillNo ?? '',
           notes: invoice.notes ?? '',
           lines: invoice.lines.map((l) => ({
             itemId: l.itemId ?? '',

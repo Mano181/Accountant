@@ -11,6 +11,7 @@ import { checkOwnership } from '@/lib/guards'
 import { moveStock, negativeStockWarning, type StockMoveResult } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { audit } from '@/lib/audit'
+import { nextDocumentNumber } from '@/lib/numbering'
 import { periodLockError } from '@/lib/period'
 
 type POSSaleResult =
@@ -56,23 +57,17 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
   const today = todayIST()
 
   await prisma.$transaction(async (tx) => {
-      // Atomic counter increment
-      const biz = await tx.business.update({
+      // FY-wise series (INV/26-27/0001); the GST and non-GST bills have separate counters
+      const prefixes = await tx.business.findUniqueOrThrow({
         where: { id: business.id },
-        data: d.isGst
-          ? { nextInvoiceNo: { increment: 1 } }
-          : { nextNonGstNo: { increment: 1 } },
-        select: {
-          nextInvoiceNo: true,
-          nextNonGstNo: true,
-          invoicePrefix: true,
-          nonGstPrefix: true,
-        },
+        select: { invoicePrefix: true, nonGstPrefix: true },
       })
-
-      const counter = d.isGst ? biz.nextInvoiceNo - 1 : biz.nextNonGstNo - 1
-      const prefix = d.isGst ? biz.invoicePrefix : biz.nonGstPrefix
-      invoiceNumber = `${prefix}${counter}`
+      invoiceNumber = await nextDocumentNumber(tx, {
+        businessId: business.id,
+        series: d.isGst ? 'INVOICE' : 'NONGST',
+        prefix: d.isGst ? prefixes.invoicePrefix : prefixes.nonGstPrefix,
+        date: today,
+      })
 
       // Create invoice with lines
       const invoice = await tx.invoice.create({
