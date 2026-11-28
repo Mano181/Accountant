@@ -4,7 +4,10 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
-import { createInvoiceCore } from '@/lib/create-invoice'
+import { requireOwnerBusiness } from '@/lib/roles'
+import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
+import { audit } from '@/lib/audit'
+import { staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
 import type { InvoiceLineInput } from '@/lib/schemas/invoice'
 import { checkOwnership } from '@/lib/guards'
@@ -16,7 +19,7 @@ export async function createEstimateAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = estimateSchema.safeParse(raw)
@@ -85,6 +88,15 @@ export async function createEstimateAction(
     estimateId = estimate.id
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'estimate.create',
+    entity: 'Estimate',
+    entityId: estimateId,
+    summary: `Created an estimate`,
+  })
+
   revalidatePath('/estimates')
   redirect(`/estimates/${estimateId}`)
 }
@@ -94,7 +106,7 @@ export async function updateEstimateAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = estimateSchema.safeParse(raw)
@@ -108,6 +120,7 @@ export async function updateEstimateAction(
     where: { id: estimateId, businessId: business.id },
   })
   if (!existing) return actionError('Estimate not found.')
+  { const blocked = staffEditError(role, existing.date); if (blocked) return actionError(blocked) }
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -159,13 +172,22 @@ export async function updateEstimateAction(
     })
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'estimate.update',
+    entity: 'Estimate',
+    entityId: estimateId,
+    summary: `Edited estimate ${existing.number}`,
+  })
+
   revalidatePath('/estimates')
   revalidatePath(`/estimates/${estimateId}`)
   redirect(`/estimates/${estimateId}`)
 }
 
 export async function convertEstimateToInvoiceAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
   const estimateId = formData.get('estimateId') as string
 
   const estimate = await prisma.estimate.findFirst({
@@ -208,6 +230,7 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
         })),
       },
       business,
+      { userId },
     )
     invoiceId = result.invoiceId
   } catch (err) {
@@ -216,8 +239,18 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
       where: { id: estimateId, businessId: business.id },
       data: { status: estimate.status },
     })
+    if (err instanceof PeriodLockedError) redirect(`/estimates/${estimateId}?error=period-locked`)
     throw err
   }
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'estimate.convert',
+    entity: 'Estimate',
+    entityId: estimateId,
+    summary: `Converted estimate ${estimate.number} to an invoice`,
+  })
 
   revalidatePath('/estimates')
   revalidatePath('/invoices')
@@ -226,7 +259,7 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
 }
 
 export async function deleteEstimateAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const estimateId = formData.get('estimateId') as string
 
   const estimate = await prisma.estimate.findFirst({
@@ -235,6 +268,15 @@ export async function deleteEstimateAction(formData: FormData) {
   if (!estimate) redirect('/estimates')
 
   await prisma.estimate.delete({ where: { id: estimateId } })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'estimate.delete',
+    entity: 'Estimate',
+    entityId: estimateId,
+    summary: `Deleted estimate ${estimate.number}`,
+  })
 
   revalidatePath('/estimates')
   redirect('/estimates')

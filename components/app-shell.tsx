@@ -22,6 +22,8 @@ import {
   FileSpreadsheet,
   MonitorSmartphone,
   MoreHorizontal,
+  History,
+  UserCog,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -34,7 +36,13 @@ import { CommandPalette } from './command-palette'
 import { ThemeToggle } from './theme-toggle'
 import { SyncIndicator } from './sync-indicator'
 
-type NavItem = { label: string; href: string; icon: React.ComponentType<{ className?: string }> }
+type NavItem = {
+  label: string
+  href: string
+  icon: React.ComponentType<{ className?: string }>
+  /** Hidden from staff accounts. */
+  ownerOnly?: boolean
+}
 
 const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
   {
@@ -67,37 +75,42 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Parties', href: '/parties', icon: Users },
       { label: 'Items', href: '/items', icon: Package },
-      { label: 'Expenses', href: '/expenses', icon: Receipt },
-      { label: 'Loans', href: '/loans', icon: Landmark },
+      { label: 'Expenses', href: '/expenses', icon: Receipt, ownerOnly: true },
+      { label: 'Loans', href: '/loans', icon: Landmark, ownerOnly: true },
     ],
   },
   {
     label: 'Reports',
     items: [
-      { label: 'P&L / BS', href: '/reports/pl', icon: BarChart2 },
-      { label: 'GSTR-3B', href: '/reports/gstr3b', icon: FileSpreadsheet },
+      { label: 'P&L / BS', href: '/reports/pl', icon: BarChart2, ownerOnly: true },
+      { label: 'GSTR-3B', href: '/reports/gstr3b', icon: FileSpreadsheet, ownerOnly: true },
     ],
   },
   {
     items: [
-      { label: 'Settings', href: '/settings/business', icon: Settings },
+      { label: 'Settings', href: '/settings/business', icon: Settings, ownerOnly: true },
+      { label: 'Team', href: '/settings/team', icon: UserCog, ownerOnly: true },
+      { label: 'Activity', href: '/activity', icon: History, ownerOnly: true },
     ],
   },
 ]
 
-const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items)
-
 interface AppShellProps {
   business: ActiveBusiness
   businesses: { id: string; name: string }[]
+  role: 'OWNER' | 'STAFF'
   children: React.ReactNode
 }
 
-const BOTTOM_NAV_ITEMS = NAV_ITEMS.slice(0, 5)
-const MORE_ITEMS = NAV_ITEMS.slice(5)
-
-export function AppShell({ business, businesses, children }: AppShellProps) {
+export function AppShell({ business, businesses, role, children }: AppShellProps) {
   const pathname = usePathname()
+  const NAV_GROUPS_FOR_ROLE = NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => !i.ownerOnly || role === 'OWNER'),
+  })).filter((g) => g.items.length > 0)
+  const NAV_ITEMS = NAV_GROUPS_FOR_ROLE.flatMap((g) => g.items)
+  const BOTTOM_NAV_ITEMS = NAV_ITEMS.slice(0, 5)
+  const MORE_ITEMS = NAV_ITEMS.slice(5)
   const [moreOpen, setMoreOpen] = useState(false)
   const isFormPage = pathname.endsWith('/new') || pathname.endsWith('/edit')
 
@@ -151,7 +164,7 @@ export function AppShell({ business, businesses, children }: AppShellProps) {
         {!isFormPage && (
           <nav className="no-print hidden w-48 shrink-0 overflow-y-auto border-r border-line bg-surface md:block">
             <div className="p-2 space-y-4">
-              {NAV_GROUPS.map((group, gi) => (
+              {NAV_GROUPS_FOR_ROLE.map((group, gi) => (
                 <div key={gi}>
                   {group.label && (
                     <p className="mb-1 px-3 text-[11px] font-medium tracking-wide text-muted">

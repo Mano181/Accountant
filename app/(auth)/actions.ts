@@ -3,24 +3,9 @@
 import { z } from 'zod'
 import { signIn, hashPassword, AuthError } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { registrationOpen } from '@/lib/registration'
+import { loginBlocked, recordLoginFailure } from '@/lib/login-limit'
 import { type ActionState, actionError } from '@/lib/action-result'
-
-// In-memory rate limiter for sign-in (resets on cold start — acceptable for single business)
-const loginAttempts = new Map<string, { count: number; resetAt: number }>()
-const MAX_ATTEMPTS = 5
-const WINDOW_MS = 15 * 60 * 1000 // 15 minutes
-
-function checkLoginRate(email: string): boolean {
-  const now = Date.now()
-  const entry = loginAttempts.get(email)
-  if (!entry || now > entry.resetAt) {
-    loginAttempts.set(email, { count: 1, resetAt: now + WINDOW_MS })
-    return true
-  }
-  if (entry.count >= MAX_ATTEMPTS) return false
-  entry.count++
-  return true
-}
 
 const signUpSchema = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(100),
@@ -37,6 +22,10 @@ export async function signUpAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  if (!(await registrationOpen())) {
+    return actionError('Sign-up is closed. Ask the business owner to add you from Settings → Team.')
+  }
+
   const raw = Object.fromEntries(formData)
   const parsed = signUpSchema.safeParse(raw)
   if (!parsed.success) {
@@ -52,9 +41,8 @@ export async function signUpAction(
 
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing) {
-    return actionError('That email is already registered.', {
-      email: 'An account with this email already exists',
-    })
+    // Same wording whether or not the email exists, so sign-up can't be used to probe accounts
+    return actionError('We could not create that account. If you already have one, sign in instead.')
   }
 
   const passwordHash = await hashPassword(password)
@@ -79,7 +67,8 @@ export async function signInAction(
     return actionError('Please correct the highlighted fields.', fieldErrors)
   }
 
-  if (!checkLoginRate(parsed.data.email.toLowerCase())) {
+  const email = parsed.data.email.toLowerCase()
+  if (await loginBlocked(email)) {
     return actionError('Too many login attempts. Try again in 15 minutes.')
   }
 
@@ -91,6 +80,7 @@ export async function signInAction(
     })
   } catch (err) {
     if (err instanceof AuthError) {
+      await recordLoginFailure(email)
       return actionError('Those credentials did not match an account.')
     }
     throw err

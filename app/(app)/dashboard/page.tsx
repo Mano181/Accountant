@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { totalReceivable, totalPayable, totalLoanOutstanding } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
@@ -10,7 +11,7 @@ import type { Metadata } from 'next'
 export const metadata: Metadata = { title: 'Dashboard — Accountant' }
 
 export default async function DashboardPage() {
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const now = new Date()
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
@@ -89,16 +90,18 @@ export default async function DashboardPage() {
   const expenses = money(expensesAgg._sum.amount ?? 0)
   const stockValue = money(stockValueResult[0]?.stock_value ?? 0)
 
-  const stats = [
+  const allStats: { label: string; value: string; href: string; danger?: boolean; ownerOnly?: boolean }[] = [
     { label: `Sales · ${monthLabel}`, value: `₹${formatINR(sales)}`, href: '/invoices' },
     { label: 'Invoices this month', value: String(invoiceCount), href: '/invoices' },
-    { label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses' },
+    { label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses', ownerOnly: true },
     { label: 'Total receivable', value: `₹${formatINR(receivable)}`, href: '/receivables', danger: receivable.greaterThan(0) },
     { label: 'You owe suppliers', value: `₹${formatINR(payable)}`, href: '/payables', danger: payable.greaterThan(0) },
-    { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans', danger: loanOutstanding.greaterThan(0) },
-    { label: 'Stock value (at cost)', value: `₹${formatINR(stockValue)}`, href: '/items' },
+    { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans', danger: loanOutstanding.greaterThan(0), ownerOnly: true },
+    { label: 'Stock value (at cost)', value: `₹${formatINR(stockValue)}`, href: '/items', ownerOnly: true },
     { label: 'Parties · Items', value: `${partyCount} · ${itemCount}`, href: '/parties' },
   ]
+  // Staff don't see expenses, loans or stock value (cost-based)
+  const stats = allStats.filter((s) => !s.ownerOnly || isOwner(role))
 
   return (
     <div className="grid gap-6">

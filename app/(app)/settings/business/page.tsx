@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { BusinessSettingsForm } from './business-settings-form'
 import { Card, CardHeader, PageHeader, LinkButton } from '@/components/ui'
@@ -7,7 +7,7 @@ import type { Metadata } from 'next'
 export const metadata: Metadata = { title: 'Business settings — Accountant' }
 
 export default async function BusinessSettingsPage() {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const biz = await prisma.business.findUnique({
     where: { id: business.id },

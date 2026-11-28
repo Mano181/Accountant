@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { periodLockError } from '@/lib/period'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { moveStock, receiveStock } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { purchaseSchema, purchasePaymentSchema, supplierPaymentSchema } from '@/lib/schemas/purchase'
@@ -17,7 +20,7 @@ export async function createPurchaseAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = purchaseSchema.safeParse(raw)
@@ -29,6 +32,8 @@ export async function createPurchaseAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const supplier = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -73,6 +78,7 @@ export async function createPurchaseAction(
     const purchase = await tx.purchase.create({
       data: {
         businessId: business.id,
+        createdById: userId,
         partyId: d.partyId,
         billNo: d.billNo,
         isInterState: interState,
@@ -124,6 +130,15 @@ export async function createPurchaseAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'purchase.create',
+    entity: 'Purchase',
+    entityId: purchaseId,
+    summary: `Recorded purchase bill ${d.billNo}`,
+  })
+
   revalidatePath('/purchases')
   revalidatePath('/items')
   revalidatePath('/dashboard')
@@ -135,7 +150,7 @@ export async function recordPurchasePaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = purchasePaymentSchema.safeParse(raw)
@@ -187,6 +202,15 @@ export async function recordPurchasePaymentAction(
     await recalcPurchase(tx, d.purchaseId)
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.out',
+    entity: 'Purchase',
+    entityId: d.purchaseId,
+    summary: `Paid ₹${money(d.amount).toFixed(2)} against a supplier bill (${d.mode})`,
+  })
+
   return { status: 'success', message: 'Payment recorded.' }
 }
 
@@ -195,7 +219,7 @@ export async function paySupplierAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = supplierPaymentSchema.safeParse(raw)
@@ -252,6 +276,15 @@ export async function paySupplierAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.out',
+    entity: 'Party',
+    entityId: d.partyId,
+    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${d.mode}), allocated to ${n} bill${n === 1 ? '' : 's'}`,
+  })
+
   return { status: 'success', message: `Payment recorded against ${n} bill${n === 1 ? '' : 's'}.` }
 }
 
@@ -260,7 +293,7 @@ export async function updatePurchaseAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = purchaseSchema.safeParse(raw)
@@ -275,6 +308,8 @@ export async function updatePurchaseAction(
     include: { lines: true, _count: { select: { allocations: true } } },
   })
   if (!existing) return actionError('Purchase not found.')
+  const blocked = staffEditError(role, existing.date) ?? periodLockError(business, existing.date, d.date)
+  if (blocked) return actionError(blocked)
   if (existing.status === 'CANCELLED') return actionError('A cancelled purchase cannot be edited.')
 
   const supplier = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id } })
@@ -389,6 +424,15 @@ export async function updatePurchaseAction(
     await recalcPurchase(tx, purchaseId)
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'purchase.update',
+    entity: 'Purchase',
+    entityId: purchaseId,
+    summary: `Edited purchase bill ${existing.billNo}`,
+  })
+
   revalidatePath('/purchases')
   revalidatePath('/items')
   revalidatePath(`/purchases/${purchaseId}`)
@@ -396,7 +440,7 @@ export async function updatePurchaseAction(
 }
 
 export async function deletePurchaseAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const purchaseId = formData.get('purchaseId') as string
 
   const purchase = await prisma.purchase.findFirst({
@@ -405,6 +449,7 @@ export async function deletePurchaseAction(formData: FormData) {
   })
   if (!purchase) redirect('/purchases')
   if (purchase.status === 'CANCELLED') redirect(`/purchases/${purchaseId}`)
+  if (periodLockError(business, purchase.date)) redirect(`/purchases/${purchaseId}?error=period-locked`)
 
   await prisma.$transaction(async (tx) => {
     const affectedDebitNoteIds = purchase.debitAllocations.map((a) => a.debitNoteId)
@@ -446,6 +491,15 @@ export async function deletePurchaseAction(formData: FormData) {
     for (const dnId of affectedDebitNoteIds) {
       await recalcDebitNote(tx, dnId)
     }
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'purchase.cancel',
+    entity: 'Purchase',
+    entityId: purchaseId,
+    summary: `Cancelled purchase bill ${purchase.billNo}`,
   })
 
   revalidatePath('/purchases')

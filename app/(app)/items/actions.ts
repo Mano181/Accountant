@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { itemSchema, itemUpdateSchema } from '@/lib/schemas/item'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { todayIST } from '@/lib/dates'
@@ -15,7 +17,7 @@ export async function createItemAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = itemSchema.safeParse(raw)
@@ -36,7 +38,7 @@ export async function createItemAction(
         barcode: d.barcode ?? null,
         unit: d.unit,
         salePrice: String(d.salePrice),
-        purchasePrice: d.purchasePrice != null ? String(d.purchasePrice) : null,
+        purchasePrice: role !== 'STAFF' && d.purchasePrice != null ? String(d.purchasePrice) : null,
         gstRatePct: String(d.gstRatePct),
         stockQty: String(d.openingStock),
         lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
@@ -58,6 +60,15 @@ export async function createItemAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'item.create',
+    entity: 'Item',
+    entityId: null,
+    summary: `Added item ${d.name}`,
+  })
+
   revalidatePath('/items')
   redirect('/items')
 }
@@ -67,7 +78,7 @@ export async function updateItemAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = itemUpdateSchema.safeParse(raw)
@@ -87,7 +98,8 @@ export async function updateItemAction(
       barcode: d.barcode ?? null,
       unit: d.unit,
       salePrice: String(d.salePrice),
-      purchasePrice: d.purchasePrice != null ? String(d.purchasePrice) : null,
+      // Staff never see or change cost prices
+      ...(role === 'STAFF' ? {} : { purchasePrice: d.purchasePrice != null ? String(d.purchasePrice) : null }),
       gstRatePct: String(d.gstRatePct),
       lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
     },
@@ -96,6 +108,15 @@ export async function updateItemAction(
   if (result.count === 0) {
     return actionError('That item no longer exists.')
   }
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'item.update',
+    entity: 'Item',
+    entityId: itemId,
+    summary: `Edited item ${d.name}`,
+  })
 
   revalidatePath('/items')
   redirect('/items')
@@ -106,7 +127,7 @@ export async function adjustStockAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
 
   const raw = formData.get('countedQty')
   if (raw === null || raw === '') {
@@ -146,11 +167,20 @@ export async function adjustStockAction(
   })
   if (missing) return actionError('That item no longer exists.')
   if (already) return { status: 'success', message: 'Stock already matches the counted figure.' }
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'stock.adjust',
+    entity: 'Item',
+    entityId: itemId,
+    summary: `Adjusted stock to the counted ${counted.toString()}`,
+  })
+
   return { status: 'success', message: 'Stock updated.' }
 }
 
 export async function deleteItemAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const itemId = formData.get('itemId') as string
 
   const invoiceLineCount = await prisma.invoiceLine.count({
@@ -177,6 +207,15 @@ export async function deleteItemAction(formData: FormData) {
   }
 
   await prisma.item.deleteMany({ where: { id: itemId, businessId: business.id } })
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'item.delete',
+    entity: 'Item',
+    entityId: itemId,
+    summary: `Deleted an item`,
+  })
+
   revalidatePath('/items')
   redirect('/items')
 }
@@ -185,7 +224,7 @@ export async function importItemsAction(
   _prev: ImportState,
   formData: FormData,
 ): Promise<ImportState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const file = formData.get('file')
   if (!(file instanceof File) || file.size === 0) {
@@ -258,6 +297,15 @@ export async function importItemsAction(
   )
 
   revalidatePath('/items')
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'item.import',
+    entity: 'Item',
+    entityId: null,
+    summary: `Imported ${toCreate.length} item${toCreate.length === 1 ? '' : 's'} from a file`,
+  })
+
   skipped.sort((a, b) => a.row - b.row)
   return { status: 'done', created: toCreate.length, skipped }
 }

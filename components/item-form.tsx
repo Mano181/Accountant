@@ -9,6 +9,8 @@ interface ItemFormProps {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   submitLabel: string
   showOpeningStock?: boolean
+  /** Staff don't see or edit cost prices. */
+  hideCost?: boolean
   defaults?: {
     name?: string
     hsnCode?: string
@@ -22,7 +24,7 @@ interface ItemFormProps {
   }
 }
 
-export function ItemForm({ action, submitLabel, showOpeningStock, defaults }: ItemFormProps) {
+export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, defaults }: ItemFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -104,21 +106,23 @@ export function ItemForm({ action, submitLabel, showOpeningStock, defaults }: It
           />
         </Field>
 
-        <Field
-          label="Purchase price"
-          htmlFor="purchasePrice"
-          error={errors?.purchasePrice}
-          hint="Optional, for your own margin reference."
-        >
-          <Input
-            id="purchasePrice"
-            name="purchasePrice"
-            type="number"
-            step="0.01"
-            min="0"
-            defaultValue={defaults?.purchasePrice ?? ''}
-          />
-        </Field>
+        {!hideCost && (
+          <Field
+            label="Purchase price"
+            htmlFor="purchasePrice"
+            error={errors?.purchasePrice}
+            hint="Optional, for your own margin reference."
+          >
+            <Input
+              id="purchasePrice"
+              name="purchasePrice"
+              type="number"
+              step="0.01"
+              min="0"
+              defaultValue={defaults?.purchasePrice ?? ''}
+            />
+          </Field>
+        )}
       </div>
 
       {showOpeningStock && (

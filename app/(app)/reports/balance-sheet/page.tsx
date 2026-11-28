@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { balanceSheet } from '@/lib/reports'
 import { formatINR } from '@/lib/gst'
 import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
@@ -10,7 +10,7 @@ export default async function BalanceSheetPage(
   props: { searchParams: Promise<{ asOf?: string }> },
 ) {
   const { asOf: asOfStr } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const now = new Date()
   // Default: end of today (exclusive = start of tomorrow)

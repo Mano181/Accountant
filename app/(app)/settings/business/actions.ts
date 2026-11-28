@@ -1,8 +1,9 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
+import { audit } from '@/lib/audit'
 import { businessSchema } from '@/lib/schemas/business'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -10,7 +11,7 @@ export async function updateBusinessAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = businessSchema.safeParse(raw)
@@ -36,6 +37,15 @@ export async function updateBusinessAction(
       nonGstPrefix: d.nonGstPrefix || 'BOS-',
       defaultPaymentTermsDays: d.defaultPaymentTermsDays ?? null,
     },
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'settings.update',
+    entity: 'Business',
+    entityId: business.id,
+    summary: `Changed business settings`,
   })
 
   revalidatePath('/', 'layout')

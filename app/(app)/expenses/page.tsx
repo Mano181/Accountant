@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
@@ -16,7 +16,7 @@ export default async function ExpensesPage(
 ) {
   const { page: pageStr, q } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const now = new Date()
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))

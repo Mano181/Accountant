@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { computeGstr3b } from '@/lib/gstr3b'
 import { formatINR } from '@/lib/gst'
 import Decimal from 'decimal.js'
@@ -11,7 +11,7 @@ export default async function Gstr3bPage(
   props: { searchParams: Promise<{ month?: string }> },
 ) {
   const { month: monthStr } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const now = new Date()
   const defaultMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`

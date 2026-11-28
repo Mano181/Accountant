@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { partyPaymentSchema } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
@@ -21,7 +23,7 @@ export async function createPurchasePaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = partyPaymentSchema.safeParse(raw)
@@ -111,13 +113,22 @@ export async function createPurchasePaymentAction(
     throw err
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.out',
+    entity: 'Party',
+    entityId: d.partyId,
+    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+  })
+
   revalidatePath('/payment-outs')
   revalidatePath('/payables')
   redirect('/payment-outs')
 }
 
 export async function deletePurchasePaymentAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const id = String(formData.get('id'))
 
   // Get affected purchases before deletion
@@ -133,6 +144,15 @@ export async function deletePurchasePaymentAction(formData: FormData) {
     for (const purchaseId of purchaseIds) {
       await recalcPurchase(tx, purchaseId)
     }
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.out.delete',
+    entity: 'PurchasePayment',
+    entityId: id,
+    summary: `Deleted a supplier payment`,
   })
 
   revalidatePath('/payment-outs')

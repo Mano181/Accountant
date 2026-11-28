@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { createLoanAction } from '../actions'
 import { LoanForm } from '@/components/loan-form'
 import { PageHeader } from '@/components/ui'
@@ -8,7 +8,7 @@ import { todayISTString } from '@/lib/dates'
 export const metadata: Metadata = { title: 'New loan — Accountant' }
 
 export default async function NewLoanPage() {
-  await requireBusiness()
+  await requireOwnerBusiness()
   const today = todayISTString()
 
   return (

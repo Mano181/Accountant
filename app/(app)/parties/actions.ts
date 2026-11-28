@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { partySchema } from '@/lib/schemas/party'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -11,7 +13,7 @@ export async function createPartyAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = partySchema.safeParse(raw)
@@ -37,6 +39,15 @@ export async function createPartyAction(
     },
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'party.create',
+    entity: 'Party',
+    entityId: null,
+    summary: `Added party ${d.name}`,
+  })
+
   revalidatePath('/parties')
   redirect('/parties')
 }
@@ -46,7 +57,7 @@ export async function updatePartyAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = partySchema.safeParse(raw)
@@ -76,12 +87,21 @@ export async function updatePartyAction(
     return actionError('That party no longer exists.')
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'party.update',
+    entity: 'Party',
+    entityId: partyId,
+    summary: `Edited party ${d.name}`,
+  })
+
   revalidatePath('/parties')
   redirect('/parties')
 }
 
 export async function deletePartyAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const partyId = formData.get('partyId') as string
 
   const [invoiceCount, purchaseCount, paymentCount, purchasePaymentCount, creditNoteCount, debitNoteCount, estimateCount] =
@@ -100,6 +120,15 @@ export async function deletePartyAction(formData: FormData) {
   }
 
   await prisma.party.deleteMany({ where: { id: partyId, businessId: business.id } })
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'party.delete',
+    entity: 'Party',
+    entityId: partyId,
+    summary: `Deleted a party`,
+  })
+
   revalidatePath('/parties')
   redirect('/parties')
 }

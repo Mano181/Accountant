@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { expenseSchema } from '@/lib/schemas/expense'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -11,7 +11,7 @@ export async function createExpenseAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = expenseSchema.safeParse(raw)
@@ -45,7 +45,7 @@ export async function updateExpenseAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = expenseSchema.safeParse(raw)
@@ -80,7 +80,7 @@ export async function updateExpenseAction(
 }
 
 export async function deleteExpenseAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
   const expenseId = formData.get('expenseId') as string
 
   await prisma.expense.deleteMany({

@@ -5,7 +5,7 @@ import { currentUserId } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { ACTIVE_BUSINESS_COOKIE } from '@/lib/tenant'
 import { invoiceSchema } from '@/lib/schemas/invoice'
-import { createInvoiceCore } from '@/lib/create-invoice'
+import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
 
 /** POST /api/invoices — called by the service worker to sync offline drafts. */
 export async function POST(req: NextRequest) {
@@ -91,7 +91,14 @@ export async function POST(req: NextRequest) {
   }
 
   // Create the invoice
-  const { invoiceId, warnings, duplicate } = await createInvoiceCore(d, business)
+  let created
+  try {
+    created = await createInvoiceCore(d, business, { userId })
+  } catch (err) {
+    if (err instanceof PeriodLockedError) return NextResponse.json({ error: err.message }, { status: 409 })
+    throw err
+  }
+  const { invoiceId, warnings, duplicate } = created
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')

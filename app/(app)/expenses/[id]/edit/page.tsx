@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { updateExpenseAction } from '../../actions'
 import { ExpenseForm } from '@/components/expense-form'
@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Edit expense — Accountant' }
 
 export default async function EditExpensePage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const expense = await prisma.expense.findFirst({
     where: { id, businessId: business.id },

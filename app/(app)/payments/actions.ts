@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { partyPaymentSchema } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
@@ -22,7 +24,7 @@ export async function createPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = partyPaymentSchema.safeParse(raw)
@@ -115,13 +117,22 @@ export async function createPaymentAction(
     throw err
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.record',
+    entity: 'Party',
+    entityId: d.partyId,
+    summary: `Recorded payment of ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+  })
+
   revalidatePath('/payments')
   revalidatePath('/receivables')
   redirect('/payments')
 }
 
 export async function deletePaymentAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const id = String(formData.get('id'))
 
   // Get affected invoices before deletion
@@ -139,6 +150,15 @@ export async function deletePaymentAction(formData: FormData) {
     for (const invoiceId of invoiceIds) {
       await recalcInvoice(tx, invoiceId)
     }
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.delete',
+    entity: 'Payment',
+    entityId: id,
+    summary: `Deleted a customer payment`,
   })
 
   revalidatePath('/payments')

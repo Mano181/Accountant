@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { STOCK_REASON_LABEL } from '@/lib/invoice-display'
 import { updateItemAction, adjustStockAction, deleteItemAction } from '../actions'
@@ -23,7 +24,7 @@ export default async function ItemDetailPage(
 ) {
   const { id } = await props.params
   const { error } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const item = await prisma.item.findFirst({
     where: { id, businessId: business.id },
@@ -61,6 +62,7 @@ export default async function ItemDetailPage(
         <ItemForm
           action={boundUpdateAction}
           submitLabel="Save changes"
+          hideCost={!isOwner(role)}
           defaults={{
             name: item.name,
             hsnCode: item.hsnCode ?? '',
@@ -74,20 +76,22 @@ export default async function ItemDetailPage(
         />
       </Card>
 
-      {/* Stock adjust */}
-      <Card className="p-6">
-        <CardHeader
-          title="Correct stock"
-          description="Enter the quantity you actually counted; the difference is recorded as an adjustment."
-        />
-        <div className="p-4">
-          <StockAdjustForm
-            action={boundAdjustAction}
-            currentQty={String(item.stockQty)}
-            unit={item.unit}
+      {/* Stock adjust (owner only) */}
+      {isOwner(role) && (
+        <Card className="p-6">
+          <CardHeader
+            title="Correct stock"
+            description="Enter the quantity you actually counted; the difference is recorded as an adjustment."
           />
-        </div>
-      </Card>
+          <div className="p-4">
+            <StockAdjustForm
+              action={boundAdjustAction}
+              currentQty={String(item.stockQty)}
+              unit={item.unit}
+            />
+          </div>
+        </Card>
+      )}
 
       {/* Ledger */}
       <Card>

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
 import { moveStock } from '@/lib/stock'
 import { invoiceSchema } from '@/lib/schemas/invoice'
@@ -13,7 +14,9 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
-import { createInvoiceCore } from '@/lib/create-invoice'
+import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
+import { audit } from '@/lib/audit'
+import { periodLockError } from '@/lib/period'
 
 class PaymentError extends Error {}
 
@@ -21,7 +24,7 @@ export async function createInvoiceAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = invoiceSchema.safeParse(raw)
@@ -53,7 +56,14 @@ export async function createInvoiceAction(
     }
   }
 
-  const { invoiceId, warnings } = await createInvoiceCore(d, business)
+  let created
+  try {
+    created = await createInvoiceCore(d, business, { userId })
+  } catch (err) {
+    if (err instanceof PeriodLockedError) return actionError(err.message)
+    throw err
+  }
+  const { invoiceId, warnings } = created
 
   revalidatePath('/invoices')
   revalidatePath('/items')
@@ -66,7 +76,7 @@ export async function recordPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = paymentSchema.safeParse(raw)
@@ -125,6 +135,15 @@ export async function recordPaymentAction(
     throw err
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.record',
+    entity: 'Invoice',
+    entityId: d.invoiceId,
+    summary: `Recorded payment of ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+  })
+
   return { status: 'success', message: 'Payment recorded.' }
 }
 
@@ -133,7 +152,7 @@ export async function receivePartyPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = partyPaymentSchema.safeParse(raw)
@@ -190,11 +209,20 @@ export async function receivePartyPaymentAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.record',
+    entity: 'Party',
+    entityId: d.partyId,
+    summary: `Received ₹${money(d.amount).toFixed(2)} (${d.mode}), allocated to ${n} invoice${n === 1 ? '' : 's'}`,
+  })
+
   return { status: 'success', message: `Payment recorded against ${n} invoice${n === 1 ? '' : 's'}.` }
 }
 
 export async function deleteInvoiceAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const invoiceId = formData.get('invoiceId') as string
 
   const invoice = await prisma.invoice.findFirst({
@@ -203,6 +231,7 @@ export async function deleteInvoiceAction(formData: FormData) {
   })
   if (!invoice) redirect('/invoices')
   if (invoice.status === 'CANCELLED') redirect(`/invoices/${invoiceId}`)
+  if (periodLockError(business, invoice.date)) redirect(`/invoices/${invoiceId}?error=period-locked`)
   // Released payments become customer advances; a walk-in invoice has no account to hold them
   if (invoice.allocations.length > 0 && !invoice.partyId) {
     redirect(`/invoices/${invoiceId}?error=has-payments`)
@@ -242,6 +271,15 @@ export async function deleteInvoiceAction(formData: FormData) {
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'invoice.cancel',
+    entity: 'Invoice',
+    entityId: invoiceId,
+    summary: `Cancelled invoice ${invoice.number} (₹${money(invoice.total).toFixed(2)}${invoice.allocations.length ? `, released ${invoice.allocations.length} payment(s)` : ''})`,
+  })
+
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')
@@ -251,7 +289,7 @@ export async function deleteInvoiceAction(formData: FormData) {
 import { recalcCreditNote } from '@/lib/recalc'
 
 export async function bulkMarkPaidAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
   const ids = (formData.getAll('ids') as string[]).filter(Boolean)
   if (!ids.length) redirect('/invoices')
 
@@ -288,6 +326,14 @@ export async function bulkMarkPaidAction(formData: FormData) {
     })
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.bulk',
+    entity: 'Invoice',
+    summary: `Marked ${ids.length} invoice${ids.length === 1 ? '' : 's'} as paid in cash`,
+  })
+
   revalidatePath('/invoices')
   revalidatePath('/receivables')
   revalidatePath('/payments')
@@ -300,7 +346,7 @@ export async function updateInvoiceAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = invoiceSchema.safeParse(raw)
@@ -316,6 +362,8 @@ export async function updateInvoiceAction(
   })
   if (!existing) return actionError('Invoice not found.')
   if (existing.status === 'CANCELLED') return actionError('A cancelled invoice cannot be edited.')
+  const blocked = staffEditError(role, existing.date) ?? periodLockError(business, existing.date, d.date)
+  if (blocked) return actionError(blocked)
 
   if (d.partyId) {
     const party = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id } })
@@ -425,6 +473,15 @@ export async function updateInvoiceAction(
 
     // Recalc amountPaid + status from existing allocations (capped at new total)
     await recalcInvoice(tx, invoiceId)
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'invoice.update',
+    entity: 'Invoice',
+    entityId: invoiceId,
+    summary: `Edited invoice ${existing.number} (total now ₹${totals.total.toFixed(2)})`,
   })
 
   revalidatePath('/invoices')

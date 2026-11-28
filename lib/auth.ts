@@ -6,6 +6,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { prisma } from './db'
+import { clearLoginFailures } from './login-limit'
 
 export const googleEnabled = Boolean(
   process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET,
@@ -34,6 +35,8 @@ const providers = [
 
       const valid = await bcrypt.compare(password, user.passwordHash)
       if (!valid) return null
+
+      await clearLoginFailures(user.email)
 
       return {
         id: user.id,
@@ -74,15 +77,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 })
 
 /**
- * The signed-in user's id, only if that user still exists. A JWT outlives the database it was
+ * The signed-in user, only if that user still exists. A JWT outlives the database it was
  * issued for (a reset or switched DB), and trusting it alone would crash on foreign keys.
  */
-export async function currentUserId(): Promise<string | undefined> {
+export async function currentUser() {
   const session = await auth()
   const id = session?.user?.id
   if (!id) return undefined
-  const user = await prisma.user.findUnique({ where: { id }, select: { id: true } })
-  return user?.id
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, email: true, mustChangePassword: true },
+  })
+  return user ?? undefined
+}
+
+export async function currentUserId(): Promise<string | undefined> {
+  return (await currentUser())?.id
 }
 
 export async function hashPassword(password: string): Promise<string> {

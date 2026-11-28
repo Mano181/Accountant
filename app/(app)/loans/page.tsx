@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Decimal from 'decimal.js'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR, money } from '@/lib/gst'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge } from '@/components/ui'
@@ -9,7 +9,7 @@ import type { Metadata } from 'next'
 export const metadata: Metadata = { title: 'Loans — Accountant' }
 
 export default async function LoansPage() {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const loans = await prisma.loan.findMany({
     where: { businessId: business.id },

@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { prisma } from './db'
-import { currentUserId } from './auth'
+import { currentUser } from './auth'
 
 export const ACTIVE_BUSINESS_COOKIE = 'activeBusinessId'
 
@@ -17,6 +17,8 @@ export interface ActiveBusiness {
   invoicePrefix: string
   nonGstPrefix: string
   defaultPaymentTermsDays: number | null
+  /** Documents dated on or before this day are locked (GST already filed). */
+  lockedThrough: Date | null
 }
 
 export class TenantAccessError extends Error {
@@ -32,12 +34,18 @@ export function assertOwned<T extends object>(
   if (!record) throw new TenantAccessError('Not found')
 }
 
+export type MemberRole = 'OWNER' | 'STAFF'
+
 export async function requireBusiness(): Promise<{
   userId: string
   business: ActiveBusiness
+  role: MemberRole
 }> {
-  const userId = await currentUserId()
-  if (!userId) redirect('/sign-in')
+  const user = await currentUser()
+  if (!user) redirect('/sign-in')
+  // An owner-issued temporary password must be replaced before anything else
+  if (user.mustChangePassword) redirect('/account/password')
+  const userId = user.id
 
   const jar = await cookies()
   const cookieBusinessId = jar.get(ACTIVE_BUSINESS_COOKIE)?.value
@@ -48,7 +56,7 @@ export async function requireBusiness(): Promise<{
       include: { business: true },
     })
     if (membership) {
-      return { userId, business: membership.business }
+      return { userId, business: membership.business, role: membership.role }
     }
   }
 
@@ -61,7 +69,7 @@ export async function requireBusiness(): Promise<{
 
   if (!membership) redirect('/onboarding')
 
-  return { userId, business: membership.business }
+  return { userId, business: membership.business, role: membership.role }
 }
 
 export async function listBusinesses(

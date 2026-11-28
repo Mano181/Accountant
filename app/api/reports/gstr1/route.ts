@@ -1,8 +1,8 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { MONTH_PATTERN, gstr1Rows, gstr1Csv } from '@/lib/gstr1'
 
 export async function GET(req: Request) {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
   const { searchParams } = new URL(req.url)
   const month = searchParams.get('month') ?? ''
 

@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { profitAndLoss, indianFYStart, indianFYEnd, fyLabel } from '@/lib/reports'
 import { formatINR, money } from '@/lib/gst'
 import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
@@ -10,7 +10,7 @@ export default async function PLPage(
   props: { searchParams: Promise<{ from?: string; to?: string }> },
 ) {
   const { from: fromStr, to: toStr } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const now = new Date()
   const defaultFrom = indianFYStart(now)

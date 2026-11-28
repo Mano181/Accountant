@@ -23,6 +23,14 @@ const MESSAGES: Record<string, string> = {
   'party-deleted': 'Party deleted.',
   'item-deleted': 'Item deleted.',
   'invoices-marked-paid': 'Selected invoices marked as paid.',
+  'staff-reset': 'Password reset. They must change it when they sign in.',
+  'staff-removed': 'Staff member removed.',
+}
+
+// Errors that can come from any page (the rest are shown by the page itself)
+const ERROR_MESSAGES: Record<string, string> = {
+  'owner-only': 'Only the owner can do that.',
+  'period-locked': 'The books are locked for that date. Ask the owner to unlock them first.',
 }
 
 export function SearchParamToast() {
@@ -30,6 +38,7 @@ export function SearchParamToast() {
   const router = useRouter()
   const pathname = usePathname()
   const success = searchParams.get('success')
+  const error = searchParams.get('error')
 
   useEffect(() => {
     if (!success) return
@@ -41,6 +50,14 @@ export function SearchParamToast() {
     const next = params.size > 0 ? `${pathname}?${params}` : pathname
     router.replace(next, { scroll: false })
   }, [success]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!error || !ERROR_MESSAGES[error]) return
+    toast.error(ERROR_MESSAGES[error])
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('error')
+    router.replace(params.size > 0 ? `${pathname}?${params}` : pathname, { scroll: false })
+  }, [error]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return null
 }

@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { periodLockError } from '@/lib/period'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
 import { moveStock } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
@@ -17,7 +20,7 @@ export async function createDebitNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = debitNoteSchema.safeParse(raw)
@@ -26,6 +29,8 @@ export async function createDebitNoteAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -100,6 +105,15 @@ export async function createDebitNoteAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'debitnote.create',
+    entity: 'DebitNote',
+    entityId: debitNoteId,
+    summary: `Created a debit note`,
+  })
+
   revalidatePath('/debit-notes')
   revalidatePath('/items')
   redirect(`/debit-notes/${debitNoteId}`)
@@ -110,7 +124,7 @@ export async function updateDebitNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = debitNoteSchema.safeParse(raw)
@@ -125,6 +139,8 @@ export async function updateDebitNoteAction(
     include: { lines: true },
   })
   if (!existing) return actionError('Debit note not found.')
+  const blocked = staffEditError(role, existing.date) ?? periodLockError(business, existing.date, d.date)
+  if (blocked) return actionError(blocked)
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -210,6 +226,15 @@ export async function updateDebitNoteAction(
     await recalcDebitNote(tx, debitNoteId)
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'debitnote.update',
+    entity: 'DebitNote',
+    entityId: debitNoteId,
+    summary: `Edited debit note ${existing.number}`,
+  })
+
   revalidatePath('/debit-notes')
   revalidatePath('/items')
   revalidatePath(`/debit-notes/${debitNoteId}`)
@@ -223,7 +248,7 @@ export async function applyDebitNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
   const debitNoteId = String(formData.get('debitNoteId'))
 
   const dn = await prisma.debitNote.findFirst({
@@ -301,13 +326,22 @@ export async function applyDebitNoteAction(
     throw e
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'debitnote.apply',
+    entity: 'DebitNote',
+    entityId: debitNoteId,
+    summary: `Applied a debit note to bills`,
+  })
+
   revalidatePath('/debit-notes')
   revalidatePath('/payables')
   return { status: 'success', message: 'Debit note applied.' }
 }
 
 export async function deleteDebitNoteAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const debitNoteId = formData.get('debitNoteId') as string
 
   const debitNote = await prisma.debitNote.findFirst({
@@ -315,6 +349,7 @@ export async function deleteDebitNoteAction(formData: FormData) {
     include: { lines: true, allocations: true },
   })
   if (!debitNote) redirect('/debit-notes')
+  if (periodLockError(business, debitNote.date)) redirect(`/debit-notes/${debitNoteId}?error=period-locked`)
 
   const affectedPurchaseIds = debitNote.allocations.map((a) => a.purchaseId)
 
@@ -338,6 +373,15 @@ export async function deleteDebitNoteAction(formData: FormData) {
     for (const purchaseId of affectedPurchaseIds) {
       await recalcPurchase(tx, purchaseId)
     }
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'debitnote.delete',
+    entity: 'DebitNote',
+    entityId: debitNoteId,
+    summary: `Deleted debit note ${debitNote.number}`,
   })
 
   revalidatePath('/debit-notes')

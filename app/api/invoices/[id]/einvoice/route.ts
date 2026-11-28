@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { generateEInvoice } from '@/lib/einvoice'
 
@@ -8,7 +8,7 @@ export async function GET(
   props: { params: Promise<{ id: string }> },
 ) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const invoice = await prisma.invoice.findFirst({
     where: { id, businessId: business.id },

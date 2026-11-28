@@ -10,13 +10,15 @@ import { recalcInvoice } from '@/lib/recalc'
 import { checkOwnership } from '@/lib/guards'
 import { moveStock, negativeStockWarning, type StockMoveResult } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
+import { audit } from '@/lib/audit'
+import { periodLockError } from '@/lib/period'
 
 type POSSaleResult =
   | { ok: true; invoiceId: string; invoiceNumber: string; warning?: string }
   | { ok: false; error: string }
 
 export async function completePOSSaleAction(input: unknown): Promise<POSSaleResult> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const parsed = posSaleSchema.safeParse(input)
   if (!parsed.success) {
@@ -31,6 +33,9 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
     itemIds: d.lines.map((l) => l.itemId),
   })
   if (ownership) return { ok: false, error: ownership }
+
+  const lock = periodLockError(business, todayIST())
+  if (lock) return { ok: false, error: lock }
 
   // Validate tender total >= invoice total
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -74,6 +79,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
         data: {
           businessId: business.id,
           partyId: d.partyId ?? null,
+          createdById: userId,
           number: invoiceNumber,
           isGst: d.isGst,
           date: today,
@@ -159,6 +165,15 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'invoice.create',
+    entity: 'Invoice',
+    entityId: invoiceId,
+    summary: `POS sale ${invoiceNumber} (₹${totals.total.toFixed(2)})`,
+  })
 
   const warn = negativeStockWarning(moves)
   return {

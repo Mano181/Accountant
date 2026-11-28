@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import Decimal from 'decimal.js'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR, money } from '@/lib/gst'
 import { recordLoanPaymentAction, closeLoanAction, deleteLoanAction } from '../actions'
@@ -33,7 +33,7 @@ export default async function LoanDetailPage(
   props: { params: Promise<{ id: string }> },
 ) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const loan = await prisma.loan.findFirst({
     where: { id, businessId: business.id },

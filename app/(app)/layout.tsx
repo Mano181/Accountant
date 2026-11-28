@@ -6,12 +6,12 @@ import { SearchParamToast } from '@/components/search-param-toast'
 export const dynamic = 'force-dynamic'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { userId, business } = await requireBusiness()
+  const { userId, business, role } = await requireBusiness()
   const businesses = await listBusinesses(userId)
 
   return (
     <>
-      <AppShell business={business} businesses={businesses}>
+      <AppShell business={business} businesses={businesses} role={role}>
         {children}
       </AppShell>
       <Toaster position="bottom-center" richColors />

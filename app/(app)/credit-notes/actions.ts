@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { periodLockError } from '@/lib/period'
+import { audit } from '@/lib/audit'
+import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { checkOwnership } from '@/lib/guards'
 import { moveStock } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
@@ -17,7 +20,7 @@ export async function createCreditNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = creditNoteSchema.safeParse(raw)
@@ -26,6 +29,8 @@ export async function createCreditNoteAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -100,6 +105,15 @@ export async function createCreditNoteAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'creditnote.create',
+    entity: 'CreditNote',
+    entityId: creditNoteId,
+    summary: `Created a credit note`,
+  })
+
   revalidatePath('/credit-notes')
   revalidatePath('/items')
   redirect(`/credit-notes/${creditNoteId}`)
@@ -110,7 +124,7 @@ export async function updateCreditNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId, role } = await requireBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = creditNoteSchema.safeParse(raw)
@@ -125,6 +139,8 @@ export async function updateCreditNoteAction(
     include: { lines: true },
   })
   if (!existing) return actionError('Credit note not found.')
+  const blocked = staffEditError(role, existing.date) ?? periodLockError(business, existing.date, d.date)
+  if (blocked) return actionError(blocked)
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },
@@ -217,6 +233,15 @@ export async function updateCreditNoteAction(
     }
   })
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'creditnote.update',
+    entity: 'CreditNote',
+    entityId: creditNoteId,
+    summary: `Edited credit note ${existing.number}`,
+  })
+
   revalidatePath('/credit-notes')
   revalidatePath(`/credit-notes/${creditNoteId}`)
   revalidatePath('/items')
@@ -230,7 +255,7 @@ export async function applyCreditNoteAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireBusiness()
   const creditNoteId = String(formData.get('creditNoteId'))
 
   const cn = await prisma.creditNote.findFirst({
@@ -310,13 +335,22 @@ export async function applyCreditNoteAction(
     throw e
   }
 
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'creditnote.apply',
+    entity: 'CreditNote',
+    entityId: creditNoteId,
+    summary: `Applied a credit note to invoices`,
+  })
+
   revalidatePath('/credit-notes')
   revalidatePath('/receivables')
   return { status: 'success', message: 'Credit note applied.' }
 }
 
 export async function deleteCreditNoteAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business, userId } = await requireOwnerBusiness()
   const creditNoteId = formData.get('creditNoteId') as string
 
   const creditNote = await prisma.creditNote.findFirst({
@@ -324,6 +358,7 @@ export async function deleteCreditNoteAction(formData: FormData) {
     include: { lines: true, allocations: true },
   })
   if (!creditNote) redirect('/credit-notes')
+  if (periodLockError(business, creditNote.date)) redirect(`/credit-notes/${creditNoteId}?error=period-locked`)
 
   const affectedInvoiceIds = creditNote.allocations.map((a) => a.invoiceId)
 
@@ -349,6 +384,15 @@ export async function deleteCreditNoteAction(formData: FormData) {
     for (const invoiceId of affectedInvoiceIds) {
       await recalcInvoice(tx, invoiceId)
     }
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'creditnote.delete',
+    entity: 'CreditNote',
+    entityId: creditNoteId,
+    summary: `Deleted credit note ${creditNote.number}`,
   })
 
   revalidatePath('/credit-notes')

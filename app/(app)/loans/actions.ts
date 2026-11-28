@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { loanSchema, loanPaymentSchema } from '@/lib/schemas/loan'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -11,7 +11,7 @@ export async function createLoanAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = loanSchema.safeParse(raw)
@@ -55,7 +55,7 @@ export async function recordLoanPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
 
   const raw = Object.fromEntries(formData)
   const parsed = loanPaymentSchema.safeParse(raw)
@@ -87,7 +87,7 @@ export async function recordLoanPaymentAction(
 }
 
 export async function closeLoanAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
   const loanId = formData.get('loanId') as string
 
   await prisma.loan.updateMany({
@@ -102,7 +102,7 @@ export async function closeLoanAction(formData: FormData) {
 }
 
 export async function deleteLoanAction(formData: FormData) {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
   const loanId = formData.get('loanId') as string
 
   await prisma.loan.deleteMany({

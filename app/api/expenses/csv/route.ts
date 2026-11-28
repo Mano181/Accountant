@@ -1,11 +1,11 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { money } from '@/lib/gst'
 import { csvDownload, dateRangeFilter } from '@/lib/csv'
 import { todayISTString } from '@/lib/dates'
 
 export async function GET(req: Request) {
-  const { business } = await requireBusiness()
+  const { business } = await requireOwnerBusiness()
   const { searchParams } = new URL(req.url)
   const q = searchParams.get('q')
 

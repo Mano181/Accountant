@@ -5,6 +5,11 @@ import { moveStock, negativeStockWarning, type StockMoveResult } from './stock'
 import { type InvoiceInput } from './schemas/invoice'
 import { computeInvoice, isInterState } from './gst'
 import type { ActiveBusiness } from './tenant'
+import { audit } from './audit'
+import { periodLockError } from './period'
+
+/** The invoice date falls in a period the owner has locked. */
+export class PeriodLockedError extends Error {}
 
 export interface CreateInvoiceResult {
   invoiceId: string
@@ -22,6 +27,7 @@ export interface CreateInvoiceResult {
 export async function createInvoiceCore(
   d: InvoiceInput,
   business: ActiveBusiness,
+  actor?: { userId: string },
 ): Promise<CreateInvoiceResult> {
   if (d.clientId) {
     const existing = await prisma.invoice.findFirst({
@@ -30,6 +36,9 @@ export async function createInvoiceCore(
     })
     if (existing) return { invoiceId: existing.id, warnings: [], duplicate: true }
   }
+
+  const lock = periodLockError(business, d.date)
+  if (lock) throw new PeriodLockedError(lock)
 
   const lines = d.isGst
     ? d.lines
@@ -66,6 +75,7 @@ export async function createInvoiceCore(
         partyId: d.partyId ?? undefined,
         number,
         clientId: d.clientId ?? null,
+        createdById: actor?.userId ?? null,
         isGst: d.isGst,
         date: d.date,
         dueDate: d.dueDate ?? null,
@@ -129,6 +139,15 @@ export async function createInvoiceCore(
     }
     throw err
   }
+
+  await audit({
+    businessId: business.id,
+    userId: actor?.userId,
+    action: 'invoice.create',
+    entity: 'Invoice',
+    entityId: invoiceId,
+    summary: `Created invoice (total ₹${totals.total.toFixed(2)})`,
+  })
 
   const warn = negativeStockWarning(moves)
   return {

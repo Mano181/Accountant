@@ -1,4 +1,4 @@
-import { requireBusiness } from '@/lib/tenant'
+import { requireOwnerBusiness } from '@/lib/roles'
 import { ExpenseForm } from '@/components/expense-form'
 import { createExpenseAction } from '../actions'
 import { PageHeader, Card, LinkButton } from '@/components/ui'
@@ -8,7 +8,7 @@ import { todayISTString } from '@/lib/dates'
 export const metadata: Metadata = { title: 'Add expense — Accountant' }
 
 export default async function NewExpensePage() {
-  await requireBusiness()
+  await requireOwnerBusiness()
   const today = todayISTString()
 
   return (
