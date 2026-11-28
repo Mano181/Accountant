@@ -132,3 +132,54 @@ export async function deletePartyAction(formData: FormData) {
   revalidatePath('/parties')
   redirect('/parties')
 }
+
+export type QuickPartyResult =
+  | { ok: true; party: { id: string; name: string; phone: string | null; gstin: string | null; stateCode: string | null } }
+  | { ok: false; error: string }
+
+/** Create a party from inside another form (invoice, purchase, payment, POS) with just a name and phone. */
+export async function quickCreatePartyAction(input: {
+  name: string
+  phone?: string
+  type: 'CUSTOMER' | 'SUPPLIER'
+}): Promise<QuickPartyResult> {
+  const { business, userId } = await requireBusiness()
+
+  // Blank strings for the fields the full party form always sends
+  const parsed = partySchema.safeParse({
+    type: input.type,
+    name: input.name,
+    phone: input.phone ?? '',
+    email: '',
+    gstin: '',
+    stateCode: '',
+    billingAddress: '',
+  })
+  if (!parsed.success) {
+    return { ok: false, error: Object.values(fieldErrorsFrom(parsed.error))[0] ?? 'Check the details.' }
+  }
+  const d = parsed.data
+
+  const party = await prisma.party.create({
+    data: {
+      businessId: business.id,
+      type: d.type,
+      name: d.name,
+      phone: d.phone ?? null,
+      openingBalance: '0',
+    },
+    select: { id: true, name: true, phone: true, gstin: true, stateCode: true },
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'party.create',
+    entity: 'Party',
+    entityId: party.id,
+    summary: `Added party ${party.name}`,
+  })
+
+  revalidatePath('/parties')
+  return { ok: true, party }
+}

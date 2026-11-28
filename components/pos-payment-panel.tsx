@@ -86,7 +86,7 @@ export function PosPaymentPanel({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold">{formatINR(t.amount)}</span>
-                  <button onClick={() => onRemoveTender(i)} className="text-muted hover:text-danger">
+                  <button onClick={() => onRemoveTender(i)} aria-label="Remove this payment" className="flex h-9 w-9 items-center justify-center text-muted hover:text-danger">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>

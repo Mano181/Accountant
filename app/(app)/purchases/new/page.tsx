@@ -9,7 +9,7 @@ import { todayISTString } from '@/lib/dates'
 export const metadata: Metadata = { title: 'New purchase — Accountant' }
 
 export default async function NewPurchasePage() {
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const suppliers = await prisma.party.findMany({
     where: { businessId: business.id, type: { in: ['SUPPLIER', 'BOTH'] } },
@@ -19,7 +19,7 @@ export default async function NewPurchasePage() {
 
   const items = await prisma.item.findMany({
     where: { businessId: business.id },
-    select: { id: true, name: true, hsnCode: true, unit: true, purchasePrice: true, gstRatePct: true, stockQty: true },
+    select: { id: true, name: true, barcode: true, hsnCode: true, unit: true, purchasePrice: true, gstRatePct: true, stockQty: true },
     orderBy: { name: 'asc' },
   })
 
@@ -48,9 +48,11 @@ export default async function NewPurchasePage() {
           items={items.map((i) => ({
             id: i.id,
             name: i.name,
+            barcode: i.barcode ?? '',
             hsnCode: i.hsnCode ?? '',
             unit: i.unit,
-            purchasePrice: i.purchasePrice ? String(i.purchasePrice) : '',
+            // Staff never see cost prices, so they start from a blank rate
+            purchasePrice: role !== 'STAFF' && i.purchasePrice ? String(i.purchasePrice) : '',
             gstRatePct: String(i.gstRatePct),
             stockQty: String(i.stockQty),
           }))}

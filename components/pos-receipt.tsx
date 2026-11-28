@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Printer, ShoppingCart, Bluetooth } from 'lucide-react'
 import { amountInWords, hsnSummary, formatINR } from '@/lib/gst'
 import { EscPos, CMD } from '@/lib/escpos'
@@ -17,6 +17,19 @@ export function PosReceipt({ data, onNewSale }: Props) {
   const [printer, setPrinter] = useState<BluetoothPrinter | null>(null)
   const [btStatus, setBtStatus] = useState<'idle' | 'connecting' | 'printing' | 'done' | 'error'>('idle')
   const [btError, setBtError] = useState<string | null>(null)
+
+  // Paper width of the counter's thermal printer (58mm = 32 chars a line, 80mm = 48), kept on this device
+  const [paper, setPaper] = useState<'58' | '80'>('58')
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('pos-paper-width')
+      if (saved === '58' || saved === '80') setPaper(saved)
+    } catch { /* storage unavailable */ }
+  }, [])
+  function choosePaper(v: '58' | '80') {
+    setPaper(v)
+    try { localStorage.setItem('pos-paper-width', v) } catch { /* storage unavailable */ }
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const btSupported = typeof navigator !== 'undefined' && 'bluetooth' in (navigator as any)
 
@@ -30,7 +43,7 @@ export function PosReceipt({ data, onNewSale }: Props) {
         setPrinter(p)
       }
       setBtStatus('printing')
-      await printData(p.characteristic, buildEscPos(data))
+      await printData(p.characteristic, buildEscPos(data, paper === '80' ? 48 : 32))
       setBtStatus('done')
       setTimeout(() => setBtStatus('idle'), 2000)
     } catch (err) {
@@ -56,7 +69,18 @@ export function PosReceipt({ data, onNewSale }: Props) {
       {/* Actions (hidden on print) */}
       <div className="no-print flex items-center justify-between border-b border-line px-4 py-3">
         <span className="font-semibold text-sm text-positive">Sale complete — {invoice.number}</span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-1.5 text-sm text-muted">
+            Paper
+            <select
+              value={paper}
+              onChange={(e) => choosePaper(e.target.value as '58' | '80')}
+              className="rounded-lg border border-line bg-surface px-2 py-2 text-sm text-ink"
+            >
+              <option value="58">58 mm</option>
+              <option value="80">80 mm</option>
+            </select>
+          </label>
           {btSupported && (
             <button
               onClick={handleBtPrint}
@@ -212,7 +236,7 @@ export function PosReceipt({ data, onNewSale }: Props) {
           .no-print { display: none !important; }
           body * { visibility: hidden; }
           #pos-receipt, #pos-receipt * { visibility: visible; }
-          #pos-receipt { position: fixed; left: 0; top: 0; width: 80mm; }
+          #pos-receipt { position: fixed; left: 0; top: 0; width: ${paper}mm; }
         }
       `}</style>
     </div>
@@ -229,9 +253,8 @@ function TRow({ label, value }: { label: string; value: number | string }) {
   )
 }
 
-function buildEscPos(data: POSReceiptData): Uint8Array {
+function buildEscPos(data: POSReceiptData, W: number): Uint8Array {
   const { business, invoice } = data
-  const W = 32 // 58mm paper width in characters
 
   const doc = new EscPos()
     .append(CMD.INIT)

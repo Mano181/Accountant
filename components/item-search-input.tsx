@@ -10,6 +10,7 @@ export interface CatalogItem {
   price: string
   gstRatePct: string
   stockQty: string
+  barcode?: string
 }
 
 interface Props {

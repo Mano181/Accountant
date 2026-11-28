@@ -7,7 +7,7 @@ import { SearchBar } from '@/components/search-bar'
 import { CreditNoteStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
-export const metadata: Metadata = { title: 'Credit Notes — Accountant' }
+export const metadata: Metadata = { title: 'Sales returns — Accountant' }
 
 const STATUS_TONE = { ISSUED: 'warning', PARTIAL: 'warning', APPLIED: 'positive' } as const
 const STATUS_LABEL = { ISSUED: 'Issued', PARTIAL: 'Partial', APPLIED: 'Applied' } as const
@@ -59,7 +59,7 @@ export default async function CreditNotesPage(
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Credit Notes"
+        title="Sales returns"
         description="Sales returns — reduce the amount a customer owes you."
         action={<LinkButton href="/credit-notes/new">New credit note</LinkButton>}
       />

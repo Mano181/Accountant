@@ -139,6 +139,7 @@ function CartRow({
         <div className="flex items-center justify-center gap-1">
           <button
             onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))}
+            aria-label={`Decrease quantity of ${line.name}`}
             className="flex h-7 w-7 items-center justify-center rounded border border-line hover:bg-canvas"
           >
             <Minus className="h-3 w-3" />
@@ -156,6 +157,7 @@ function CartRow({
           />
           <button
             onClick={() => onQtyChange(line.key, line.qty + 1)}
+            aria-label={`Increase quantity of ${line.name}`}
             className="flex h-7 w-7 items-center justify-center rounded border border-line hover:bg-canvas"
           >
             <Plus className="h-3 w-3" />
@@ -195,6 +197,7 @@ function CartRow({
       <td className="px-1 py-2">
         <button
           onClick={() => onRemove(line.key)}
+            aria-label={`Remove ${line.name} from the bill`}
           className="flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-danger/10 hover:text-danger"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -230,6 +233,7 @@ function CartCard({
       <div className="flex items-center gap-1">
         <button
           onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))}
+            aria-label={`Decrease quantity of ${line.name}`}
           className="flex h-11 w-11 items-center justify-center rounded border border-line hover:bg-canvas"
         >
           <Minus className="h-3.5 w-3.5" />
@@ -237,6 +241,7 @@ function CartCard({
         <span className="w-8 text-center text-sm font-medium">{line.qty}</span>
         <button
           onClick={() => onQtyChange(line.key, line.qty + 1)}
+            aria-label={`Increase quantity of ${line.name}`}
           className="flex h-11 w-11 items-center justify-center rounded border border-line hover:bg-canvas"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -247,6 +252,7 @@ function CartCard({
       </div>
       <button
         onClick={() => onRemove(line.key)}
+            aria-label={`Remove ${line.name} from the bill`}
         className="flex h-11 w-11 items-center justify-center rounded text-muted hover:bg-danger/10 hover:text-danger"
       >
         <Trash2 className="h-4 w-4" />

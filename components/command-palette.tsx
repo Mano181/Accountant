@@ -114,7 +114,12 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    const onOpen = () => setOpen(true)
+    window.addEventListener('open-command-palette', onOpen)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('open-command-palette', onOpen)
+    }
   }, [open, router])
 
   // Focus input when opened

@@ -7,13 +7,16 @@ import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
 import { stateLabel } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
-import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError } from './ui'
+import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
+import { PartyPicker, type PickerParty } from './party-picker'
+import { BarcodeScanner } from './barcode-scanner'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 import { getOfflineDb } from '@/lib/offline-db'
 
 interface ItemOption {
   id: string
   name: string
+  barcode?: string
   hsnCode: string
   unit: string
   salePrice: string
@@ -140,7 +143,28 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
     price: i.salePrice,
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
+    barcode: i.barcode ?? '',
   }))
+
+  // Barcode scanning: add the scanned item, or bump its quantity if it is already on the bill
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState('')
+  function addScanned(code: string) {
+    setScanning(false)
+    const it = catalogItems.find((i) => i.barcode && i.barcode === code)
+    if (!it) { setScanMsg(`No item has barcode ${code}.`); return }
+    setScanMsg(`Added ${it.name}.`)
+    setLines((prev) => {
+      const same = prev.findIndex((l) => l.itemId === it.id)
+      if (same >= 0) {
+        return prev.map((l, i) => (i === same ? { ...l, qty: String((parseFloat(l.qty) || 0) + 1) } : l))
+      }
+      const blank = prev.findIndex((l) => l.description.trim() === '' && l.rate === '')
+      const base = blank >= 0 ? prev[blank] : blankRow()
+      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, rate: it.price, gstRatePct: it.gstRatePct, qty: '1' }
+      return blank >= 0 ? prev.map((l, i) => (i === blank ? row : l)) : [...prev, row]
+    })
+  }
 
   const filledLines = lines.filter((l) => l.description.trim() !== '' && l.rate !== '')
   const totals = computeInvoice(
@@ -165,12 +189,12 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
     setLines((prev) => [...prev, blankRow()])
   }
 
-  function handlePartyChange(id: string) {
+  function handlePartyChange(id: string, picked?: PickerParty) {
     setPartyId(id)
     if (id === '') {
       setPlaceOfSupply(businessStateCode)
     } else {
-      const party = parties.find((p) => p.id === id)
+      const party = parties.find((p) => p.id === id) ?? picked
       setPlaceOfSupply(party?.stateCode ?? businessStateCode)
     }
   }
@@ -267,17 +291,14 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
       <Card className="p-5">
         <div className="grid gap-4">
           <Field label="Customer" htmlFor="partyId" error={errors?.partyId}>
-            <Select
+            <PartyPicker
               id="partyId"
-              name="partyId"
+              parties={parties}
               value={partyId}
-              onChange={(e) => handlePartyChange(e.target.value)}
-            >
-              <option value="">Walk-in / Cash sale</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </Select>
+              onChange={handlePartyChange}
+              noneLabel="Walk-in / Cash sale"
+              kind="CUSTOMER"
+            />
             {partyId && partyOutstanding?.[partyId] && (
               <p className="mt-1 text-xs text-warning">
                 Outstanding: ₹{partyOutstanding[partyId]}
@@ -286,7 +307,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
           </Field>
 
           <Field
-            label="Place of supply"
+            label={<>Place of supply<HelpHint text="The state where the goods are delivered or the service is used. If it differs from your state, IGST applies instead of CGST + SGST." /></>}
             htmlFor="placeOfSupplyState"
             error={errors?.placeOfSupplyState}
             hint={taxHint}
@@ -343,10 +364,30 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
 
       {/* Items card */}
       <Card>
-        <CardHeader title="Items" description={taxDesc} />
-        <div className="overflow-x-auto">
+        <CardHeader
+          title="Items"
+          description={taxDesc}
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setScanMsg(''); setScanning(true) }}>
+              Scan barcode
+            </Button>
+          }
+        />
+        {scanMsg && <p className="px-4 py-1 text-xs text-muted" role="status">{scanMsg}</p>}
+        {scanning && <BarcodeScanner onScan={addScanned} onClose={() => setScanning(false)} />}
+        <div
+          className="overflow-x-auto"
+          onKeyDown={(e) => {
+            // Enter in a number/text box adds the next row instead of submitting the invoice;
+            // the item search handles its own Enter (picking a result) first.
+            if (e.key === 'Enter' && !e.defaultPrevented && (e.target as HTMLElement).tagName === 'INPUT') {
+              e.preventDefault()
+              addLine()
+            }
+          }}
+        >
           {/* Column headers */}
-          <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted min-w-[720px]">
+          <div className="hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex md:min-w-[720px]">
             <span className="min-w-[200px] flex-1">Description</span>
             <span className="w-16 text-center">Qty</span>
             <span className="w-20 text-center">Unit</span>
@@ -396,8 +437,8 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className="flex items-start gap-2 border-b border-line px-3 py-1.5 min-w-[720px] last:border-b-0">
-                <div className="min-w-[200px] flex-1">
+              <div key={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[720px]">
+                <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
                     description={line.description}
@@ -417,8 +458,9 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                     placeholder={stockTitle ?? 'Search items or type description…'}
                   />
                 </div>
+                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Qty</span>
                 <Input
-                  className="!w-16 shrink-0 text-center"
+                  className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
                   min="0"
@@ -432,16 +474,20 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                     }
                   }}
                 />
+                </label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Unit</span>
                 <Select
-                  className="!w-20 shrink-0"
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.unit}
                   onChange={(e) => updateLine(line.key, { unit: e.target.value })}
                 >
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select>
+                </label>
+                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Rate</span>
                 {line.rateMode === 'rate' ? (
                   <Input
-                    className="!w-24 shrink-0 text-right"
+                    className="!w-full shrink-0 text-right md:!w-24"
                     type="number"
                     step="0.01"
                     min="0"
@@ -451,7 +497,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                   />
                 ) : (
                   <Input
-                    className="!w-24 shrink-0 text-right"
+                    className="!w-full shrink-0 text-right md:!w-24"
                     type="number"
                     step="0.01"
                     min="0"
@@ -464,8 +510,10 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                     }}
                   />
                 )}
+                </label>
+                <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Disc %</span>
                 <Input
-                  className="!w-16 shrink-0 text-center"
+                  className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.01"
                   min="0"
@@ -480,8 +528,10 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                     }
                   }}
                 />
+                </label>
+                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">GST</span>
                 <Select
-                  className="!w-20 shrink-0"
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.gstRatePct}
                   disabled={!isGst}
                   onChange={(e) => {
@@ -495,26 +545,33 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
                 >
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
                 </Select>
+                </label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">HSN</span>
                 <Input
-                  className="!w-20 shrink-0"
+                  className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
                   value={line.hsnCode}
                   onChange={(e) => updateLine(line.key, { hsnCode: e.target.value })}
                 />
-                <span className="w-24 shrink-0 text-right text-sm money self-center">
-                  {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
-                </span>
-                {lines.length > 1 ? (
-                  <button
-                    type="button"
-                    className="w-8 shrink-0 flex items-center justify-center text-muted hover:text-danger self-center"
-                    onClick={() => removeLine(line.key)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <span className="w-8 shrink-0" />
-                )}
+                </label>
+                <div className="flex basis-full items-center justify-between md:contents">
+                  <span className="text-sm money md:w-24 md:shrink-0 md:self-center md:text-right">
+                    <span className="mr-1 text-[11px] text-muted md:hidden">Amount</span>
+                    {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
+                  </span>
+                  {lines.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label="Remove this row"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center text-muted hover:text-danger md:h-auto md:w-8 md:self-center"
+                      onClick={() => removeLine(line.key)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </button>
+                  ) : (
+                    <span className="hidden w-8 shrink-0 md:block" />
+                  )}
+                </div>
               </div>
             )
           })}
@@ -570,7 +627,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
             )}
             {!totals.roundOff.isZero() && (
               <div className="flex justify-between">
-                <span className="text-muted">Round off</span>
+                <span className="text-muted">Round off<HelpHint text="Rounds the total to the nearest rupee. The small difference is shown here so the books still add up." /></span>
                 <span className="money">₹{formatINR(totals.roundOff)}</span>
               </div>
             )}

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Toaster } from 'sonner'
 import { requireBusiness } from '@/lib/tenant'
 
 export default async function POSLayout({ children }: { children: React.ReactNode }) {
@@ -10,9 +11,12 @@ export default async function POSLayout({ children }: { children: React.ReactNod
           ← Back to App
         </Link>
         <span className="text-sm font-semibold">{business.name} · POS</span>
-        <div />
+        <Link href="/credit-notes/new" className="text-sm text-muted hover:text-ink transition-colors">
+          Sales return
+        </Link>
       </header>
       <main className="flex-1 overflow-hidden">{children}</main>
+      <Toaster position="bottom-center" richColors />
     </div>
   )
 }

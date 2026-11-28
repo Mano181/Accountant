@@ -6,7 +6,8 @@ import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
 import { stateLabel } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
-import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError } from './ui'
+import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
+import { PartyPicker, type PickerParty } from './party-picker'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 
 export type DocumentKind = 'estimate' | 'credit-note' | 'debit-note'
@@ -136,9 +137,9 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
     })
   }
 
-  function handlePartyChange(id: string) {
+  function handlePartyChange(id: string, picked?: PickerParty) {
     setPartyId(id)
-    const party = parties.find((p) => p.id === id)
+    const party = parties.find((p) => p.id === id) ?? picked
     setPlaceOfSupply(party?.stateCode ?? businessStateCode)
   }
 
@@ -166,21 +167,17 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
       <Card className="p-5">
         <div className="grid gap-4">
           <Field label={labels.partyLabel} htmlFor="partyId" error={errors?.partyId} required>
-            <Select
+            <PartyPicker
               id="partyId"
-              name="partyId"
+              parties={parties}
               value={partyId}
-              onChange={(e) => handlePartyChange(e.target.value)}
+              onChange={handlePartyChange}
+              kind={kind === 'debit-note' ? 'SUPPLIER' : 'CUSTOMER'}
               required
-            >
-              <option value="" disabled>Select a {labels.partyLabel.toLowerCase()}</option>
-              {parties.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </Select>
+            />
           </Field>
 
-          <Field label="Place of supply" htmlFor="placeOfSupplyState" error={errors?.placeOfSupplyState} hint={taxHint}>
+          <Field label={<>Place of supply<HelpHint text="The state where the goods are delivered or the service is used. If it differs from your state, IGST applies instead of CGST + SGST." /></>} htmlFor="placeOfSupplyState" error={errors?.placeOfSupplyState} hint={taxHint}>
             <Select
               id="placeOfSupplyState"
               name="placeOfSupplyState"
@@ -227,7 +224,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
         <CardHeader title="Items" />
         <div className="overflow-x-auto">
           {/* Column headers */}
-          <div className={`flex items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted ${hasDiscount ? 'min-w-[720px]' : 'min-w-[640px]'}`}>
+          <div className={`hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex ${hasDiscount ? 'min-w-[720px]' : 'min-w-[640px]'}`}>
             <span className="min-w-[200px] flex-1">Description</span>
             <span className="w-16 text-center">Qty</span>
             <span className="w-20 text-center">Unit</span>
@@ -245,8 +242,8 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className={`flex items-start gap-2 border-b border-line px-3 py-1.5 last:border-b-0 ${hasDiscount ? 'min-w-[720px]' : 'min-w-[640px]'}`}>
-                <div className="min-w-[200px] flex-1">
+              <div key={line.key} className={`flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 ${hasDiscount ? 'md:min-w-[720px]' : 'md:min-w-[640px]'}`}>
+                <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
                     description={line.description}
@@ -257,69 +254,73 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                     placeholder="Search items or type description…"
                   />
                 </div>
-                <Input
-                  className="!w-16 shrink-0 text-center"
+                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Qty</span><Input
+                  className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
                   min="0"
                   value={line.qty}
                   onChange={(e) => updateLine(line.key, { qty: e.target.value })}
-                />
-                <Select
-                  className="!w-20 shrink-0"
+                /></label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Unit</span><Select
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.unit}
                   onChange={(e) => updateLine(line.key, { unit: e.target.value })}
                 >
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                </Select>
-                <Input
-                  className="!w-24 shrink-0 text-right"
+                </Select></label>
+                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Rate</span><Input
+                  className="!w-full shrink-0 text-right md:!w-24"
                   type="number"
                   step="0.01"
                   min="0"
                   placeholder="Rate"
                   value={line.rate}
                   onChange={(e) => updateLine(line.key, { rate: e.target.value })}
-                />
+                /></label>
                 {hasDiscount && (
-                  <Input
-                    className="!w-16 shrink-0 text-center"
+                  <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Disc %</span><Input
+                    className="!w-full shrink-0 text-center md:!w-16"
                     type="number"
                     step="0.01"
                     min="0"
                     max="100"
                     value={line.discountPct}
                     onChange={(e) => updateLine(line.key, { discountPct: e.target.value })}
-                  />
+                  /></label>
                 )}
-                <Select
-                  className="!w-20 shrink-0"
+                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">GST</span><Select
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.gstRatePct}
                   disabled={!isGst}
                   onChange={(e) => updateLine(line.key, { gstRatePct: e.target.value })}
                 >
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                </Select>
-                <Input
-                  className="!w-20 shrink-0"
+                </Select></label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">HSN</span><Input
+                  className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
                   value={line.hsnCode}
                   onChange={(e) => updateLine(line.key, { hsnCode: e.target.value })}
-                />
-                <span className="w-24 shrink-0 text-right text-sm money self-center">
-                  {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
-                </span>
-                {lines.length > 1 ? (
-                  <button
-                    type="button"
-                    className="w-8 shrink-0 flex items-center justify-center text-muted hover:text-danger self-center"
-                    onClick={() => removeLine(line.key)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <span className="w-8 shrink-0" />
-                )}
+                /></label>
+                <div className="flex basis-full items-center justify-between md:contents">
+                  <span className="text-sm money md:w-24 md:shrink-0 md:self-center md:text-right">
+                    <span className="mr-1 text-[11px] text-muted md:hidden">Amount</span>
+                    {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
+                  </span>
+                  {lines.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label="Remove this row"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center text-muted hover:text-danger md:h-auto md:w-8 md:self-center"
+                      onClick={() => removeLine(line.key)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </button>
+                  ) : (
+                    <span className="hidden w-8 shrink-0 md:block" />
+                  )}
+                </div>
               </div>
             )
           })}

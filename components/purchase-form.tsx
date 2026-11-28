@@ -5,12 +5,15 @@ import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_RATES, UNITS } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
-import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError } from './ui'
+import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
+import { PartyPicker, type PickerParty } from './party-picker'
+import { BarcodeScanner } from './barcode-scanner'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 
 interface ItemOption {
   id: string
   name: string
+  barcode?: string
   hsnCode: string
   unit: string
   purchasePrice: string
@@ -73,6 +76,7 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   const [supplierId, setSupplierId] = useState(defaultValues?.partyId ?? '')
+  const [pickedSupplier, setPickedSupplier] = useState<PickerParty | undefined>()
   const [lines, setLines] = useState<LineRow[]>(
     defaultValues?.lines.map((l) => ({ ...l, key: nextKey++ })) ?? [blankRow()]
   )
@@ -85,9 +89,30 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
     price: i.purchasePrice,
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
+    barcode: i.barcode ?? '',
   }))
 
-  const supplier = suppliers.find((s) => s.id === supplierId)
+  // Barcode scanning: add the scanned item, or bump its quantity if it is already on the bill
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState('')
+  function addScanned(code: string) {
+    setScanning(false)
+    const it = catalogItems.find((i) => i.barcode && i.barcode === code)
+    if (!it) { setScanMsg(`No item has barcode ${code}.`); return }
+    setScanMsg(`Added ${it.name}.`)
+    setLines((prev) => {
+      const same = prev.findIndex((l) => l.itemId === it.id)
+      if (same >= 0) {
+        return prev.map((l, i) => (i === same ? { ...l, qty: String((parseFloat(l.qty) || 0) + 1) } : l))
+      }
+      const blank = prev.findIndex((l) => l.description.trim() === '' && l.rate === '')
+      const base = blank >= 0 ? prev[blank] : blankRow()
+      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, rate: it.price, gstRatePct: it.gstRatePct, qty: '1' }
+      return blank >= 0 ? prev.map((l, i) => (i === blank ? row : l)) : [...prev, row]
+    })
+  }
+
+  const supplier = suppliers.find((s) => s.id === supplierId) ?? (pickedSupplier?.id === supplierId ? pickedSupplier : undefined)
   const interState = supplier
     ? isInterState(businessStateCode, supplier.stateCode ?? businessStateCode)
     : false
@@ -153,18 +178,14 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
       <Card className="p-5">
         <div className="grid gap-4">
           <Field label="Supplier" htmlFor="partyId" error={errors?.partyId} required hint={taxHint}>
-            <Select
+            <PartyPicker
               id="partyId"
-              name="partyId"
+              parties={suppliers}
               value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
+              onChange={(id, picked) => { setSupplierId(id); setPickedSupplier(picked) }}
+              kind="SUPPLIER"
               required
-            >
-              <option value="" disabled>Select a supplier</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </Select>
+            />
           </Field>
 
           <Field label="Supplier bill number" htmlFor="billNo" error={errors?.billNo} required>
@@ -199,10 +220,17 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
         <CardHeader
           title="Items bought"
           description="Stock goes up by these quantities, and the rate becomes the item's cost."
+          action={
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setScanMsg(''); setScanning(true) }}>
+              Scan barcode
+            </Button>
+          }
         />
+        {scanMsg && <p className="px-4 py-1 text-xs text-muted" role="status">{scanMsg}</p>}
+        {scanning && <BarcodeScanner onScan={addScanned} onClose={() => setScanning(false)} />}
         <div className="overflow-x-auto">
           {/* Column headers */}
-          <div className="flex items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted min-w-[640px]">
+          <div className="hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex min-w-[640px]">
             <span className="min-w-[200px] flex-1">Description</span>
             <span className="w-16 text-center">Qty</span>
             <span className="w-20 text-center">Unit</span>
@@ -219,8 +247,8 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className="flex items-start gap-2 border-b border-line px-3 py-1.5 min-w-[640px] last:border-b-0">
-                <div className="min-w-[200px] flex-1">
+              <div key={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[640px]">
+                <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
                     description={line.description}
@@ -231,57 +259,61 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
                     placeholder="Search items or type description…"
                   />
                 </div>
-                <Input
-                  className="!w-16 shrink-0 text-center"
+                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Qty</span><Input
+                  className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
                   min="0"
                   value={line.qty}
                   onChange={(e) => updateLine(line.key, { qty: e.target.value })}
-                />
-                <Select
-                  className="!w-20 shrink-0"
+                /></label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Unit</span><Select
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.unit}
                   onChange={(e) => updateLine(line.key, { unit: e.target.value })}
                 >
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                </Select>
-                <Input
-                  className="!w-24 shrink-0 text-right"
+                </Select></label>
+                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Rate</span><Input
+                  className="!w-full shrink-0 text-right md:!w-24"
                   type="number"
                   step="0.01"
                   min="0"
                   placeholder="Rate"
                   value={line.rate}
                   onChange={(e) => updateLine(line.key, { rate: e.target.value })}
-                />
-                <Select
-                  className="!w-20 shrink-0"
+                /></label>
+                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">GST</span><Select
+                  className="!w-full shrink-0 md:!w-20"
                   value={line.gstRatePct}
                   onChange={(e) => updateLine(line.key, { gstRatePct: e.target.value })}
                 >
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                </Select>
-                <Input
-                  className="!w-20 shrink-0"
+                </Select></label>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">HSN</span><Input
+                  className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
                   value={line.hsnCode}
                   onChange={(e) => updateLine(line.key, { hsnCode: e.target.value })}
-                />
-                <span className="w-24 shrink-0 text-right text-sm money self-center">
-                  {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
-                </span>
-                {lines.length > 1 ? (
-                  <button
-                    type="button"
-                    className="w-8 shrink-0 flex items-center justify-center text-muted hover:text-danger self-center"
-                    onClick={() => removeLine(line.key)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <span className="w-8 shrink-0" />
-                )}
+                /></label>
+                <div className="flex basis-full items-center justify-between md:contents">
+                  <span className="text-sm money md:w-24 md:shrink-0 md:self-center md:text-right">
+                    <span className="mr-1 text-[11px] text-muted md:hidden">Amount</span>
+                    {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
+                  </span>
+                  {lines.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label="Remove this row"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center text-muted hover:text-danger md:h-auto md:w-8 md:self-center"
+                      onClick={() => removeLine(line.key)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </button>
+                  ) : (
+                    <span className="hidden w-8 shrink-0 md:block" />
+                  )}
+                </div>
               </div>
             )
           })}
@@ -334,7 +366,7 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
             )}
             {!totals.roundOff.isZero() && (
               <div className="flex justify-between">
-                <span className="text-muted">Round off</span>
+                <span className="text-muted">Round off<HelpHint text="Rounds the total to the nearest rupee. The small difference is shown here so the books still add up." /></span>
                 <span>₹{formatINR(totals.roundOff)}</span>
               </div>
             )}

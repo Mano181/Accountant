@@ -135,6 +135,7 @@ export function PosItemSearch({ onItemPick }: Props) {
             type="button"
             onClick={() => setScanning(true)}
             title="Scan barcode"
+            aria-label="Scan barcode"
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:bg-canvas"
           >
             <ScanBarcode className="h-5 w-5" />

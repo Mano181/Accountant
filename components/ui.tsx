@@ -2,6 +2,7 @@ import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import Link, { type LinkProps } from 'next/link'
 import { cn } from '@/lib/utils'
+import { Info } from 'lucide-react'
 
 // ---------- Button ----------
 
@@ -65,7 +66,7 @@ export function LinkButton({ className, variant, size, ...props }: LinkButtonPro
 // ---------- Form inputs ----------
 
 export const inputStyles =
-  'h-9 w-full rounded-md border border-line bg-surface px-3 text-base sm:text-sm text-ink placeholder:text-muted/60 focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-brand disabled:bg-canvas disabled:text-muted'
+  'h-11 sm:h-9 w-full rounded-md border border-line bg-surface px-3 text-base sm:text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-brand disabled:bg-canvas disabled:text-muted'
 
 export const Input = React.forwardRef<
   HTMLInputElement,
@@ -94,6 +95,29 @@ export const Select = React.forwardRef<
   <select ref={ref} className={cn(inputStyles, 'pr-8', className)} {...props} />
 ))
 Select.displayName = 'Select'
+
+// ---------- Help hint ----------
+
+/** A small ⓘ next to jargon (HSN, place of supply, GSTIN…). Opens on hover, focus or tap. */
+export function HelpHint({ text }: { text: string }) {
+  return (
+    <span className="group relative ml-1 inline-block align-middle">
+      <button
+        type="button"
+        aria-label={text}
+        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden />
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden w-60 rounded-md border border-line bg-surface p-2 text-xs font-normal text-ink shadow-lg group-focus-within:block group-hover:block"
+      >
+        {text}
+      </span>
+    </span>
+  )
+}
 
 // ---------- Field ----------
 

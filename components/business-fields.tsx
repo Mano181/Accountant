@@ -1,5 +1,5 @@
 import { GST_STATES } from '@/lib/states'
-import { Field, Input, Textarea, Select } from './ui'
+import { Field, Input, Textarea, Select, HelpHint } from './ui'
 
 interface BusinessFieldsProps {
   defaults?: {
@@ -56,7 +56,7 @@ export function BusinessFields({ defaults, errors }: BusinessFieldsProps) {
         </Field>
 
         <Field
-          label="GSTIN"
+          label={<>GSTIN<HelpHint text="Your own 15-character GST registration number. It prints on your invoices. Leave blank if you are not registered for GST." /></>}
           htmlFor="gstin"
           error={errors?.gstin}
           hint="Optional. Leave blank if unregistered."

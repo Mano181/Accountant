@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Edit purchase — Accountant' }
 
 export default async function EditPurchasePage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const [purchase, suppliers, items] = await Promise.all([
     prisma.purchase.findFirst({
@@ -40,9 +40,11 @@ export default async function EditPurchasePage(props: { params: Promise<{ id: st
         items={items.map((i) => ({
           id: i.id,
           name: i.name,
+          barcode: i.barcode ?? '',
           hsnCode: i.hsnCode ?? '',
           unit: i.unit,
-          purchasePrice: String(i.purchasePrice ?? i.salePrice),
+          // Staff never see cost prices, so they start from a blank rate
+          purchasePrice: role === 'STAFF' ? '' : String(i.purchasePrice ?? i.salePrice),
           gstRatePct: String(i.gstRatePct),
           stockQty: String(i.stockQty),
         }))}

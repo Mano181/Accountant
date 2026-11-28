@@ -45,6 +45,7 @@ export default async function NewInvoicePage() {
         items={items.map((i) => ({
           id: i.id,
           name: i.name,
+          barcode: i.barcode ?? '',
           hsnCode: i.hsnCode ?? '',
           unit: i.unit,
           salePrice: String(i.salePrice),

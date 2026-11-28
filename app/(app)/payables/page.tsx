@@ -3,16 +3,17 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { supplierOutstanding, totalPayable } from '@/lib/balances'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, Table, Th, Td, Badge, EmptyState } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, Badge, EmptyState, PaginationBar } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
 
-export const metadata: Metadata = { title: 'Payables — Accountant' }
+export const metadata: Metadata = { title: 'Supplier dues — Accountant' }
 
 export default async function PayablesPage(
-  props: { searchParams: Promise<{ q?: string }> }
+  props: { searchParams: Promise<{ q?: string; page?: string }> }
 ) {
-  const { q } = await props.searchParams
+  const { q, page: pageStr } = await props.searchParams
+  const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
   const [outstandingMap, total] = await Promise.all([
@@ -54,10 +55,13 @@ export default async function PayablesPage(
     .filter((r) => r.due && r.due.greaterThan(0))
     .sort((a, b) => b.due!.minus(a.due!).toNumber())
 
+  const PAGE_SIZE = 50
+  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Payables"
+        title="Supplier dues"
         description={`You owe suppliers ₹${formatINR(total)}.`}
       />
 
@@ -79,7 +83,7 @@ export default async function PayablesPage(
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {pageRows.map((row) => (
                 <tr key={row.partyId} className={row.overdue ? 'bg-danger/5' : 'hover:bg-canvas'}>
                   <Td>
                     <Link href={`/payables/${row.partyId}`} className="font-medium text-brand hover:underline">
@@ -94,6 +98,7 @@ export default async function PayablesPage(
             </tbody>
           </Table>
         )}
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={rows.length} basePath="/payables" extraParams={q ? { q } : undefined} />
       </Card>
     </div>
   )

@@ -1,9 +1,11 @@
 'use client'
 
-import { useReducer, useCallback, useState } from 'react'
+import { useReducer, useCallback, useEffect, useState } from 'react'
 import Decimal from 'decimal.js'
 import { computeInvoice, isInterState } from '@/lib/gst'
 import { completePOSSaleAction } from '@/app/(pos)/pos/actions'
+import { PartyPicker } from './party-picker'
+import { toast } from 'sonner'
 import { PosItemSearch, type POSItem } from './pos-item-search'
 import { PosCart } from './pos-cart'
 import { PosPaymentPanel } from './pos-payment-panel'
@@ -102,6 +104,8 @@ type POSAction =
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'SALE_COMPLETE'; receipt: POSReceiptData }
   | { type: 'NEW_SALE' }
+  | { type: 'LOAD_LINES'; lines: CartLine[] }
+  | { type: 'CLEAR_CART' }
 
 function reducer(state: POSState, action: POSAction): POSState {
   switch (action.type) {
@@ -153,6 +157,14 @@ function reducer(state: POSState, action: POSAction): POSState {
       return { ...state, paymentStep: 'receipt', completedReceipt: action.receipt, isProcessing: false }
     case 'NEW_SALE':
       return { ...initialState }
+    case 'LOAD_LINES':
+      return {
+        ...state,
+        lines: action.lines,
+        nextKey: Math.max(state.nextKey, ...action.lines.map((l) => l.key + 1), 0),
+      }
+    case 'CLEAR_CART':
+      return { ...state, lines: [], tenders: [], paymentStep: 'cart', error: null }
     default:
       return state
   }
@@ -188,6 +200,48 @@ export function PosTerminal({ business, customers }: Props) {
   const [state, dispatch] = useReducer(reducer, initialState)
   const [mobileTab, setMobileTab] = useState<'items' | 'cart'>('items')
   const [partyId, setPartyId] = useState('')
+  const [pickedName, setPickedName] = useState('') // name of a customer added from the picker
+
+  // Held bills: parked on this device so the counter can serve the next customer
+  interface HeldBill { id: string; label: string; partyId: string; partyName: string; lines: CartLine[]; savedAt: number }
+  const heldKey = `pos-held:${business.id}`
+  const [held, setHeld] = useState<HeldBill[]>([])
+  const [heldOpen, setHeldOpen] = useState(false)
+  useEffect(() => {
+    try { setHeld(JSON.parse(localStorage.getItem(heldKey) ?? '[]')) } catch { setHeld([]) }
+  }, [heldKey])
+  function saveHeld(next: HeldBill[]) {
+    setHeld(next)
+    try { localStorage.setItem(heldKey, JSON.stringify(next)) } catch { /* storage unavailable */ }
+  }
+  function nameOf(id: string) {
+    return id ? (customers.find((c) => c.id === id)?.name ?? pickedName) : ''
+  }
+  function holdBill() {
+    if (state.lines.length === 0) return
+    const partyName = nameOf(partyId)
+    saveHeld([
+      ...held,
+      {
+        id: crypto.randomUUID(),
+        label: partyName || `Bill ${held.length + 1}`,
+        partyId,
+        partyName,
+        lines: state.lines,
+        savedAt: Date.now(),
+      },
+    ])
+    dispatch({ type: 'CLEAR_CART' })
+    setPartyId('')
+    setPickedName('')
+  }
+  function resumeBill(h: HeldBill) {
+    dispatch({ type: 'LOAD_LINES', lines: h.lines })
+    setPartyId(h.partyId)
+    setPickedName(h.partyName)
+    saveHeld(held.filter((x) => x.id !== h.id))
+    setHeldOpen(false)
+  }
 
   // Live totals — derived from cart lines
   const placeOfSupplyState = business.stateCode // walk-in defaults to business state
@@ -241,6 +295,9 @@ export function PosTerminal({ business, customers }: Props) {
       return
     }
 
+    // The sale went through; tell the cashier if stock went below zero
+    if (result.warning) toast.warning(result.warning)
+
     // Build receipt data from current state (server has the authoritative data
     // but we can build the receipt from what we know to avoid an extra round-trip)
     const cashTenders = state.tenders.filter((t) => t.mode === 'CASH')
@@ -260,7 +317,7 @@ export function PosTerminal({ business, customers }: Props) {
         date: new Date().toISOString(),
         isGst: true,
         isInterState: interState,
-        partyName: partyId ? (customers.find((c) => c.id === partyId)?.name ?? null) : null,
+        partyName: partyId ? (customers.find((c) => c.id === partyId)?.name ?? (pickedName || null)) : null,
         subTotal: totals.subTotal.toFixed(2),
         discountAmt: totals.discountAmt.toFixed(2),
         cgstAmt: totals.cgstAmt.toFixed(2),
@@ -333,19 +390,67 @@ export function PosTerminal({ business, customers }: Props) {
           mobileTab === 'items' ? 'flex flex-1' : 'hidden'
         }`}
       >
-        <select
+        <PartyPicker
+          id="pos-customer"
+          name="posPartyId"
+          parties={customers}
           value={partyId}
-          onChange={(e) => setPartyId(e.target.value)}
-          className="w-full rounded-md border border-line bg-surface px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand"
-        >
-          <option value="">Walk-in customer</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+          onChange={(id, picked) => { setPartyId(id); setPickedName(picked?.name ?? '') }}
+          noneLabel="Walk-in customer"
+          kind="CUSTOMER"
+        />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={holdBill}
+            disabled={state.lines.length === 0}
+            className="min-h-[44px] flex-1 rounded-md border border-line px-3 text-sm font-medium disabled:opacity-50"
+          >
+            Hold this bill
+          </button>
+          <button
+            type="button"
+            onClick={() => setHeldOpen((o) => !o)}
+            aria-expanded={heldOpen}
+            className="min-h-[44px] flex-1 rounded-md border border-line px-3 text-sm font-medium"
+          >
+            Held bills ({held.length})
+          </button>
+        </div>
+        {heldOpen && (
+          <ul className="grid gap-1 rounded-md border border-line p-2" aria-label="Held bills">
+            {held.length === 0 && <li className="px-2 py-1 text-sm text-muted">No held bills.</li>}
+            {held.map((h) => (
+              <li key={h.id} className="flex items-center justify-between gap-2 px-2 py-1 text-sm">
+                <span className="min-w-0 truncate">
+                  {h.label} <span className="text-xs text-muted">· {h.lines.length} item{h.lines.length === 1 ? '' : 's'}</span>
+                </span>
+                <span className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => resumeBill(h)}
+                    disabled={state.lines.length > 0}
+                    title={state.lines.length > 0 ? 'Hold or clear the current bill first' : undefined}
+                    className="text-brand disabled:opacity-40"
+                  >
+                    Resume
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => saveHeld(held.filter((x) => x.id !== h.id))}
+                    className="text-danger"
+                    aria-label={`Discard held bill ${h.label}`}
+                  >
+                    Discard
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
         <PosItemSearch onItemPick={(item) => { handleItemPick(item); setMobileTab('cart') }} />
         <div className="text-xs text-muted mt-1">
-          {partyId ? customers.find((c) => c.id === partyId)?.name : 'Walk-in sale'} · {business.stateCode} (intra-state)
+          {partyId ? (customers.find((c) => c.id === partyId)?.name ?? pickedName) : 'Walk-in sale'} · {business.stateCode} (intra-state)
         </div>
       </div>
 

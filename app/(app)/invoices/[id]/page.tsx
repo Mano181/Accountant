@@ -9,6 +9,7 @@ import { deleteInvoiceAction } from '../actions'
 import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { InvoicePrintButton } from '@/components/invoice-print-button'
+import { whatsappLink } from '@/lib/whatsapp'
 import { InvoiceMoreMenu } from '@/components/invoice-more-menu'
 import {
   PageHeader,
@@ -46,13 +47,16 @@ export default async function InvoiceDetailPage(
   const due = money(invoice.total).minus(money(invoice.amountPaid))
   const today = todayISTString()
 
-  const waText = encodeURIComponent(
+  const whatsappUrl = whatsappLink(
+    invoice.party?.phone,
     `Invoice ${invoice.number} for ₹${formatINR(invoice.total)} from ${business.name}` +
-    (invoice.party?.name ? ` to ${invoice.party.name}` : '') +
-    (invoice.dueDate ? `. Due: ${invoice.dueDate.toLocaleDateString('en-IN')}` : '') +
-    '.'
+      (invoice.party?.name ? ` to ${invoice.party.name}` : '') +
+      (money(invoice.total).minus(money(invoice.amountPaid)).greaterThan(0)
+        ? `. Balance due: ₹${formatINR(money(invoice.total).minus(money(invoice.amountPaid)))}`
+        : '. Paid, thank you') +
+      (invoice.dueDate ? `. Due date: ${invoice.dueDate.toLocaleDateString('en-IN')}` : '') +
+      '.',
   )
-  const whatsappUrl = `https://wa.me/?text=${waText}`
   const hsn = invoice.isGst ? hsnSummary(invoice.lines.map((l) => ({
     hsnCode: l.hsnCode,
     gstRatePct: l.gstRatePct,
@@ -81,12 +85,13 @@ export default async function InvoiceDetailPage(
             >
               Download PDF
             </LinkButton>
-            <InvoiceMoreMenu
-              items={[
-                ...(invoice.isGst ? [{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }] : []),
-                { href: whatsappUrl, label: 'WhatsApp', target: '_blank' },
-              ]}
-            />
+            <LinkButton href={whatsappUrl} target="_blank" variant="secondary">
+              WhatsApp
+            </LinkButton>
+            <LinkButton href="/invoices/new" variant="secondary">New invoice</LinkButton>
+            {invoice.isGst && (
+              <InvoiceMoreMenu items={[{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }]} />
+            )}
           </div>
         }
       />

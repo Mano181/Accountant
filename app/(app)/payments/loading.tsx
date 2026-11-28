@@ -5,7 +5,7 @@ export default function Loading() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Payments In"
+        title="Money in"
         action={<LinkButton href="/payments/new">Record payment</LinkButton>}
       />
       <TablePageSkeleton columns={6} />

@@ -5,7 +5,7 @@ import { PageHeader, Card, Table, Th, Td, LinkButton, Badge, EmptyState, Paginat
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
 
-export const metadata: Metadata = { title: 'Payments Out — Accountant' }
+export const metadata: Metadata = { title: 'Money out — Accountant' }
 
 const MODE_LABEL: Record<string, string> = {
   CASH: 'Cash', UPI: 'UPI', BANK: 'Bank', CHEQUE: 'Cheque', OTHER: 'Other',
@@ -59,7 +59,7 @@ export default async function PaymentOutsPage(
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Payments Out"
+        title="Money out"
         description={`${count} records · ₹${formatINR(total)} this page`}
         action={<LinkButton href="/payment-outs/new">Record payment</LinkButton>}
       />

@@ -3,7 +3,7 @@
 import { useActionState } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES } from '@/lib/states'
-import { Button, Field, Input, Select, Textarea, FormError } from './ui'
+import { Button, Field, Input, Select, Textarea, FormError, HelpHint } from './ui'
 
 interface PartyFormProps {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -93,7 +93,7 @@ export function PartyForm({ action, submitLabel, defaults }: PartyFormProps) {
         </Field>
 
         <Field
-          label="GSTIN"
+          label={<>GSTIN<HelpHint text="The customer's or supplier's 15-character GST number. Leave it blank for someone who is not GST-registered." /></>}
           htmlFor="gstin"
           error={errors?.gstin}
           hint="Optional."

@@ -3,7 +3,7 @@
 import { useActionState } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_RATES, UNITS } from '@/lib/states'
-import { Button, Field, Input, Select, FormError } from './ui'
+import { Button, Field, Input, Select, FormError, HelpHint } from './ui'
 
 interface ItemFormProps {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -47,7 +47,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, defa
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field
-          label="HSN / SAC"
+          label={<>HSN / SAC<HelpHint text="HSN is the product's tax classification code and SAC is the same for services. Your CA needs it on GST invoices; 4 to 8 digits." /></>}
           htmlFor="hsnCode"
           error={errors?.hsnCode}
           hint="4–8 digits."

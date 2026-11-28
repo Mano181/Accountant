@@ -4,6 +4,8 @@ import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { totalReceivable, totalPayable, totalLoanOutstanding } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
+import { todayIST, istMonthRange } from '@/lib/dates'
+import { whatsappLink } from '@/lib/whatsapp'
 import { STATUS_LABEL, STATUS_TONE } from '@/lib/invoice-display'
 import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, EmptyState } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -13,10 +15,11 @@ export const metadata: Metadata = { title: 'Dashboard — Accountant' }
 export default async function DashboardPage() {
   const { business, role } = await requireBusiness()
 
-  const now = new Date()
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
-  const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // "Today" and "this month" are India calendar dates (stored as UTC midnight)
+  const today = todayIST()
+  const weekEnd = new Date(today.getTime() + 7 * 86_400_000)
+  const { start: monthStart, end: monthEnd } = istMonthRange()
+  const monthLabel = monthStart.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
   const [
     salesAgg,
@@ -25,13 +28,16 @@ export default async function DashboardPage() {
     receivable,
     payable,
     loanOutstanding,
-    partyCount,
-    itemCount,
     recentInvoices,
     stockValueResult,
     lowStockItems,
     negativeStockCount,
     revenueTrend,
+    todaySalesAgg,
+    todayPayments,
+    overdueCustomers,
+    dueSoonPurchases,
+    overdueSuppliers,
   ] = await Promise.all([
     prisma.invoice.aggregate({
       where: { businessId: business.id, date: { gte: monthStart, lt: monthEnd }, status: { not: 'CANCELLED' } },
@@ -47,8 +53,6 @@ export default async function DashboardPage() {
     totalReceivable(business.id),
     totalPayable(business.id),
     totalLoanOutstanding(business.id),
-    prisma.party.count({ where: { businessId: business.id } }),
-    prisma.item.count({ where: { businessId: business.id } }),
     prisma.invoice.findMany({
       where: { businessId: business.id, status: { not: 'CANCELLED' } },
       include: { party: { select: { name: true } } },
@@ -73,7 +77,7 @@ export default async function DashboardPage() {
     `,
     prisma.item.count({ where: { businessId: business.id, stockQty: { lt: 0 } } }),
     (() => {
-      const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1))
+      const sixMonthsAgo = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 5, 1))
       return prisma.$queryRaw<Array<{ month: string; total: string }>>`
         SELECT to_char(date, 'YYYY-MM') AS month, COALESCE(SUM(total)::text, '0') AS total
         FROM "Invoice"
@@ -84,7 +88,57 @@ export default async function DashboardPage() {
         ORDER BY month
       `
     })(),
+    prisma.invoice.aggregate({
+      where: { businessId: business.id, date: today, status: { not: 'CANCELLED' } },
+      _sum: { total: true },
+      _count: { id: true },
+    }),
+    prisma.payment.groupBy({
+      by: ['mode'],
+      where: { businessId: business.id, date: today },
+      _sum: { amount: true },
+    }),
+    prisma.$queryRaw<Array<{ id: string; name: string; phone: string | null; due: string; oldest: Date }>>`
+      SELECT p.id, p.name, p.phone, SUM(i.total - i."amountPaid")::text AS due, MIN(i."dueDate") AS oldest
+      FROM "Invoice" i
+      JOIN "Party" p ON p.id = i."partyId"
+      WHERE i."businessId" = ${business.id}
+        AND i.status::text IN ('UNPAID', 'PARTIAL')
+        AND i."dueDate" < ${today}
+      GROUP BY p.id, p.name, p.phone
+      ORDER BY SUM(i.total - i."amountPaid") DESC
+      LIMIT 5
+    `,
+    prisma.purchase.findMany({
+      where: {
+        businessId: business.id,
+        status: { in: ['UNPAID', 'PARTIAL'] },
+        dueDate: { gte: today, lt: weekEnd },
+      },
+      include: { party: { select: { name: true } } },
+      orderBy: { dueDate: 'asc' },
+      take: 5,
+    }),
+    prisma.purchase.count({
+      where: { businessId: business.id, status: { in: ['UNPAID', 'PARTIAL'] }, dueDate: { lt: today } },
+    }),
   ])
+
+  // Short rupee labels for the chart: ₹1.2L, ₹3.4Cr
+  const short = (n: number) =>
+    n >= 1e7 ? `₹${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `₹${(n / 1e3).toFixed(1)}K` : `₹${Math.round(n)}`
+
+  // Keep months with no sales in the chart (the query returns only months that have invoices)
+  const trendByMonth = new Map(revenueTrend.map((r) => [r.month, Number(r.total)]))
+  const trendMonths = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 5 + i, 1))
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+    return { month: key, total: trendByMonth.get(key) ?? 0 }
+  })
+
+  const todaySales = money(todaySalesAgg._sum.total ?? 0)
+  const modeLabel: Record<string, string> = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', BANK_TRANSFER: 'Bank', CHEQUE: 'Cheque', OTHER: 'Other' }
+  const receivedToday = todayPayments.map((p) => ({ label: modeLabel[p.mode] ?? p.mode, amount: money(p._sum.amount ?? 0) }))
 
   const sales = money(salesAgg._sum.total ?? 0)
   const expenses = money(expensesAgg._sum.amount ?? 0)
@@ -94,11 +148,10 @@ export default async function DashboardPage() {
     { label: `Sales · ${monthLabel}`, value: `₹${formatINR(sales)}`, href: '/invoices' },
     { label: 'Invoices this month', value: String(invoiceCount), href: '/invoices' },
     { label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses', ownerOnly: true },
-    { label: 'Total receivable', value: `₹${formatINR(receivable)}`, href: '/receivables', danger: receivable.greaterThan(0) },
-    { label: 'You owe suppliers', value: `₹${formatINR(payable)}`, href: '/payables', danger: payable.greaterThan(0) },
-    { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans', danger: loanOutstanding.greaterThan(0), ownerOnly: true },
+    { label: 'Total receivable', value: `₹${formatINR(receivable)}`, href: '/receivables', danger: overdueCustomers.length > 0 },
+    { label: 'You owe suppliers', value: `₹${formatINR(payable)}`, href: '/payables', danger: overdueSuppliers > 0 },
+    { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans', ownerOnly: true },
     { label: 'Stock value (at cost)', value: `₹${formatINR(stockValue)}`, href: '/items', ownerOnly: true },
-    { label: 'Parties · Items', value: `${partyCount} · ${itemCount}`, href: '/parties' },
   ]
   // Staff don't see expenses, loans or stock value (cost-based)
   const stats = allStats.filter((s) => !s.ownerOnly || isOwner(role))
@@ -110,6 +163,27 @@ export default async function DashboardPage() {
         description="Your billing at a glance."
         action={<LinkButton href="/invoices/new">New invoice</LinkButton>}
       />
+
+      {/* Today */}
+      <Card className="p-4">
+        <p className="text-xs text-muted">Today</p>
+        <div className="mt-1 flex flex-wrap items-end gap-x-8 gap-y-2">
+          <div>
+            <p className="money text-2xl font-bold">₹{formatINR(todaySales)}</p>
+            <p className="text-xs text-muted">{todaySalesAgg._count.id} {todaySalesAgg._count.id === 1 ? 'sale' : 'sales'}</p>
+          </div>
+          {receivedToday.length === 0 ? (
+            <p className="text-sm text-muted">No money received yet today.</p>
+          ) : (
+            receivedToday.map((r) => (
+              <div key={r.label}>
+                <p className="money text-lg font-semibold">₹{formatINR(r.amount)}</p>
+                <p className="text-xs text-muted">{r.label} received</p>
+              </div>
+            ))
+          )}
+        </div>
+      </Card>
 
       {/* Stats grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -124,8 +198,8 @@ export default async function DashboardPage() {
       </div>
 
       {/* Revenue trend */}
-      {revenueTrend.length > 0 && (() => {
-        const trendData = revenueTrend.map((r) => ({
+      {trendMonths.some((m) => m.total > 0) && (() => {
+        const trendData = trendMonths.map((r) => ({
           month: r.month,
           label: new Date(r.month + '-01').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
           value: Number(r.total),
@@ -151,7 +225,7 @@ export default async function DashboardPage() {
                       className="fill-brand"
                     />
                     <text x={x + barWidth / 2} y={125} textAnchor="middle" className="fill-muted text-[9px]">{d.label}</text>
-                    <text x={x + barWidth / 2} y={106 - barH} textAnchor="middle" className="fill-ink text-[8px]">₹{formatINR(d.value)}</text>
+                    <text x={x + barWidth / 2} y={106 - barH} textAnchor="middle" className="fill-ink text-[8px]">{short(d.value)}</text>
                   </g>
                 )
               })}
@@ -221,7 +295,63 @@ export default async function DashboardPage() {
           </Card>
         </div>
 
-        <div>
+        <div className="grid content-start gap-4">
+          <Card>
+            <CardHeader title="Overdue customers" description="Biggest amounts past their due date." />
+            {overdueCustomers.length === 0 ? (
+              <p className="px-4 py-3 text-sm text-muted">Nobody is overdue.</p>
+            ) : (
+              <div className="divide-y divide-line">
+                {overdueCustomers.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                    <div className="min-w-0">
+                      <Link href={`/receivables/${c.id}`} className="block truncate font-medium text-brand hover:underline">
+                        {c.name}
+                      </Link>
+                      <span className="text-xs text-muted">since {new Date(c.oldest).toLocaleDateString('en-IN', { timeZone: 'UTC' })}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="money font-medium text-danger">₹{formatINR(money(c.due))}</span>
+                      <a
+                        href={whatsappLink(
+                          c.phone,
+                          `Hello ${c.name}, a gentle reminder from ${business.name}: ₹${formatINR(money(c.due))} is overdue. Please pay when you can. Thank you.`,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-brand hover:underline"
+                        aria-label={`Send ${c.name} a WhatsApp reminder`}
+                      >
+                        Remind
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <CardHeader title="Supplier dues this week" description="Bills falling due in the next 7 days." />
+            {dueSoonPurchases.length === 0 ? (
+              <p className="px-4 py-3 text-sm text-muted">Nothing due this week.</p>
+            ) : (
+              <div className="divide-y divide-line">
+                {dueSoonPurchases.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                    <div className="min-w-0">
+                      <Link href={`/purchases/${p.id}`} className="block truncate font-medium text-brand hover:underline">
+                        {p.party.name}
+                      </Link>
+                      <span className="text-xs text-muted">due {p.dueDate!.toLocaleDateString('en-IN', { timeZone: 'UTC' })} · bill {p.billNo}</span>
+                    </div>
+                    <span className="money shrink-0 font-medium">₹{formatINR(money(p.total).minus(money(p.amountPaid)))}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
           <Card>
             <CardHeader title="Low stock" description="At or below the level you set." />
             {negativeStockCount > 0 && (

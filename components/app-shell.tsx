@@ -22,11 +22,13 @@ import {
   FileSpreadsheet,
   MonitorSmartphone,
   MoreHorizontal,
+  Plus,
+  Search,
   History,
   UserCog,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { switchBusinessAction } from '@/app/(app)/actions'
 import { SignOutButton } from './sign-out-button'
@@ -48,7 +50,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
   {
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-      { label: 'POS', href: '/pos', icon: MonitorSmartphone },
+      { label: 'Sell (POS)', href: '/pos', icon: MonitorSmartphone },
     ],
   },
   {
@@ -56,18 +58,18 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Invoices', href: '/invoices', icon: FileText },
       { label: 'Estimates', href: '/estimates', icon: ClipboardList },
-      { label: 'Credit Notes', href: '/credit-notes', icon: FileMinus },
-      { label: 'Receivables', href: '/receivables', icon: ArrowDownToLine },
-      { label: 'Payments In', href: '/payments', icon: CreditCard },
+      { label: 'Sales returns', href: '/credit-notes', icon: FileMinus },
+      { label: 'Customer dues', href: '/receivables', icon: ArrowDownToLine },
+      { label: 'Money in', href: '/payments', icon: CreditCard },
     ],
   },
   {
     label: 'Purchases',
     items: [
       { label: 'Purchases', href: '/purchases', icon: ShoppingCart },
-      { label: 'Debit Notes', href: '/debit-notes', icon: FilePlus },
-      { label: 'Payables', href: '/payables', icon: ArrowUpFromLine },
-      { label: 'Payments Out', href: '/payment-outs', icon: Banknote },
+      { label: 'Purchase returns', href: '/debit-notes', icon: FilePlus },
+      { label: 'Supplier dues', href: '/payables', icon: ArrowUpFromLine },
+      { label: 'Money out', href: '/payment-outs', icon: Banknote },
     ],
   },
   {
@@ -109,9 +111,34 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
     items: g.items.filter((i) => !i.ownerOnly || role === 'OWNER'),
   })).filter((g) => g.items.length > 0)
   const NAV_ITEMS = NAV_GROUPS_FOR_ROLE.flatMap((g) => g.items)
-  const BOTTOM_NAV_ITEMS = NAV_ITEMS.slice(0, 5)
-  const MORE_ITEMS = NAV_ITEMS.slice(5)
+  // Phone bottom bar: the four things used all day, then "+" (create) and "More"
+  const BOTTOM_HREFS = ['/dashboard', '/pos', '/invoices', '/parties']
+  const BOTTOM_NAV_ITEMS = BOTTOM_HREFS.map((h) => NAV_ITEMS.find((i) => i.href === h)).filter(
+    (i): i is NavItem => Boolean(i),
+  )
+  const MORE_ITEMS = NAV_ITEMS.filter((i) => !BOTTOM_HREFS.includes(i.href))
+  const CREATE_ITEMS: { label: string; href: string; ownerOnly?: boolean }[] = [
+    { label: 'New invoice', href: '/invoices/new' },
+    { label: 'New purchase', href: '/purchases/new' },
+    { label: 'Money in (customer paid)', href: '/payments/new' },
+    { label: 'Money out (paid supplier)', href: '/payment-outs/new' },
+    { label: 'New party', href: '/parties/new' },
+    { label: 'New item', href: '/items/new' },
+    { label: 'New estimate', href: '/estimates/new' },
+    { label: 'New expense', href: '/expenses/new', ownerOnly: true },
+  ].filter((i) => !i.ownerOnly || role === 'OWNER')
   const [moreOpen, setMoreOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+
+  // Escape closes either sheet
+  useEffect(() => {
+    if (!moreOpen && !createOpen) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') { setMoreOpen(false); setCreateOpen(false) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [moreOpen, createOpen])
   const isFormPage = pathname.endsWith('/new') || pathname.endsWith('/edit')
 
   function isActive(href: string) {
@@ -151,6 +178,16 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
             </span>
           )}
 
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
+            className="flex h-9 items-center gap-2 rounded-md border border-line px-2.5 text-sm text-muted hover:bg-canvas"
+            aria-label="Search everything"
+          >
+            <Search className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">Search</span>
+          </button>
+
           <SyncIndicator />
 
           <ThemeToggle />
@@ -176,6 +213,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                       <li key={item.href}>
                         <Link
                           href={item.href}
+                          aria-current={isActive(item.href) ? 'page' : undefined}
                           className={cn(
                             'flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition-colors',
                             isActive(item.href)
@@ -203,13 +241,14 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
 
       {/* Mobile bottom nav — hidden on form pages */}
       {!isFormPage && (
-        <nav className="no-print sticky bottom-0 border-t border-line bg-surface md:hidden">
+        <nav aria-label="Main" className="no-print sticky bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
           <ul className="flex justify-around">
             {BOTTOM_NAV_ITEMS.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  onClick={() => setMoreOpen(false)}
+                  aria-current={isActive(item.href) ? 'page' : undefined}
+                  onClick={() => { setMoreOpen(false); setCreateOpen(false) }}
                   className={cn(
                     'flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs transition-colors',
                     isActive(item.href)
@@ -217,20 +256,36 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                       : 'text-muted',
                   )}
                 >
-                  <item.icon className="h-5 w-5" />
-                  {item.label}
+                  <item.icon className="h-5 w-5" aria-hidden />
+                  {item.label.replace(' (POS)', '')}
                 </Link>
               </li>
             ))}
             <li>
               <button
-                onClick={() => setMoreOpen((o) => !o)}
+                type="button"
+                aria-label="Create new"
+                aria-expanded={createOpen}
+                onClick={() => { setCreateOpen((o) => !o); setMoreOpen(false) }}
+                className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-white">
+                  <Plus className="h-5 w-5" aria-hidden />
+                </span>
+                New
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                onClick={() => { setMoreOpen((o) => !o); setCreateOpen(false) }}
                 className={cn(
                   'flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs transition-colors',
                   moreOpen ? 'font-medium text-brand-dark' : 'text-muted',
                 )}
               >
-                <MoreHorizontal className="h-5 w-5" />
+                <MoreHorizontal className="h-5 w-5" aria-hidden />
                 More
               </button>
             </li>
@@ -245,11 +300,16 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
             className="fixed inset-0 z-40 bg-black/40 md:hidden"
             onClick={() => setMoreOpen(false)}
           />
-          <div className="fixed bottom-[57px] left-0 right-0 z-50 rounded-t-xl border-t border-line bg-surface p-4 md:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="More"
+            className="fixed bottom-[calc(57px+env(safe-area-inset-bottom))] left-0 right-0 z-50 max-h-[70vh] overflow-auto rounded-t-xl border-t border-line bg-surface p-4 md:hidden"
+          >
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-medium text-ink">More</span>
-              <button onClick={() => setMoreOpen(false)} className="text-muted">
-                <X className="h-5 w-5" />
+              <button type="button" onClick={() => setMoreOpen(false)} className="flex h-11 w-11 items-center justify-center text-muted" aria-label="Close">
+                <X className="h-5 w-5" aria-hidden />
               </button>
             </div>
             <ul className="grid grid-cols-3 gap-1">
@@ -257,6 +317,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    aria-current={isActive(item.href) ? 'page' : undefined}
                     onClick={() => setMoreOpen(false)}
                     className={cn(
                       'flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs transition-colors',
@@ -267,6 +328,34 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                   >
                     <item.icon className="h-5 w-5" />
                     {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+      {/* Quick-create sheet (phones) */}
+      {!isFormPage && createOpen && (
+        <>
+          <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setCreateOpen(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Create new"
+            className="fixed bottom-[calc(57px+env(safe-area-inset-bottom))] left-0 right-0 z-50 rounded-t-xl border-t border-line bg-surface p-4 md:hidden"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-medium text-ink">Create</span>
+              <button type="button" onClick={() => setCreateOpen(false)} className="flex h-11 w-11 items-center justify-center text-muted" aria-label="Close">
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+            <ul className="grid gap-1">
+              {CREATE_ITEMS.map((c) => (
+                <li key={c.href}>
+                  <Link href={c.href} onClick={() => setCreateOpen(false)} className="flex min-h-[44px] items-center rounded-lg px-3 text-sm hover:bg-canvas">
+                    {c.label}
                   </Link>
                 </li>
               ))}

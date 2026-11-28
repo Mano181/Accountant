@@ -3,6 +3,7 @@
 import { useState, useActionState, useEffect } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { Button, Field, Input, Select, FormError } from './ui'
+import { PartyPicker } from './party-picker'
 
 interface OutstandingDoc {
   id: string
@@ -109,18 +110,14 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
       ))}
 
       <Field label="Party" htmlFor="partyId" error={errors?.partyId} required>
-        <Select
+        <PartyPicker
           id="partyId"
-          name="partyId"
+          parties={parties}
           value={partyId}
-          onChange={(e) => setPartyId(e.target.value)}
+          onChange={(id) => setPartyId(id)}
+          kind={variant === 'payment-in' ? 'CUSTOMER' : 'SUPPLIER'}
           required
-        >
-          <option value="">Select party…</option>
-          {parties.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </Select>
+        />
       </Field>
 
       <div className="grid grid-cols-2 gap-3">

@@ -3,19 +3,28 @@ import Decimal from 'decimal.js'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR, money } from '@/lib/gst'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge } from '@/components/ui'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Loans — Accountant' }
 
-export default async function LoansPage() {
+const PAGE_SIZE = 50
+
+export default async function LoansPage(props: { searchParams: Promise<{ page?: string }> }) {
+  const { page: pageStr } = await props.searchParams
+  const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireOwnerBusiness()
 
-  const loans = await prisma.loan.findMany({
-    where: { businessId: business.id },
-    orderBy: [{ disbursalDate: 'desc' }, { createdAt: 'desc' }],
-    include: { payments: { select: { amount: true } } },
-  })
+  const [loans, total] = await Promise.all([
+    prisma.loan.findMany({
+      where: { businessId: business.id },
+      orderBy: [{ disbursalDate: 'desc' }, { createdAt: 'desc' }],
+      include: { payments: { select: { amount: true } } },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+    prisma.loan.count({ where: { businessId: business.id } }),
+  ])
 
   return (
     <div className="grid gap-6">
@@ -77,6 +86,7 @@ export default async function LoansPage() {
             </tbody>
           </Table>
         )}
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/loans" />
       </Card>
     </div>
   )

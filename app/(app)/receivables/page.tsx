@@ -3,16 +3,19 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { partyOutstanding, totalReceivable } from '@/lib/balances'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, Table, Th, Td, Badge, EmptyState } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, Badge, EmptyState, PaginationBar } from '@/components/ui'
+import { whatsappLink } from '@/lib/whatsapp'
+import { todayIST } from '@/lib/dates'
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
 
-export const metadata: Metadata = { title: 'Receivables — Accountant' }
+export const metadata: Metadata = { title: 'Customer dues — Accountant' }
 
 export default async function ReceivablesPage(
-  props: { searchParams: Promise<{ q?: string }> }
+  props: { searchParams: Promise<{ q?: string; page?: string }> }
 ) {
-  const { q } = await props.searchParams
+  const { q, page: pageStr } = await props.searchParams
+  const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
   const [outstandingMap, total] = await Promise.all([
@@ -27,7 +30,7 @@ export default async function ReceivablesPage(
       type: { not: 'SUPPLIER' },
       ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
     },
-    select: { id: true, name: true },
+    select: { id: true, name: true, phone: true },
   })
 
   // Open invoice count per party (for display)
@@ -41,7 +44,7 @@ export default async function ReceivablesPage(
   // Parties with at least one overdue invoice
   const overdueParties = await prisma.invoice.groupBy({
     by: ['partyId'],
-    where: { businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: new Date() } },
+    where: { businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: todayIST() } },
     _count: { id: true },
   })
   const overdueSet = new Set(overdueParties.map((r) => r.partyId))
@@ -50,6 +53,7 @@ export default async function ReceivablesPage(
     .map((p) => ({
       partyId: p.id,
       name: p.name,
+      phone: p.phone,
       count: openCountMap.get(p.id) ?? 0,
       due: outstandingMap.get(p.id),
       overdue: overdueSet.has(p.id),
@@ -57,10 +61,13 @@ export default async function ReceivablesPage(
     .filter((r) => r.due && r.due.greaterThan(0))
     .sort((a, b) => b.due!.minus(a.due!).toNumber())
 
+  const PAGE_SIZE = 50
+  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Receivables"
+        title="Customer dues"
         description={`Customers owe you ₹${formatINR(total)}.`}
       />
 
@@ -79,10 +86,11 @@ export default async function ReceivablesPage(
                 <Th>Customer</Th>
                 <Th numeric>Open invoices</Th>
                 <Th numeric>Outstanding</Th>
+                <Th><span className="sr-only">Reminder</span></Th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {pageRows.map((row) => (
                 <tr key={row.partyId} className={row.overdue ? 'bg-danger/5' : 'hover:bg-canvas'}>
                   <Td>
                     <Link href={`/receivables/${row.partyId}`} className="font-medium text-brand hover:underline">
@@ -92,11 +100,26 @@ export default async function ReceivablesPage(
                   </Td>
                   <Td numeric>{row.count}</Td>
                   <Td numeric className="text-danger">₹{formatINR(row.due!)}</Td>
+                  <Td>
+                    <a
+                      href={whatsappLink(
+                        row.phone,
+                        `Hello ${row.name}, a gentle reminder from ${business.name}: ₹${formatINR(row.due!)} is pending${row.overdue ? ' and overdue' : ''}. Please pay when you can. Thank you.`,
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sm text-brand hover:underline"
+                      aria-label={`Send ${row.name} a WhatsApp reminder`}
+                    >
+                      Remind
+                    </a>
+                  </Td>
                 </tr>
               ))}
             </tbody>
           </Table>
         )}
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={rows.length} basePath="/receivables" extraParams={q ? { q } : undefined} />
       </Card>
     </div>
   )
