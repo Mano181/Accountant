@@ -73,9 +73,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
 })
 
+/**
+ * The signed-in user's id, only if that user still exists. A JWT outlives the database it was
+ * issued for (a reset or switched DB), and trusting it alone would crash on foreign keys.
+ */
 export async function currentUserId(): Promise<string | undefined> {
   const session = await auth()
-  return session?.user?.id
+  const id = session?.user?.id
+  if (!id) return undefined
+  const user = await prisma.user.findUnique({ where: { id }, select: { id: true } })
+  return user?.id
 }
 
 export async function hashPassword(password: string): Promise<string> {

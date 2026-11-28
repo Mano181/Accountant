@@ -5,7 +5,7 @@ import { currentUserId } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { ACTIVE_BUSINESS_COOKIE } from '@/lib/tenant'
 import { invoiceSchema } from '@/lib/schemas/invoice'
-import { createInvoiceCore, InvoiceStockError } from '@/lib/create-invoice'
+import { createInvoiceCore } from '@/lib/create-invoice'
 
 /** POST /api/invoices — called by the service worker to sync offline drafts. */
 export async function POST(req: NextRequest) {
@@ -47,6 +47,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
+  // A draft remembers which business it was written for. If the user has since switched
+  // business, refuse rather than book the sale into the wrong books.
+  const draftBusinessId =
+    typeof body === 'object' && body !== null && 'businessId' in body
+      ? String((body as { businessId?: unknown }).businessId ?? '')
+      : ''
+  if (draftBusinessId && draftBusinessId !== business.id) {
+    return NextResponse.json(
+      { error: 'This draft was created for a different business. Switch back to that business and sync again.' },
+      { status: 409 },
+    )
+  }
+
   const parsed = invoiceSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
@@ -78,16 +91,9 @@ export async function POST(req: NextRequest) {
   }
 
   // Create the invoice
-  try {
-    const invoiceId = await createInvoiceCore(d, business)
-    revalidatePath('/invoices')
-    revalidatePath('/items')
-    revalidatePath('/dashboard')
-    return NextResponse.json({ invoiceId })
-  } catch (err) {
-    if (err instanceof InvoiceStockError) {
-      return NextResponse.json({ error: err.message }, { status: 422 })
-    }
-    throw err
-  }
+  const { invoiceId, warnings, duplicate } = await createInvoiceCore(d, business)
+  revalidatePath('/invoices')
+  revalidatePath('/items')
+  revalidatePath('/dashboard')
+  return NextResponse.json({ invoiceId, warnings, duplicate })
 }

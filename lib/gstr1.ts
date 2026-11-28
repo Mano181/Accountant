@@ -1,6 +1,7 @@
 import { prisma } from './db'
 import { stateLabel } from './states'
 import Decimal from 'decimal.js'
+import { csvCell } from './csv'
 
 export const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
 
@@ -119,20 +120,6 @@ const B2CS_HEADERS = [
   'SGST',
   'IGST',
 ]
-
-function csvCell(value: string): string {
-  // CSV-injection defence: prepend ' if starts with dangerous chars
-  const injectionChars = /^[=+\-@\t\r]/
-  let v = value
-  if (injectionChars.test(v)) {
-    v = `'${v}`
-  }
-  // Quote cells containing special chars
-  if (/[",\r\n]/.test(v)) {
-    v = `"${v.replace(/"/g, '""')}"`
-  }
-  return v
-}
 
 export function gstr1Csv(rows: Gstr1Row[]): string {
   const b2bRows = rows.filter((r) => r.section === 'B2B')

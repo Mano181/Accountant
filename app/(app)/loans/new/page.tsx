@@ -3,12 +3,13 @@ import { createLoanAction } from '../actions'
 import { LoanForm } from '@/components/loan-form'
 import { PageHeader } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New loan — Accountant' }
 
 export default async function NewLoanPage() {
   await requireBusiness()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div>

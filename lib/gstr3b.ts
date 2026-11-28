@@ -90,7 +90,7 @@ export async function computeGstr3b(
       select: { subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true },
     }),
     prisma.purchase.findMany({
-      where: { businessId, date: dateFilter },
+      where: { businessId, date: dateFilter, status: { not: 'CANCELLED' } },
       select: { subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true },
     }),
     prisma.debitNote.findMany({

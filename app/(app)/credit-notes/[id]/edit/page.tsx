@@ -5,6 +5,7 @@ import { updateCreditNoteAction } from '../../actions'
 import { DocumentLinesForm } from '@/components/document-lines-form'
 import { PageHeader, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Edit credit note — Accountant' }
 
@@ -33,7 +34,7 @@ export default async function EditCreditNotePage(
     orderBy: { name: 'asc' },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
   const action = updateCreditNoteAction.bind(null, id)
 
   return (

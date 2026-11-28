@@ -4,6 +4,7 @@ import { createPurchaseAction } from '@/app/(app)/purchases/actions'
 import { PurchaseForm } from '@/components/purchase-form'
 import { PageHeader, Card, EmptyState, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New purchase — Accountant' }
 
@@ -22,7 +23,7 @@ export default async function NewPurchasePage() {
     orderBy: { name: 'asc' },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div className="grid gap-6">

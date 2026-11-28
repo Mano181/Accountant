@@ -3,12 +3,15 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
+import Decimal from 'decimal.js'
 import { prisma } from '@/lib/db'
 import { partyPaymentSchema } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
+
+class AllocationError extends Error {}
 
 /**
  * Create a payment with optional inline allocation.
@@ -41,67 +44,76 @@ export async function createPaymentAction(
     inlineAllocations.push({ invoiceId: key.slice(6), amount: amt })
   }
 
-  const allocTotal = inlineAllocations.reduce((s, a) => s + a.amount, 0)
-  if (allocTotal > d.amount + 0.01) {
+  const allocTotal = inlineAllocations.reduce((s, a) => s.plus(a.amount), new Decimal(0))
+  if (allocTotal.greaterThan(money(d.amount))) {
     return actionError('Allocations exceed the payment amount.')
   }
 
   // If autoAllocate flag is set and no inline allocations, do oldest-first
   const autoAllocate = formData.get('autoAllocate') === '1'
 
-  await prisma.$transaction(async (tx) => {
-    const payment = await tx.payment.create({
-      data: {
-        businessId: business.id,
-        partyId: d.partyId,
-        date: d.date,
-        amount: String(d.amount),
-        mode: d.mode,
-        reference: d.reference ?? null,
-      },
-    })
-
-    if (inlineAllocations.length > 0) {
-      // Use explicit allocations from form — verify each invoice belongs to this business
-      for (const alloc of inlineAllocations) {
-        const inv = await tx.invoice.findFirst({
-          where: { id: alloc.invoiceId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-          select: { id: true },
-        })
-        if (!inv) continue
-        await tx.paymentAllocation.create({
-          data: {
-            paymentId: payment.id,
-            invoiceId: alloc.invoiceId,
-            amount: money(alloc.amount).toFixed(2),
-          },
-        })
-        await recalcInvoice(tx, alloc.invoiceId)
-      }
-    } else if (autoAllocate) {
-      // Auto-allocate oldest-first
-      const openInvoices = await tx.invoice.findMany({
-        where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+  try {
+    await prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.create({
+        data: {
+          businessId: business.id,
+          partyId: d.partyId,
+          date: d.date,
+          amount: String(d.amount),
+          mode: d.mode,
+          reference: d.reference ?? null,
+        },
       })
-      const docs = openInvoices.map((inv) => ({
-        id: inv.id,
-        due: money(inv.total).minus(money(inv.amountPaid)),
-      }))
-      const { allocations } = allocateInOrder(docs, money(d.amount))
-      for (const alloc of allocations) {
-        await tx.paymentAllocation.create({
-          data: {
-            paymentId: payment.id,
-            invoiceId: alloc.id,
-            amount: alloc.amount.toFixed(2),
-          },
+
+      if (inlineAllocations.length > 0) {
+        // Each allocation must be to this party's open invoice, within its remaining due
+        for (const alloc of inlineAllocations) {
+          const invoice = await tx.invoice.findFirst({
+            where: { id: alloc.invoiceId, businessId: business.id, partyId: d.partyId, status: { not: 'CANCELLED' } },
+            select: { id: true, total: true, amountPaid: true },
+          })
+          if (!invoice) throw new AllocationError('One of the invoices is not open for this party.')
+          const due = money(invoice.total).minus(money(invoice.amountPaid))
+          if (money(alloc.amount).greaterThan(due)) {
+            throw new AllocationError(`Amount exceeds what is due on a invoice (₹${due.toFixed(2)}).`)
+          }
+          await tx.paymentAllocation.create({
+            data: {
+              paymentId: payment.id,
+              invoiceId: alloc.invoiceId,
+              amount: money(alloc.amount).toFixed(2),
+            },
+          })
+          await recalcInvoice(tx, alloc.invoiceId)
+        }
+      } else if (autoAllocate) {
+        // Auto-allocate oldest-first
+        const openInvoices = await tx.invoice.findMany({
+          where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
+          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
         })
-        await recalcInvoice(tx, alloc.id)
+        const docs = openInvoices.map((inv) => ({
+          id: inv.id,
+          due: money(inv.total).minus(money(inv.amountPaid)),
+        }))
+        const { allocations } = allocateInOrder(docs, money(d.amount))
+        for (const alloc of allocations) {
+          await tx.paymentAllocation.create({
+            data: {
+              paymentId: payment.id,
+              invoiceId: alloc.id,
+              amount: alloc.amount.toFixed(2),
+            },
+          })
+          await recalcInvoice(tx, alloc.id)
+        }
       }
-    }
-    // else: no allocations → full amount is advance
-  })
+      // else: no allocations → full amount is advance
+    })
+  } catch (err) {
+    if (err instanceof AllocationError) return actionError(err.message)
+    throw err
+  }
 
   revalidatePath('/payments')
   revalidatePath('/receivables')

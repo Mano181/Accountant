@@ -1,21 +1,36 @@
+import { Prisma } from '@prisma/client'
 import Decimal from 'decimal.js'
 import { prisma } from './db'
+import { moveStock, negativeStockWarning, type StockMoveResult } from './stock'
 import { type InvoiceInput } from './schemas/invoice'
 import { computeInvoice, isInterState } from './gst'
 import type { ActiveBusiness } from './tenant'
 
-export class InvoiceStockError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'InvoiceStockError'
-  }
+export interface CreateInvoiceResult {
+  invoiceId: string
+  /** Non-blocking notices, e.g. items that went below zero stock. */
+  warnings: string[]
+  /** True when this clientId had already been synced and the existing invoice was returned. */
+  duplicate: boolean
 }
 
-/** Core invoice creation — shared by Server Action and API sync route. */
+/**
+ * Core invoice creation — shared by Server Action and API sync route.
+ * Negative stock is allowed (returned as a warning). A repeated `clientId` returns the
+ * existing invoice, so offline-sync retries never create a duplicate or move stock twice.
+ */
 export async function createInvoiceCore(
   d: InvoiceInput,
   business: ActiveBusiness,
-): Promise<string> {
+): Promise<CreateInvoiceResult> {
+  if (d.clientId) {
+    const existing = await prisma.invoice.findFirst({
+      where: { businessId: business.id, clientId: d.clientId },
+      select: { id: true },
+    })
+    if (existing) return { invoiceId: existing.id, warnings: [], duplicate: true }
+  }
+
   const lines = d.isGst
     ? d.lines
     : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
@@ -24,7 +39,9 @@ export async function createInvoiceCore(
   const totals = computeInvoice(lines, interState)
 
   let invoiceId = ''
+  const moves: StockMoveResult[] = []
 
+  try {
   await prisma.$transaction(async (tx) => {
     const biz = await tx.business.update({
       where: { id: business.id },
@@ -48,6 +65,7 @@ export async function createInvoiceCore(
         businessId: business.id,
         partyId: d.partyId ?? undefined,
         number,
+        clientId: d.clientId ?? null,
         isGst: d.isGst,
         date: d.date,
         dueDate: d.dueDate ?? null,
@@ -85,37 +103,37 @@ export async function createInvoiceCore(
 
     invoiceId = invoice.id
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
+    for (const line of lines) {
       if (!line.itemId) continue
-
-      const updated = await tx.item.updateMany({
-        where: { id: line.itemId, stockQty: { gte: line.qty } },
-        data: { stockQty: { decrement: line.qty } },
-      })
-      if (updated.count === 0) {
-        const item = await tx.item.findUnique({
-          where: { id: line.itemId },
-          select: { name: true, stockQty: true },
-        })
-        throw new InvoiceStockError(
-          `Not enough stock for "${item?.name}". Available: ${item?.stockQty}, required: ${line.qty}.`,
-        )
-      }
-
-      await tx.stockLedger.create({
-        data: {
+      moves.push(
+        await moveStock(tx, {
           businessId: business.id,
           itemId: line.itemId,
+          qtyDelta: new Decimal(line.qty).negated(),
           date: d.date,
-          qtyDelta: new Decimal(line.qty).negated().toString(),
           reason: 'SALE',
           refType: 'INVOICE',
           refId: invoice.id,
-        },
-      })
+        }),
+      )
     }
   })
+  } catch (err) {
+    // A concurrent retry with the same clientId lost the race on the unique index.
+    if (d.clientId && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const existing = await prisma.invoice.findFirst({
+        where: { businessId: business.id, clientId: d.clientId },
+        select: { id: true },
+      })
+      if (existing) return { invoiceId: existing.id, warnings: [], duplicate: true }
+    }
+    throw err
+  }
 
-  return invoiceId
+  const warn = negativeStockWarning(moves)
+  return {
+    invoiceId,
+    warnings: warn ? [`Stock is now below zero for: ${warn}. Record the purchase or adjust stock.`] : [],
+    duplicate: false,
+  }
 }

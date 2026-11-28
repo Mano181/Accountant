@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { checkOwnership } from '@/lib/guards'
+import { moveStock } from '@/lib/stock'
+import { todayIST } from '@/lib/dates'
 import { creditNoteSchema } from '@/lib/schemas/credit-note'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
@@ -28,6 +31,8 @@ export async function createCreditNoteAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid customer.', { partyId: 'Choose a customer' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -83,20 +88,14 @@ export async function createCreditNoteAction(
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: d.date,
-          qtyDelta: String(line.qty),
-          reason: 'SALES_RETURN',
-          refType: 'CREDIT_NOTE',
-          refId: creditNote.id,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { increment: line.qty } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: d.date,
+        qtyDelta: String(line.qty),
+        reason: 'SALES_RETURN',
+        refType: 'CREDIT_NOTE',
+        refId: creditNote.id,
       })
     }
   })
@@ -131,6 +130,8 @@ export async function updateCreditNoteAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid customer.', { partyId: 'Choose a customer' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -140,20 +141,14 @@ export async function updateCreditNoteAction(
     // Reverse old stock entries
     for (const line of existing.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'CREDIT_NOTE_EDITED',
-          refId: creditNoteId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { decrement: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: todayIST(),
+        qtyDelta: new Decimal(line.qty).negated().toString(),
+        reason: 'ADJUSTMENT',
+        refType: 'CREDIT_NOTE_EDITED',
+        refId: creditNoteId,
       })
     }
 
@@ -183,20 +178,14 @@ export async function updateCreditNoteAction(
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: d.date,
-          qtyDelta: String(line.qty),
-          reason: 'SALES_RETURN',
-          refType: 'CREDIT_NOTE',
-          refId: creditNoteId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { increment: line.qty } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: d.date,
+        qtyDelta: String(line.qty),
+        reason: 'SALES_RETURN',
+        refType: 'CREDIT_NOTE',
+        refId: creditNoteId,
       })
     }
 
@@ -235,6 +224,8 @@ export async function updateCreditNoteAction(
 }
 
 /** Apply credit note to invoices. Form has `alloc_<invoiceId>` = amount fields. */
+class ApplyError extends Error {}
+
 export async function applyCreditNoteAction(
   _prev: ActionState,
   formData: FormData,
@@ -261,7 +252,7 @@ export async function applyCreditNoteAction(
 
   if (allocations.length === 0) return actionError('Select at least one invoice to apply against.')
 
-  const allocTotal = money(allocations.reduce((s, a) => s + a.amount, 0))
+  const allocTotal = money(allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0)))
   if (allocTotal.greaterThan(unapplied)) {
     return actionError(`Total applied (₹${allocTotal.toFixed(2)}) exceeds unapplied balance (₹${unapplied.toFixed(2)}).`)
   }
@@ -270,12 +261,16 @@ export async function applyCreditNoteAction(
   try {
     await prisma.$transaction(async (tx) => {
       for (const alloc of allocations) {
-        // Verify invoice belongs to this business
+        // Must be an open invoice of the same customer, and not more than is due
         const inv = await tx.invoice.findFirst({
-          where: { id: alloc.invoiceId, businessId: business.id },
-          select: { id: true },
+          where: { id: alloc.invoiceId, businessId: business.id, partyId: cn.partyId, status: { not: 'CANCELLED' } },
+          select: { id: true, total: true, amountPaid: true },
         })
-        if (!inv) continue
+        if (!inv) throw new ApplyError('One of the invoices is not open for this customer.')
+        const due = money(inv.total).minus(money(inv.amountPaid))
+        if (money(alloc.amount).greaterThan(due)) {
+          throw new ApplyError(`Amount exceeds what is due on a invoice (₹${due.toFixed(2)}).`)
+        }
         // Check if allocation already exists — upsert
         const existing = await tx.creditNoteAllocation.findUnique({
           where: { creditNoteId_invoiceId: { creditNoteId, invoiceId: alloc.invoiceId } },
@@ -283,7 +278,7 @@ export async function applyCreditNoteAction(
         if (existing) {
           await tx.creditNoteAllocation.update({
             where: { id: existing.id },
-            data: { amount: money(Number(existing.amount) + alloc.amount).toFixed(2) },
+            data: { amount: money(existing.amount).plus(money(alloc.amount)).toFixed(2) },
           })
         } else {
           await tx.creditNoteAllocation.create({
@@ -308,6 +303,7 @@ export async function applyCreditNoteAction(
       }
     })
   } catch (e) {
+    if (e instanceof ApplyError) return actionError(e.message)
     if (overApplied) {
       return actionError('Credit note was modified by another session. Please refresh and try again.')
     }
@@ -335,20 +331,14 @@ export async function deleteCreditNoteAction(formData: FormData) {
     // Reverse stock (items that were returned now leave again)
     for (const line of creditNote.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'CREDIT_NOTE_CANCELLED',
-          refId: creditNoteId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { decrement: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: todayIST(),
+        qtyDelta: new Decimal(line.qty).negated().toString(),
+        reason: 'ADJUSTMENT',
+        refType: 'CREDIT_NOTE_CANCELLED',
+        refId: creditNoteId,
       })
     }
 

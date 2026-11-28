@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js'
 import { prisma } from './db'
 import { money } from './gst'
-import { totalReceivable, totalPayable, totalLoanOutstanding } from './balances'
+import { partyOutstanding, totalPayable, totalLoanOutstanding } from './balances'
 
 // ─── P&L ────────────────────────────────────────────────────────────────────
 
@@ -131,13 +131,10 @@ export async function balanceSheet(
   const dateFilter = { lt: asOf }
 
   const [
-    receivable,
-    payable,
+    customerBalances,
+    payableNet,
     loans,
     stockValueResult,
-    // Advance payments received (customer overpayments / unallocated)
-    paymentTotalAgg,
-    paymentAllocAgg,
     // Advance payments made (supplier overpayments / unallocated)
     ppTotalAgg,
     ppAllocAgg,
@@ -148,7 +145,7 @@ export async function balanceSheet(
     debitNoteAllAgg,
     expenseAllAgg,
   ] = await Promise.all([
-    totalReceivable(businessId, asOf),
+    partyOutstanding(businessId, asOf),
     totalPayable(businessId, asOf),
     totalLoanOutstanding(businessId),
     prisma.$queryRaw<[{ stock_value: string | null }]>`
@@ -158,14 +155,6 @@ export async function balanceSheet(
         AND "purchasePrice" IS NOT NULL
         AND "stockQty"::numeric > 0
     `,
-    prisma.payment.aggregate({
-      where: { businessId, date: dateFilter },
-      _sum: { amount: true },
-    }),
-    prisma.paymentAllocation.aggregate({
-      where: { payment: { businessId, date: dateFilter } },
-      _sum: { amount: true },
-    }),
     prisma.purchasePayment.aggregate({
       where: { businessId, date: dateFilter },
       _sum: { amount: true },
@@ -184,20 +173,28 @@ export async function balanceSheet(
 
   const inventoryValue = money(stockValueResult[0]?.stock_value ?? 0)
 
-  const advancePaymentsReceived = money(
-    money(paymentTotalAgg._sum.amount ?? 0).minus(money(paymentAllocAgg._sum.amount ?? 0)),
-  ).clampedTo(0, Infinity)
+  // partyOutstanding already nets each customer's advances against what they owe, so:
+  //  - customers with a positive balance are receivables,
+  //  - customers with a negative balance are advances we hold (a liability).
+  // Counting unallocated payments again would double count the advances.
+  let receivable = new Decimal(0)
+  let advancePaymentsReceived = new Decimal(0)
+  for (const amt of customerBalances.values()) {
+    if (amt.greaterThan(0)) receivable = receivable.plus(amt)
+    else if (amt.lessThan(0)) advancePaymentsReceived = advancePaymentsReceived.minus(amt)
+  }
+  receivable = money(receivable)
+  advancePaymentsReceived = money(advancePaymentsReceived)
 
+  // Supplier advances are an asset. totalPayable nets them off, so add them back to show
+  // payables gross; otherwise the same money would reduce liabilities and add to assets.
   const advancePaymentsMade = money(
     money(ppTotalAgg._sum.amount ?? 0).minus(money(ppAllocAgg._sum.amount ?? 0)),
   ).clampedTo(0, Infinity)
+  const payable = money(payableNet.plus(advancePaymentsMade))
 
-  const totalAssets = money(
-    receivable.plus(inventoryValue).plus(advancePaymentsReceived),
-  )
-  const totalLiabilities = money(
-    payable.plus(loans).plus(advancePaymentsMade),
-  )
+  const totalAssets = money(receivable.plus(inventoryValue).plus(advancePaymentsMade))
+  const totalLiabilities = money(payable.plus(loans).plus(advancePaymentsReceived))
 
   // Cumulative net profit
   const allRevenue = money(invoiceAllAgg._sum.subTotal ?? 0).minus(money(creditNoteAllAgg._sum.subTotal ?? 0))

@@ -4,6 +4,10 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { createInvoiceCore } from '@/lib/create-invoice'
+import { todayIST } from '@/lib/dates'
+import type { InvoiceLineInput } from '@/lib/schemas/invoice'
+import { checkOwnership } from '@/lib/guards'
 import { estimateSchema } from '@/lib/schemas/estimate'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState } from '@/lib/gst'
@@ -26,6 +30,8 @@ export async function createEstimateAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid customer.', { partyId: 'Choose a customer' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, raw.placeOfSupplyState as string)
@@ -107,6 +113,8 @@ export async function updateEstimateAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid customer.', { partyId: 'Choose a customer' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, raw.placeOfSupplyState as string)
@@ -168,73 +176,52 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
     },
   })
   if (!estimate) redirect('/estimates')
+  if (estimate.status === 'ACCEPTED') redirect(`/estimates/${estimateId}?error=already-converted`)
 
-  const partyStateCode = estimate.party.stateCode ?? business.stateCode
-  const interState = isInterState(business.stateCode, partyStateCode)
+  // Claim the estimate first, so a double click or a second tab can't convert it twice
+  const claimed = await prisma.estimate.updateMany({
+    where: { id: estimateId, businessId: business.id, status: { not: 'ACCEPTED' } },
+    data: { status: 'ACCEPTED' },
+  })
+  if (claimed.count === 0) redirect(`/estimates/${estimateId}?error=already-converted`)
 
   let invoiceId = ''
-
-  await prisma.$transaction(async (tx) => {
-    const biz = await tx.business.update({
-      where: { id: business.id },
-      data: estimate.isGst
-        ? { nextInvoiceNo: { increment: 1 } }
-        : { nextNonGstNo: { increment: 1 } },
-      select: { nextInvoiceNo: true, nextNonGstNo: true, invoicePrefix: true, nonGstPrefix: true },
-    })
-
-    const counter = estimate.isGst ? biz.nextInvoiceNo - 1 : biz.nextNonGstNo - 1
-    const prefix = estimate.isGst ? biz.invoicePrefix : biz.nonGstPrefix
-    const number = `${prefix}${counter}`
-
-    const invoice = await tx.invoice.create({
-      data: {
-        businessId: business.id,
+  try {
+    // Same path as a normal invoice: stock moves, numbering and tax are computed on the server
+    const result = await createInvoiceCore(
+      {
         partyId: estimate.partyId,
-        number,
+        date: todayIST(),
+        placeOfSupplyState: estimate.party.stateCode ?? business.stateCode,
         isGst: estimate.isGst,
-        date: new Date(),
-        placeOfSupplyState: partyStateCode,
-        isInterState: interState,
-        subTotal: estimate.subTotal.toString(),
-        discountAmt: estimate.discountAmt.toString(),
-        cgstAmt: estimate.cgstAmt.toString(),
-        sgstAmt: estimate.sgstAmt.toString(),
-        igstAmt: estimate.igstAmt.toString(),
-        roundOff: estimate.roundOff.toString(),
-        total: estimate.total.toString(),
-        amountPaid: '0',
-        status: 'UNPAID',
-        notes: estimate.notes ?? null,
-        lines: {
-          create: estimate.lines.map((l) => ({
-            itemId: l.itemId ?? null,
-            description: l.description,
-            hsnCode: l.hsnCode ?? null,
-            qty: l.qty.toString(),
-            unit: l.unit,
-            rate: l.rate.toString(),
-            discountPct: l.discountPct.toString(),
-            gstRatePct: l.gstRatePct.toString(),
-            taxableValue: l.taxableValue.toString(),
-            cgstAmt: l.cgstAmt.toString(),
-            sgstAmt: l.sgstAmt.toString(),
-            igstAmt: l.igstAmt.toString(),
-            lineTotal: l.lineTotal.toString(),
-          })),
-        },
+        notes: estimate.notes ?? undefined,
+        clientId: undefined,
+        lines: estimate.lines.map((l) => ({
+          itemId: l.itemId ?? undefined,
+          description: l.description,
+          hsnCode: l.hsnCode ?? undefined,
+          qty: Number(l.qty),
+          unit: l.unit as InvoiceLineInput['unit'],
+          rate: Number(l.rate),
+          discountPct: Number(l.discountPct),
+          gstRatePct: Number(l.gstRatePct),
+        })),
       },
+      business,
+    )
+    invoiceId = result.invoiceId
+  } catch (err) {
+    // Release the claim so the estimate can be converted again once the problem is fixed
+    await prisma.estimate.updateMany({
+      where: { id: estimateId, businessId: business.id },
+      data: { status: estimate.status },
     })
-    invoiceId = invoice.id
-
-    await tx.estimate.update({
-      where: { id: estimateId },
-      data: { status: 'ACCEPTED' },
-    })
-  })
+    throw err
+  }
 
   revalidatePath('/estimates')
   revalidatePath('/invoices')
+  revalidatePath('/items')
   redirect(`/invoices/${invoiceId}?success=invoice-created`)
 }
 

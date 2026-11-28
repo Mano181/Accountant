@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { getOfflineDb } from '@/lib/offline-db'
+import { syncDrafts } from '@/lib/offline-sync'
 
 export function SyncIndicator() {
   const [count, setCount] = useState(0)
@@ -39,26 +40,7 @@ export function SyncIndicator() {
     if (syncing) return
     setSyncing(true)
     try {
-      const db = getOfflineDb()
-      const pending = await db.drafts.where('status').anyOf(['pending', 'failed']).toArray()
-      for (const draft of pending) {
-        try {
-          await db.drafts.update(draft.id, { status: 'syncing', error: undefined })
-          const res = await fetch('/api/invoices', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(draft.payload),
-          })
-          if (res.ok) {
-            await db.drafts.delete(draft.id)
-          } else {
-            const { error } = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-            await db.drafts.update(draft.id, { status: 'failed', error: String(error) })
-          }
-        } catch {
-          await db.drafts.update(draft.id, { status: 'pending', error: undefined })
-        }
-      }
+      await syncDrafts()
     } finally {
       setSyncing(false)
       refresh()

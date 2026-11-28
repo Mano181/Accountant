@@ -4,6 +4,7 @@ import { createEstimateAction } from '../actions'
 import { DocumentLinesForm } from '@/components/document-lines-form'
 import { PageHeader, EmptyState, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New estimate — Accountant' }
 
@@ -20,7 +21,7 @@ export default async function NewEstimatePage() {
     orderBy: { name: 'asc' },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   if (customers.length === 0) {
     return (

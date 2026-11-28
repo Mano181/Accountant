@@ -6,6 +6,7 @@ import { createInvoiceAction } from '../actions'
 import { InvoiceForm } from '@/components/invoice-form'
 import { PageHeader } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
@@ -29,7 +30,7 @@ export default async function NewInvoicePage() {
     if (amt.greaterThan(0)) partyOutstandingRecord[id] = formatINR(amt)
   }
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div>
@@ -51,6 +52,7 @@ export default async function NewInvoicePage() {
           stockQty: String(i.stockQty),
         }))}
         businessStateCode={business.stateCode}
+        businessId={business.id}
         today={today}
         partyOutstanding={partyOutstandingRecord}
         defaultPaymentTermsDays={business.defaultPaymentTermsDays}

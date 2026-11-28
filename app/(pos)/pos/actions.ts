@@ -7,11 +7,12 @@ import { prisma } from '@/lib/db'
 import { posSaleSchema } from '@/lib/schemas/pos'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { recalcInvoice } from '@/lib/recalc'
-
-class StockError extends Error {}
+import { checkOwnership } from '@/lib/guards'
+import { moveStock, negativeStockWarning, type StockMoveResult } from '@/lib/stock'
+import { todayIST } from '@/lib/dates'
 
 type POSSaleResult =
-  | { ok: true; invoiceId: string; invoiceNumber: string }
+  | { ok: true; invoiceId: string; invoiceNumber: string; warning?: string }
   | { ok: false; error: string }
 
 export async function completePOSSaleAction(input: unknown): Promise<POSSaleResult> {
@@ -24,6 +25,12 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
   }
 
   const d = parsed.data
+
+  const ownership = await checkOwnership(business.id, {
+    partyId: d.partyId,
+    itemIds: d.lines.map((l) => l.itemId),
+  })
+  if (ownership) return { ok: false, error: ownership }
 
   // Validate tender total >= invoice total
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -40,9 +47,10 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
 
   let invoiceId = ''
   let invoiceNumber = ''
+  const moves: StockMoveResult[] = []
+  const today = todayIST()
 
-  try {
-    await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
       // Atomic counter increment
       const biz = await tx.business.update({
         where: { id: business.id },
@@ -68,7 +76,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
           partyId: d.partyId ?? null,
           number: invoiceNumber,
           isGst: d.isGst,
-          date: new Date(),
+          date: today,
           placeOfSupplyState: d.placeOfSupplyState,
           isInterState: interState,
           subTotal: totals.subTotal.toString(),
@@ -102,32 +110,19 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
 
       invoiceId = invoice.id
 
-      // Atomic stock decrement per line
+      // Stock moves through the shared helper; negative stock is allowed with a warning
       for (const line of lines) {
-        const updated = await tx.item.updateMany({
-          where: { id: line.itemId, stockQty: { gte: line.qty } },
-          data: { stockQty: { decrement: line.qty } },
-        })
-        if (updated.count === 0) {
-          const item = await tx.item.findUnique({
-            where: { id: line.itemId },
-            select: { name: true, stockQty: true },
-          })
-          throw new StockError(
-            `Not enough stock for "${item?.name}". Available: ${item?.stockQty}, required: ${line.qty}.`,
-          )
-        }
-        await tx.stockLedger.create({
-          data: {
+        moves.push(
+          await moveStock(tx, {
             businessId: business.id,
             itemId: line.itemId,
-            date: new Date(),
-            qtyDelta: new Decimal(line.qty).negated().toString(),
+            qtyDelta: new Decimal(line.qty).negated(),
+            date: today,
             reason: 'SALE',
             refType: 'INVOICE',
             refId: invoice.id,
-          },
-        })
+          }),
+        )
       }
 
       // Create payment record(s) — one per tender
@@ -135,13 +130,14 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
       let remaining = money(totals.total)
       for (const tender of d.tenders) {
         if (remaining.lessThanOrEqualTo(0)) break
+        // Only what pays the bill is recorded; cash handed over beyond it is change, not an advance
         const allocAmt = Decimal.min(money(tender.amount), remaining)
         const payment = await tx.payment.create({
           data: {
             businessId: business.id,
             partyId: d.partyId ?? null,
-            date: new Date(),
-            amount: String(tender.amount),
+            date: today,
+            amount: allocAmt.toFixed(2),
             mode: tender.mode,
             reference: tender.reference ?? undefined,
           },
@@ -158,15 +154,17 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
 
       // Recalc to ensure amountPaid + status are correct
       await recalcInvoice(tx, invoice.id)
-    })
-  } catch (err) {
-    if (err instanceof StockError) return { ok: false, error: err.message }
-    throw err
-  }
+  })
 
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')
 
-  return { ok: true, invoiceId, invoiceNumber }
+  const warn = negativeStockWarning(moves)
+  return {
+    ok: true,
+    invoiceId,
+    invoiceNumber,
+    warning: warn ? `Stock is now below zero for: ${warn}.` : undefined,
+  }
 }

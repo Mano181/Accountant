@@ -1,0 +1,43 @@
+import { requireBusiness } from '@/lib/tenant'
+import { importItemsAction } from '../actions'
+import { ItemImportForm } from '@/components/item-import-form'
+import { PageHeader, Card, LinkButton } from '@/components/ui'
+import { IMPORT_HEADERS } from '@/lib/item-import'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = { title: 'Import items — Accountant' }
+
+export default async function ImportItemsPage() {
+  await requireBusiness()
+
+  return (
+    <div className="max-w-2xl">
+      <PageHeader
+        title="Import items"
+        description="Add many items at once from an Excel or CSV file."
+        action={
+          <LinkButton href="/items/import/template" variant="secondary">
+            Download template
+          </LinkButton>
+        }
+      />
+      <Card className="grid gap-6 p-6">
+        <div className="grid gap-2 text-sm text-muted">
+          <p>
+            The first row must be a header row. Columns:{' '}
+            {Object.values(IMPORT_HEADERS).join(', ')}.
+          </p>
+          <p>
+            Item Name and Sale Price are required. GST % is a number such as 18. Unit defaults
+            to PCS. Opening Stock is recorded as your starting stock.
+          </p>
+          <p>
+            Items whose name already exists are skipped, and rows with errors are skipped and
+            listed after the import. Up to 2,000 rows and 1 MB per file.
+          </p>
+        </div>
+        <ItemImportForm action={importItemsAction} />
+      </Card>
+    </div>
+  )
+}

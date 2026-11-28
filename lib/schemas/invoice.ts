@@ -47,6 +47,8 @@ export const invoiceSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   notes: optionalText(500),
+  /** Offline-draft UUID, so a retried sync returns the same invoice instead of a duplicate. */
+  clientId: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   lines: z
     .string()
     .transform((v, ctx) => {

@@ -12,6 +12,8 @@ export interface OfflineDraft {
     date: string
     dueDate?: string
     isGst: string   // 'true' | 'false'
+    businessId?: string // business the draft was written for (server refuses a mismatch)
+    clientId?: string   // idempotency key; defaults to the draft id at sync time
     lines: string   // JSON
     notes?: string
   }
@@ -29,6 +31,7 @@ class OfflineDatabase extends Dexie {
 }
 
 // Singleton — safe to call in both page and SW contexts
+let instance: OfflineDatabase | undefined
 export function getOfflineDb(): OfflineDatabase {
-  return new OfflineDatabase()
+  return (instance ??= new OfflineDatabase())
 }

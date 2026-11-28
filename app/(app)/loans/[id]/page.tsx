@@ -10,6 +10,7 @@ import {
   PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, Button,
 } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Loan — Accountant' }
 
@@ -45,7 +46,7 @@ export default async function LoanDetailPage(
     new Decimal(0),
   )
   const outstanding = money(loan.principalAmt).minus(totalPaid)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div className="grid gap-6">

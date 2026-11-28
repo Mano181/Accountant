@@ -29,6 +29,7 @@ export default async function DashboardPage() {
     recentInvoices,
     stockValueResult,
     lowStockItems,
+    negativeStockCount,
     revenueTrend,
   ] = await Promise.all([
     prisma.invoice.aggregate({
@@ -69,6 +70,7 @@ export default async function DashboardPage() {
       ORDER BY name
       LIMIT 5
     `,
+    prisma.item.count({ where: { businessId: business.id, stockQty: { lt: 0 } } }),
     (() => {
       const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1))
       return prisma.$queryRaw<Array<{ month: string; total: string }>>`
@@ -219,6 +221,14 @@ export default async function DashboardPage() {
         <div>
           <Card>
             <CardHeader title="Low stock" description="At or below the level you set." />
+            {negativeStockCount > 0 && (
+              <p className="border-b border-line px-4 py-2 text-sm">
+                <Link href="/items?stock=negative" className="font-medium text-danger hover:underline">
+                  {negativeStockCount} {negativeStockCount === 1 ? 'item is' : 'items are'} below zero stock
+                </Link>
+                <span className="text-muted"> — record the purchase or adjust stock.</span>
+              </p>
+            )}
             {lowStockItems.length === 0 ? (
               <p className="px-4 py-3 text-sm text-muted">Nothing running low.</p>
             ) : (

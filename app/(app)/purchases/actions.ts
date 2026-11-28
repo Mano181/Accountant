@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { moveStock, receiveStock } from '@/lib/stock'
+import { todayIST } from '@/lib/dates'
 import { purchaseSchema, purchasePaymentSchema, supplierPaymentSchema } from '@/lib/schemas/purchase'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
@@ -110,35 +112,14 @@ export async function createPurchaseAction(
       const line = d.lines[i]
       if (!line.itemId) continue
 
-      const item = await tx.item.findUniqueOrThrow({ where: { id: line.itemId } })
-      const onHand = Math.max(Number(item.stockQty), 0)
-      const currentCost = item.purchasePrice
-
-      let cost: Decimal
-      if (currentCost === null || onHand === 0) {
-        cost = money(line.rate)
-      } else {
-        cost = money((onHand * Number(currentCost) + line.qty * line.rate) / (onHand + line.qty))
-      }
-
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: d.date,
-          qtyDelta: String(line.qty),
-          reason: 'PURCHASE',
-          refType: 'PURCHASE',
-          refId: purchase.id,
-        },
-      })
-
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: {
-          stockQty: { increment: line.qty },
-          purchasePrice: cost.toString(),
-        },
+      await receiveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        qty: line.qty,
+        rate: line.rate,
+        date: d.date,
+        refType: 'PURCHASE',
+        refId: purchase.id,
       })
     }
   })
@@ -232,19 +213,22 @@ export async function paySupplierAction(
   })
   if (!party) return actionError('That supplier no longer exists.')
 
-  const openPurchases = await prisma.purchase.findMany({
-    where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-    orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-  })
-
-  const docs = openPurchases.map((p) => ({
-    id: p.id,
-    due: money(p.total).minus(money(p.amountPaid)),
-  }))
-
-  const { allocations } = allocateInOrder(docs, money(d.amount))
-
+  let n = 0
   await prisma.$transaction(async (tx) => {
+    // Lock the party's open documents so two simultaneous payments can't allocate the same due
+    await tx.$queryRaw`SELECT id FROM "Purchase" WHERE "partyId" = ${d.partyId} AND "businessId" = ${business.id} AND "status"::text NOT IN ('PAID', 'CANCELLED') FOR UPDATE`
+
+    const openPurchases = await tx.purchase.findMany({
+      where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    })
+    const docs = openPurchases.map((p) => ({
+      id: p.id,
+      due: money(p.total).minus(money(p.amountPaid)),
+    }))
+    const { allocations } = allocateInOrder(docs, money(d.amount))
+    n = allocations.length
+
     const payment = await tx.purchasePayment.create({
       data: {
         businessId: business.id,
@@ -268,7 +252,6 @@ export async function paySupplierAction(
     }
   })
 
-  const n = allocations.length
   return { status: 'success', message: `Payment recorded against ${n} bill${n === 1 ? '' : 's'}.` }
 }
 
@@ -289,9 +272,10 @@ export async function updatePurchaseAction(
 
   const existing = await prisma.purchase.findFirst({
     where: { id: purchaseId, businessId: business.id },
-    include: { lines: true },
+    include: { lines: true, _count: { select: { allocations: true } } },
   })
   if (!existing) return actionError('Purchase not found.')
+  if (existing.status === 'CANCELLED') return actionError('A cancelled purchase cannot be edited.')
 
   const supplier = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id } })
   if (!supplier) return actionError('Select a valid supplier.', { partyId: 'Choose a supplier' })
@@ -320,24 +304,29 @@ export async function updatePurchaseAction(
     interState,
   )
 
+  if (existing._count.allocations > 0) {
+    if (d.partyId !== existing.partyId) {
+      return actionError('The supplier cannot be changed once a payment is recorded.')
+    }
+    if (totals.total.lessThan(money(existing.amountPaid))) {
+      return actionError(
+        `The total cannot be less than the ₹${money(existing.amountPaid).toFixed(2)} already paid.`,
+      )
+    }
+  }
+
   await prisma.$transaction(async (tx) => {
     // Reverse stock for old lines
     for (const line of existing.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'PURCHASE_EDITED',
-          refId: purchaseId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { decrement: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        qtyDelta: new Decimal(line.qty.toString()).negated(),
+        date: todayIST(),
+        reason: 'ADJUSTMENT',
+        refType: 'PURCHASE_EDITED',
+        refId: purchaseId,
       })
     }
 
@@ -366,27 +355,14 @@ export async function updatePurchaseAction(
       })
 
       if (line.itemId) {
-        const item = await tx.item.findUniqueOrThrow({ where: { id: line.itemId } })
-        const onHand = Math.max(Number(item.stockQty), 0)
-        const cost =
-          item.purchasePrice === null || onHand === 0
-            ? money(line.rate)
-            : money((onHand * Number(item.purchasePrice) + line.qty * line.rate) / (onHand + line.qty))
-
-        await tx.stockLedger.create({
-          data: {
-            businessId: business.id,
-            itemId: line.itemId,
-            date: d.date,
-            qtyDelta: String(line.qty),
-            reason: 'PURCHASE',
-            refType: 'PURCHASE',
-            refId: purchaseId,
-          },
-        })
-        await tx.item.update({
-          where: { id: line.itemId },
-          data: { stockQty: { increment: line.qty }, purchasePrice: cost.toString() },
+        await receiveStock(tx, {
+          businessId: business.id,
+          itemId: line.itemId,
+          qty: line.qty,
+          rate: line.rate,
+          date: d.date,
+          refType: 'PURCHASE',
+          refId: purchaseId,
         })
       }
     }
@@ -433,11 +409,11 @@ export async function deletePurchaseAction(formData: FormData) {
   await prisma.$transaction(async (tx) => {
     const affectedDebitNoteIds = purchase.debitAllocations.map((a) => a.debitNoteId)
 
-    // Check stock before reversal
+    // Cancelling removes the received stock, so refuse if the goods have already been sold on
     for (const line of purchase.lines) {
       if (!line.itemId) continue
-      const item = await tx.item.findUnique({ where: { id: line.itemId } })
-      if (item && Number(item.stockQty) - Number(line.qty) < 0) {
+      const item = await tx.item.findFirst({ where: { id: line.itemId, businessId: business.id } })
+      if (item && new Decimal(item.stockQty.toString()).minus(line.qty.toString()).isNegative()) {
         throw new Error(`Cannot cancel: stock for ${item.name} would go negative`)
       }
     }
@@ -445,20 +421,14 @@ export async function deletePurchaseAction(formData: FormData) {
     // Reverse stock
     for (const line of purchase.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'PURCHASE_CANCELLED',
-          refId: purchaseId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { decrement: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        qtyDelta: new Decimal(line.qty.toString()).negated(),
+        date: todayIST(),
+        reason: 'ADJUSTMENT',
+        refType: 'PURCHASE_CANCELLED',
+        refId: purchaseId,
       })
     }
 

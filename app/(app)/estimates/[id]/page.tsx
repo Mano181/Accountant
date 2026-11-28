@@ -5,7 +5,7 @@ import { formatINR } from '@/lib/gst'
 import { deleteEstimateAction, convertEstimateToInvoiceAction } from '../actions'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton,
+  PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, FormError,
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -26,9 +26,10 @@ const STATUS_LABEL = {
 } as const
 
 export default async function EstimateDetailPage(
-  props: { params: Promise<{ id: string }> },
+  props: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> },
 ) {
   const { id } = await props.params
+  const { error } = await props.searchParams
   const { business } = await requireBusiness()
 
   const estimate = await prisma.estimate.findFirst({
@@ -52,6 +53,10 @@ export default async function EstimateDetailPage(
           </div>
         }
       />
+
+      {error === 'already-converted' && (
+        <FormError message="This estimate has already been converted to an invoice." />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 grid gap-4">

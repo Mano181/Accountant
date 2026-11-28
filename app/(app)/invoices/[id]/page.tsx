@@ -8,7 +8,7 @@ import { recordPaymentAction } from '../actions'
 import { deleteInvoiceAction } from '../actions'
 import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { PrintButton } from '@/components/print-button'
+import { InvoicePrintButton } from '@/components/invoice-print-button'
 import { InvoiceMoreMenu } from '@/components/invoice-more-menu'
 import {
   PageHeader,
@@ -22,6 +22,7 @@ import {
   FormError,
 } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Invoice — Accountant' }
 
@@ -43,7 +44,7 @@ export default async function InvoiceDetailPage(
   if (!invoice) notFound()
 
   const due = money(invoice.total).minus(money(invoice.amountPaid))
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   const waText = encodeURIComponent(
     `Invoice ${invoice.number} for ₹${formatINR(invoice.total)} from ${business.name}` +
@@ -72,7 +73,7 @@ export default async function InvoiceDetailPage(
             {invoice.status !== 'CANCELLED' && (
               <LinkButton href={`/invoices/${id}/edit`} variant="secondary">Edit</LinkButton>
             )}
-            <PrintButton />
+            <InvoicePrintButton invoiceId={id} />
             <LinkButton
               href={`/api/invoices/${id}/pdf`}
               target="_blank"
@@ -267,17 +268,13 @@ export default async function InvoiceDetailPage(
             <CardHeader
               title="Record a payment"
               description={
-                !invoice.partyId
-                  ? 'Walk-in / cash sale.'
-                  : due.greaterThan(0)
+                due.greaterThan(0)
                   ? `₹${formatINR(due)} still due.`
                   : 'This invoice is settled.'
               }
             />
             <div className="p-4">
-              {!invoice.partyId ? (
-                <p className="text-sm text-muted">Payment tracking is not available for walk-in invoices.</p>
-              ) : due.greaterThan(0) ? (
+              {due.greaterThan(0) ? (
                 <PaymentForm
                   action={recordPaymentAction}
                   targetId={id}
@@ -310,26 +307,43 @@ export default async function InvoiceDetailPage(
           </Card>
 
           {/* Cancel */}
-          <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Cancel this invoice</h3>
-            <p className="mb-3 text-xs text-muted">
-              {invoice.status === 'CANCELLED'
-                ? 'This invoice has been cancelled.'
-                : invoice.allocations.length > 0
-                ? 'Not available once a payment is recorded.'
-                : 'Marks the invoice as cancelled and returns its stock.'}
-            </p>
-            <ConfirmDeleteButton
-              action={deleteInvoiceAction}
-              hiddenFields={{ invoiceId: id }}
-              triggerLabel="Cancel invoice"
-              title="Cancel this invoice?"
-              description="Marks the invoice as cancelled and returns its stock. The record is kept for audit."
-              confirmLabel="Cancel invoice"
-              cancelLabel="Keep invoice"
-              disabled={invoice.allocations.length > 0 || invoice.status === 'CANCELLED'}
-            />
-          </Card>
+          {(() => {
+            const hasPayments = invoice.allocations.length > 0
+            const cancelled = invoice.status === 'CANCELLED'
+            // A walk-in invoice has no customer account to hold the released money as an advance
+            const blocked = cancelled || (hasPayments && !invoice.partyId)
+            const released = invoice.allocations
+              .map((a) => `₹${formatINR(a.amount)} on ${a.payment.date.toLocaleDateString('en-IN')} (${PAYMENT_MODE_LABEL[a.payment.mode]})`)
+              .join('; ')
+            return (
+              <Card className="p-4">
+                <h3 className="mb-1 text-sm font-semibold">Cancel this invoice</h3>
+                <p className="mb-3 text-xs text-muted">
+                  {cancelled
+                    ? 'This invoice has been cancelled.'
+                    : hasPayments && !invoice.partyId
+                    ? 'Not available for a walk-in invoice once a payment is recorded.'
+                    : hasPayments
+                    ? 'Returns its stock. Payments received stay with the customer as advances.'
+                    : 'Marks the invoice as cancelled and returns its stock.'}
+                </p>
+                <ConfirmDeleteButton
+                  action={deleteInvoiceAction}
+                  hiddenFields={{ invoiceId: id }}
+                  triggerLabel="Cancel invoice"
+                  title="Cancel this invoice?"
+                  description={
+                    hasPayments
+                      ? `Returns its stock and keeps the record for audit. These payments become advances on ${invoice.party?.name}'s account, to apply to other invoices: ${released}.`
+                      : 'Marks the invoice as cancelled and returns its stock. The record is kept for audit.'
+                  }
+                  confirmLabel="Cancel invoice"
+                  cancelLabel="Keep invoice"
+                  disabled={blocked}
+                />
+              </Card>
+            )
+          })()}
         </div>
       </div>
     </div>

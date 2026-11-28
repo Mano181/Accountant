@@ -244,11 +244,13 @@ describe('Purchases', () => {
     form.set('purchaseId', purchase!.id)
     redirects.length = 0
     await run(() => deletePurchaseAction(form))
-    // Deletion succeeds and redirects to /purchases (not has-payments)
-    expect(redirects.some((r) => r === '/purchases')).toBe(true)
-    // Bill is gone
-    const deleted = await prisma.purchase.findUnique({ where: { id: purchase!.id } })
-    expect(deleted).toBeNull()
+    // Cancel succeeds and redirects to /purchases (not has-payments)
+    expect(redirects.some((r) => r.startsWith('/purchases'))).toBe(true)
+    // Soft cancel: the bill stays for audit with its allocations released
+    const cancelled = await prisma.purchase.findUnique({ where: { id: purchase!.id } })
+    expect(cancelled!.status).toBe('CANCELLED')
+    expect(Number(cancelled!.amountPaid)).toBe(0)
+    expect(await prisma.purchasePaymentAllocation.count({ where: { purchaseId: purchase!.id } })).toBe(0)
   })
 
   it('cancel refused when stock would go negative', async () => {

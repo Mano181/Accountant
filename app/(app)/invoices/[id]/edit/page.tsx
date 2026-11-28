@@ -47,6 +47,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
           stockQty: String(i.stockQty),
         }))}
         businessStateCode={business.stateCode}
+        businessId={business.id}
         today={invoice.date.toISOString().slice(0, 10)}
         defaultValues={{
           partyId: invoice.partyId ?? '',

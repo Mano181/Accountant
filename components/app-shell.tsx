@@ -26,8 +26,8 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
-import { Button } from './ui'
-import { switchBusinessAction, signOutAction } from '@/app/(app)/actions'
+import { switchBusinessAction } from '@/app/(app)/actions'
+import { SignOutButton } from './sign-out-button'
 import { stateLabel } from '@/lib/states'
 import type { ActiveBusiness } from '@/lib/tenant'
 import { CommandPalette } from './command-palette'
@@ -142,11 +142,7 @@ export function AppShell({ business, businesses, children }: AppShellProps) {
 
           <ThemeToggle />
 
-          <form action={signOutAction}>
-            <Button type="submit" variant="ghost" size="sm">
-              Sign out
-            </Button>
-          </form>
+          <SignOutButton />
         </div>
       </header>
 

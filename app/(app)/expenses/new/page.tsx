@@ -3,12 +3,13 @@ import { ExpenseForm } from '@/components/expense-form'
 import { createExpenseAction } from '../actions'
 import { PageHeader, Card, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Add expense — Accountant' }
 
 export default async function NewExpensePage() {
   await requireBusiness()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div className="grid gap-6 max-w-2xl">

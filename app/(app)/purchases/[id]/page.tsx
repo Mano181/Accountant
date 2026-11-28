@@ -18,6 +18,7 @@ import {
   FormError,
 } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Purchase — Accountant' }
 
@@ -39,7 +40,7 @@ export default async function PurchaseDetailPage(
   if (!purchase) notFound()
 
   const due = money(purchase.total).minus(money(purchase.amountPaid))
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div className="grid gap-6">

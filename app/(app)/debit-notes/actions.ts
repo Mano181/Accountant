@@ -5,6 +5,9 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { checkOwnership } from '@/lib/guards'
+import { moveStock } from '@/lib/stock'
+import { todayIST } from '@/lib/dates'
 import { debitNoteSchema } from '@/lib/schemas/debit-note'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
@@ -28,6 +31,8 @@ export async function createDebitNoteAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid supplier.', { partyId: 'Choose a supplier' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -83,20 +88,14 @@ export async function createDebitNoteAction(
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: d.date,
-          qtyDelta: new Decimal(line.qty).negated().toString(),
-          reason: 'PURCHASE_RETURN',
-          refType: 'DEBIT_NOTE',
-          refId: debitNote.id,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { decrement: line.qty } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: d.date,
+        qtyDelta: new Decimal(line.qty).negated().toString(),
+        reason: 'PURCHASE_RETURN',
+        refType: 'DEBIT_NOTE',
+        refId: debitNote.id,
       })
     }
   })
@@ -131,6 +130,8 @@ export async function updateDebitNoteAction(
     where: { id: d.partyId, businessId: business.id },
   })
   if (!party) return actionError('Select a valid supplier.', { partyId: 'Choose a supplier' })
+  const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
+  if (ownership) return actionError(ownership)
 
   const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
@@ -140,20 +141,14 @@ export async function updateDebitNoteAction(
     // Reverse old stock entries (debit notes originally decremented stock, so reversal increments)
     for (const line of existing.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: line.qty.toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'DEBIT_NOTE_EDITED',
-          refId: debitNoteId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { increment: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: todayIST(),
+        qtyDelta: line.qty.toString(),
+        reason: 'ADJUSTMENT',
+        refType: 'DEBIT_NOTE_EDITED',
+        refId: debitNoteId,
       })
     }
 
@@ -182,20 +177,14 @@ export async function updateDebitNoteAction(
       })
 
       if (line.itemId) {
-        await tx.stockLedger.create({
-          data: {
-            businessId: business.id,
-            itemId: line.itemId,
-            date: d.date,
-            qtyDelta: new Decimal(line.qty).negated().toString(),
-            reason: 'PURCHASE_RETURN',
-            refType: 'DEBIT_NOTE',
-            refId: debitNoteId,
-          },
-        })
-        await tx.item.update({
-          where: { id: line.itemId },
-          data: { stockQty: { decrement: line.qty } },
+        await moveStock(tx, {
+          businessId: business.id,
+          itemId: line.itemId,
+          date: d.date,
+          qtyDelta: new Decimal(line.qty).negated().toString(),
+          reason: 'PURCHASE_RETURN',
+          refType: 'DEBIT_NOTE',
+          refId: debitNoteId,
         })
       }
     }
@@ -228,6 +217,8 @@ export async function updateDebitNoteAction(
 }
 
 /** Apply debit note to purchases. Form has `alloc_<purchaseId>` = amount fields. */
+class ApplyError extends Error {}
+
 export async function applyDebitNoteAction(
   _prev: ActionState,
   formData: FormData,
@@ -253,7 +244,7 @@ export async function applyDebitNoteAction(
 
   if (allocations.length === 0) return actionError('Select at least one bill to apply against.')
 
-  const allocTotal = money(allocations.reduce((s, a) => s + a.amount, 0))
+  const allocTotal = money(allocations.reduce((s, a) => s.plus(a.amount), new Decimal(0)))
   if (allocTotal.greaterThan(unapplied)) {
     return actionError(`Total applied (₹${allocTotal.toFixed(2)}) exceeds unapplied balance (₹${unapplied.toFixed(2)}).`)
   }
@@ -262,19 +253,23 @@ export async function applyDebitNoteAction(
   try {
     await prisma.$transaction(async (tx) => {
       for (const alloc of allocations) {
-        // Verify purchase belongs to this business
+        // Must be an open bill of the same supplier, and not more than is due
         const pur = await tx.purchase.findFirst({
-          where: { id: alloc.purchaseId, businessId: business.id },
-          select: { id: true },
+          where: { id: alloc.purchaseId, businessId: business.id, partyId: dn.partyId, status: { not: 'CANCELLED' } },
+          select: { id: true, total: true, amountPaid: true },
         })
-        if (!pur) continue
+        if (!pur) throw new ApplyError('One of the bills is not open for this supplier.')
+        const due = money(pur.total).minus(money(pur.amountPaid))
+        if (money(alloc.amount).greaterThan(due)) {
+          throw new ApplyError(`Amount exceeds what is due on a bill (₹${due.toFixed(2)}).`)
+        }
         const existing = await tx.debitNoteAllocation.findUnique({
           where: { debitNoteId_purchaseId: { debitNoteId, purchaseId: alloc.purchaseId } },
         })
         if (existing) {
           await tx.debitNoteAllocation.update({
             where: { id: existing.id },
-            data: { amount: money(Number(existing.amount) + alloc.amount).toFixed(2) },
+            data: { amount: money(existing.amount).plus(money(alloc.amount)).toFixed(2) },
           })
         } else {
           await tx.debitNoteAllocation.create({
@@ -299,6 +294,7 @@ export async function applyDebitNoteAction(
       }
     })
   } catch (e) {
+    if (e instanceof ApplyError) return actionError(e.message)
     if (overApplied) {
       return actionError('Debit note was modified by another session. Please refresh and try again.')
     }
@@ -326,20 +322,14 @@ export async function deleteDebitNoteAction(formData: FormData) {
     // Reverse stock (items go back into our inventory)
     for (const line of debitNote.lines) {
       if (!line.itemId) continue
-      await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: line.itemId,
-          date: new Date(),
-          qtyDelta: line.qty.toString(),
-          reason: 'ADJUSTMENT',
-          refType: 'DEBIT_NOTE_CANCELLED',
-          refId: debitNoteId,
-        },
-      })
-      await tx.item.update({
-        where: { id: line.itemId },
-        data: { stockQty: { increment: Number(line.qty) } },
+      await moveStock(tx, {
+        businessId: business.id,
+        itemId: line.itemId,
+        date: todayIST(),
+        qtyDelta: line.qty.toString(),
+        reason: 'ADJUSTMENT',
+        refType: 'DEBIT_NOTE_CANCELLED',
+        refId: debitNoteId,
       })
     }
 

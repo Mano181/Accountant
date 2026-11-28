@@ -198,16 +198,17 @@ describe('Invoice flow - intra-state', () => {
     expect(result.status === 'error' && result.message).toContain('already settled')
   })
 
-  it('can delete an invoice with payments — cascades allocations', async () => {
+  it('can cancel an invoice with payments — payments are released, record is kept', async () => {
     redirects.length = 0
     const form = new FormData()
     form.set('invoiceId', invoiceId)
     await run(() => deleteInvoiceAction(form))
-    // Deletion succeeds and redirects to /invoices (not has-payments)
-    expect(redirects.some((r) => r === '/invoices')).toBe(true)
-    // Invoice is gone
-    const deleted = await prisma.invoice.findUnique({ where: { id: invoiceId } })
-    expect(deleted).toBeNull()
+    expect(redirects.some((r) => r.startsWith('/invoices'))).toBe(true)
+    // Soft cancel: the invoice stays for audit, with its allocations released
+    const cancelled = await prisma.invoice.findUnique({ where: { id: invoiceId } })
+    expect(cancelled!.status).toBe('CANCELLED')
+    expect(Number(cancelled!.amountPaid)).toBe(0)
+    expect(await prisma.paymentAllocation.count({ where: { invoiceId } })).toBe(0)
   })
 })
 
@@ -266,8 +267,8 @@ describe('Cancel invoice', () => {
     const restored = await prisma.item.findUnique({ where: { id: itemId } })
     expect(Number(restored!.stockQty)).toBe(Number(before!.stockQty))
 
-    const deleted = await prisma.invoice.findUnique({ where: { id: inv!.id } })
-    expect(deleted).toBeNull()
+    const cancelled = await prisma.invoice.findUnique({ where: { id: inv!.id } })
+    expect(cancelled!.status).toBe('CANCELLED')
   })
 })
 

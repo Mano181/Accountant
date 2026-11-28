@@ -7,7 +7,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { itemSchema, itemUpdateSchema } from '@/lib/schemas/item'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
-import { money } from '@/lib/gst'
+import { todayIST } from '@/lib/dates'
+import { moveStock } from '@/lib/stock'
+import { MAX_IMPORT_BYTES, parseItemSheet, type ImportState, type SkippedRow } from '@/lib/item-import'
 
 export async function createItemAction(
   _prev: ActionState,
@@ -119,36 +121,31 @@ export async function adjustStockAction(
     })
   }
 
-  const item = await prisma.item.findFirst({
-    where: { id: itemId, businessId: business.id },
-  })
-  if (!item) return actionError('That item no longer exists.')
-
-  const current = money(item.stockQty)
-  const delta = money(counted.minus(current))
-
-  if (delta.isZero()) {
-    return { status: 'success', message: 'Stock already matches the counted figure.' }
-  }
-
+  let already = false
+  let missing = false
   await prisma.$transaction(async (tx) => {
-    await tx.stockLedger.create({
-      data: {
-        businessId: business.id,
-        itemId,
-        date: new Date(),
-        qtyDelta: delta.toString(),
-        reason: 'ADJUSTMENT',
-        refType: 'ADJUSTMENT',
-        refId: null,
-      },
-    })
-    await tx.item.update({
-      where: { id: itemId },
-      data: { stockQty: counted.toString() },
+    // Read inside the transaction so the difference is against the current stock
+    const item = await tx.item.findFirst({ where: { id: itemId, businessId: business.id } })
+    if (!item) {
+      missing = true
+      return
+    }
+    const delta = counted.minus(new Decimal(item.stockQty.toString())).toDecimalPlaces(3)
+    if (delta.isZero()) {
+      already = true
+      return
+    }
+    await moveStock(tx, {
+      businessId: business.id,
+      itemId,
+      qtyDelta: delta,
+      date: todayIST(),
+      reason: 'ADJUSTMENT',
+      refType: 'ADJUSTMENT',
     })
   })
-
+  if (missing) return actionError('That item no longer exists.')
+  if (already) return { status: 'success', message: 'Stock already matches the counted figure.' }
   return { status: 'success', message: 'Stock updated.' }
 }
 
@@ -170,7 +167,97 @@ export async function deleteItemAction(formData: FormData) {
     redirect(`/items/${itemId}?error=has-invoices`)
   }
 
+  const [estimateLines, creditLines, debitLines] = await Promise.all([
+    prisma.estimateLine.count({ where: { itemId, estimate: { businessId: business.id } } }),
+    prisma.creditNoteLine.count({ where: { itemId, creditNote: { businessId: business.id } } }),
+    prisma.debitNoteLine.count({ where: { itemId, debitNote: { businessId: business.id } } }),
+  ])
+  if (estimateLines + creditLines + debitLines > 0) {
+    redirect(`/items/${itemId}?error=has-invoices`)
+  }
+
   await prisma.item.deleteMany({ where: { id: itemId, businessId: business.id } })
   revalidatePath('/items')
   redirect('/items')
+}
+
+export async function importItemsAction(
+  _prev: ImportState,
+  formData: FormData,
+): Promise<ImportState> {
+  const { business } = await requireBusiness()
+
+  const file = formData.get('file')
+  if (!(file instanceof File) || file.size === 0) {
+    return { status: 'error', message: 'Choose a file to import.' }
+  }
+  if (file.size > MAX_IMPORT_BYTES) {
+    return { status: 'error', message: 'That file is over 1 MB. Split it into smaller files.' }
+  }
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+    return { status: 'error', message: 'Upload an .xlsx, .xls or .csv file.' }
+  }
+
+  let parsed
+  try {
+    parsed = parseItemSheet(Buffer.from(await file.arrayBuffer()))
+  } catch (err) {
+    return { status: 'error', message: err instanceof Error ? err.message : 'Could not read that file.' }
+  }
+
+  const skipped: SkippedRow[] = [...parsed.skipped]
+  const existing = await prisma.item.findMany({
+    where: { businessId: business.id },
+    select: { name: true },
+  })
+  const seen = new Set(existing.map((i) => i.name.toLowerCase()))
+  const toCreate = parsed.items.filter(({ row, data }) => {
+    const key = data.name.toLowerCase()
+    if (seen.has(key)) {
+      skipped.push({ row, name: data.name, reason: 'An item with this name already exists' })
+      return false
+    }
+    seen.add(key)
+    return true
+  })
+
+  const today = todayIST()
+  await prisma.$transaction(
+    async (tx) => {
+      for (const { data: d } of toCreate) {
+        const item = await tx.item.create({
+          data: {
+            businessId: business.id,
+            name: d.name,
+            hsnCode: d.hsnCode ?? null,
+            barcode: d.barcode ?? null,
+            unit: d.unit,
+            salePrice: String(d.salePrice),
+            purchasePrice: d.purchasePrice != null ? String(d.purchasePrice) : null,
+            gstRatePct: String(d.gstRatePct),
+            stockQty: String(d.openingStock),
+            lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
+          },
+        })
+        if (d.openingStock > 0) {
+          await tx.stockLedger.create({
+            data: {
+              businessId: business.id,
+              itemId: item.id,
+              date: today,
+              qtyDelta: String(d.openingStock),
+              reason: 'OPENING',
+              refType: 'ITEM',
+              refId: item.id,
+            },
+          })
+        }
+      }
+    },
+    { timeout: 120_000 },
+  )
+
+  revalidatePath('/items')
+  skipped.sort((a, b) => a.row - b.row)
+  return { status: 'done', created: toCreate.length, skipped }
 }

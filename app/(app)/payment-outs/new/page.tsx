@@ -4,12 +4,13 @@ import { createPurchasePaymentAction } from '../actions'
 import { StandalonePaymentForm } from '@/components/standalone-payment-form'
 import { PageHeader, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Record payment out — Accountant' }
 
 export default async function NewPaymentOutPage() {
   const { business } = await requireBusiness()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   const parties = await prisma.party.findMany({
     where: { businessId: business.id, type: { in: ['SUPPLIER', 'BOTH'] } },

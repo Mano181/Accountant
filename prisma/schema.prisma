@@ -199,6 +199,7 @@ model Invoice {
   amountPaid         Decimal       @default(0) @db.Decimal(14, 2)
   status             InvoiceStatus @default(UNPAID)
   notes              String?
+  clientId           String? // offline-draft UUID; makes sync retries idempotent
   createdAt          DateTime      @default(now())
 
   business          Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
@@ -208,6 +209,7 @@ model Invoice {
   creditAllocations CreditNoteAllocation[]
 
   @@unique([businessId, number])
+  @@unique([businessId, clientId])
   @@index([businessId, date])
   @@index([businessId, status])
 }

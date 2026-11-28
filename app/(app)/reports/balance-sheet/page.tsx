@@ -29,7 +29,7 @@ export default async function BalanceSheetPage(
     <div className="grid gap-6 max-w-2xl">
       <PageHeader
         title="Balance Sheet"
-        description={`As of ${displayDate}`}
+        description={`As of ${displayDate}. Approximate: cash and bank balances and GST payable are not included yet.`}
         action={<LinkButton href="/reports/pl" variant="secondary">Profit & Loss</LinkButton>}
       />
 
@@ -56,10 +56,10 @@ export default async function BalanceSheetPage(
               <Td>Inventory (at cost)</Td>
               <Td numeric>₹{formatINR(bs.inventoryValue)}</Td>
             </tr>
-            {bs.advancePaymentsReceived.greaterThan(0) && (
+            {bs.advancePaymentsMade.greaterThan(0) && (
               <tr className="hover:bg-canvas">
-                <Td className="text-muted">Advance payments received (unallocated)</Td>
-                <Td numeric className="text-muted">₹{formatINR(bs.advancePaymentsReceived)}</Td>
+                <Td className="text-muted">Advances paid to suppliers</Td>
+                <Td numeric className="text-muted">₹{formatINR(bs.advancePaymentsMade)}</Td>
               </tr>
             )}
             <tr className="font-semibold border-t border-line">
@@ -85,10 +85,10 @@ export default async function BalanceSheetPage(
                 <Td numeric>₹{formatINR(bs.loansOutstanding)}</Td>
               </tr>
             )}
-            {bs.advancePaymentsMade.greaterThan(0) && (
+            {bs.advancePaymentsReceived.greaterThan(0) && (
               <tr className="hover:bg-canvas">
-                <Td className="text-muted">Advance payments made (unallocated)</Td>
-                <Td numeric className="text-muted">₹{formatINR(bs.advancePaymentsMade)}</Td>
+                <Td className="text-muted">Advances received from customers</Td>
+                <Td numeric className="text-muted">₹{formatINR(bs.advancePaymentsReceived)}</Td>
               </tr>
             )}
             <tr className="font-semibold border-t border-line">

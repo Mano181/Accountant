@@ -42,6 +42,7 @@ interface InvoiceFormProps {
   parties: PartyOption[]
   items: ItemOption[]
   businessStateCode: string
+  businessId: string
   today: string
   defaultValues?: InvoiceDefaultValues
   partyOutstanding?: Record<string, string>
@@ -97,7 +98,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ action, parties, items, businessStateCode, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ action, parties, items, businessStateCode, businessId, today, defaultValues, partyOutstanding, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
@@ -198,8 +199,9 @@ export function InvoiceForm({ action, parties, items, businessStateCode, today, 
     e.preventDefault()
 
     const fd = new FormData(e.currentTarget)
+    const draftId = crypto.randomUUID()
     const draft = {
-      id: crypto.randomUUID(),
+      id: draftId,
       tempNumber: `DRAFT-${Date.now()}`,
       createdAt: Date.now(),
       status: 'pending' as const,
@@ -211,6 +213,8 @@ export function InvoiceForm({ action, parties, items, businessStateCode, today, 
         isGst: fd.get('isGst') as string,
         lines: fd.get('lines') as string,
         notes: (fd.get('notes') as string) || undefined,
+        businessId,
+        clientId: draftId, // idempotency key: a retried sync can't create a duplicate
       },
     }
 

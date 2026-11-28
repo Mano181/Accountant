@@ -8,6 +8,7 @@ import { paySupplierAction } from '@/app/(app)/purchases/actions'
 import { PaymentForm } from '@/components/payment-form'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
+import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Payables — Accountant' }
 
@@ -27,7 +28,7 @@ export default async function PayableDetailPage(
     supplierStatement(business.id, id),
   ])
   const due = outstanding.get(id) ?? money(0)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISTString()
 
   return (
     <div className="grid gap-6">
