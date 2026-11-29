@@ -32,6 +32,8 @@ export type SourceType =
   | 'MONEY_OPEN'
   | 'PARTY_OPEN'
   | 'STOCK_MOVE'
+  | 'VOUCHER'
+  | 'FIXED_ASSET'
 
 const dec = (v: { toString(): string } | null | undefined) => new Decimal(v == null ? 0 : v.toString())
 const ZERO = new Decimal(0)
@@ -55,6 +57,13 @@ export const ACCT = {
   STOCK: { key: 'STOCK', name: 'Stock', group: 'ASSET' },
   GST_INPUT: { key: 'GST_INPUT', name: 'GST input credit', group: 'ASSET' },
   UNASSIGNED: { key: 'MONEY_UNASSIGNED', name: 'Money not assigned to an account', group: 'ASSET' },
+  FIXED_ASSETS: { key: 'FIXED_ASSETS', name: 'Fixed assets (at cost)', group: 'ASSET' },
+  ACCUM_DEP: { key: 'ACCUM_DEP', name: 'Accumulated depreciation', group: 'ASSET' },
+  CHEQUES_ISSUED: { key: 'CHEQUES_ISSUED', name: 'Cheques issued, not yet cleared', group: 'LIABILITY' },
+  DRAWINGS: { key: 'DRAWINGS', name: 'Owner drawings', group: 'EQUITY' },
+  DISCOUNT_RECEIVED: { key: 'DISCOUNT_RECEIVED', name: 'Discount received from suppliers', group: 'INCOME' },
+  BAD_DEBTS: { key: 'BAD_DEBTS', name: 'Bad debts written off', group: 'EXPENSE' },
+  DEPRECIATION: { key: 'DEPRECIATION', name: 'Depreciation', group: 'EXPENSE' },
   CREDITORS: { key: 'CREDITORS', name: 'Creditors (we owe suppliers)', group: 'LIABILITY' },
   GST_OUTPUT: { key: 'GST_OUTPUT', name: 'GST payable', group: 'LIABILITY' },
   LOANS: { key: 'LOANS', name: 'Loans', group: 'LIABILITY' },
@@ -71,6 +80,31 @@ export const ACCT = {
 
 export const moneyKey = (accountId: string) => `MONEY:${accountId}`
 export const expenseKey = (category: string) => `EXP:${category}`
+export const incomeKey = (category: string) => `INC:${category}`
+
+/**
+ * Accounts a journal voucher may not touch, because each is kept in step with records of its own:
+ * stock with the stock ledger, cheques with the cheque registers, GST with the documents it is filed
+ * from, dues with invoices, bills and payments, and loans with the loan records. Everything else is open.
+ */
+export const JOURNAL_BLOCKED: string[] = [
+  ACCT.STOCK.key, ACCT.CHEQUES.key, ACCT.CHEQUES_ISSUED.key, ACCT.GST_INPUT.key, ACCT.GST_OUTPUT.key,
+  ACCT.UNASSIGNED.key, ACCT.COGS.key, ACCT.STOCK_CORRECTION.key,
+  ACCT.DEBTORS.key, ACCT.CREDITORS.key, ACCT.LOANS.key,
+]
+
+/** The account behind a ledger key (system, money, expense category or income category), or null if it is not one. */
+export async function describeAccount(c: Client, businessId: string, key: string): Promise<Acct | null> {
+  const system = Object.values(ACCT).find((a) => a.key === key)
+  if (system) return system
+  if (key.startsWith('MONEY:')) {
+    const a = await moneyAcct(c, businessId, key.slice('MONEY:'.length))
+    return a.key === key ? a : null
+  }
+  if (key.startsWith('EXP:') && key.length > 4) return { key, name: key.slice(4), group: 'EXPENSE' }
+  if (key.startsWith('INC:') && key.length > 4) return { key, name: key.slice(4), group: 'INCOME' }
+  return null
+}
 
 // ─── Entry building ──────────────────────────────────────────────────────────
 
@@ -199,9 +233,13 @@ const buildDebitNote: Builder = async (c, businessId, id) => {
 const buildPayment: Builder = async (c, businessId, id) => {
   const p = await c.payment.findFirst({ where: { id, businessId } })
   if (!p) return null
+  const amount = dec(p.amount)
+  // A written-off bad debt settles invoices but no money moved: it is a cost
+  if (p.writeOff) {
+    return { date: p.date, narration: 'Bad debt written off', lines: [dr(ACCT.BAD_DEBTS, amount), cr(ACCT.DEBTORS, amount, p.partyId)] }
+  }
   const inAccount = p.mode !== 'CHEQUE' || p.chequeStatus === 'CLEARED'
   const where = inAccount ? await moneyAcct(c, businessId, p.accountId) : ACCT.CHEQUES
-  const amount = dec(p.amount)
   return {
     date: p.date,
     narration: `Payment received${p.reference ? ` (${p.reference})` : ''}`,
@@ -212,11 +250,13 @@ const buildPayment: Builder = async (c, businessId, id) => {
 const buildPurchasePayment: Builder = async (c, businessId, id) => {
   const p = await c.purchasePayment.findFirst({ where: { id, businessId } })
   if (!p) return null
-  const amount = dec(p.amount)
+  const amount = dec(p.amount), discount = dec(p.discount)
+  // Until the supplier's cheque clears the money is still in the bank, but the bill is settled
+  const paidFrom = p.chequeStatus === 'ISSUED' ? ACCT.CHEQUES_ISSUED : await moneyAcct(c, businessId, p.accountId)
   return {
     date: p.date,
     narration: `Payment to supplier${p.reference ? ` (${p.reference})` : ''}`,
-    lines: [dr(ACCT.CREDITORS, amount, p.partyId), cr(await moneyAcct(c, businessId, p.accountId), amount)],
+    lines: [dr(ACCT.CREDITORS, amount.plus(discount), p.partyId), cr(paidFrom, amount), cr(ACCT.DISCOUNT_RECEIVED, discount)],
   }
 }
 
@@ -307,7 +347,51 @@ const buildStockMove: Builder = async (c, businessId, id) => {
   }
 }
 
+const buildFixedAsset: Builder = async (c, businessId, id) => {
+  const a = await c.fixedAsset.findFirst({ where: { id, businessId } })
+  if (!a) return null
+  const cost = dec(a.cost)
+  return {
+    date: a.date,
+    narration: `Fixed asset: ${a.name}`,
+    lines: [dr(ACCT.FIXED_ASSETS, cost), cr(await moneyAcct(c, businessId, a.accountId), cost)],
+  }
+}
+
+/** Entries with no sale, purchase or payment behind them: capital, drawings, other income, depreciation, journals. */
+const buildVoucher: Builder = async (c, businessId, id) => {
+  const v = await c.voucher.findFirst({ where: { id, businessId }, include: { lines: true } })
+  if (!v) return null
+  const amount = dec(v.amount)
+  const money = () => moneyAcct(c, businessId, v.accountId)
+  const narration = (fallback: string) => v.narration?.trim() || fallback
+  switch (v.kind) {
+    case 'CAPITAL_IN':
+      return { date: v.date, narration: narration('Capital introduced'), lines: [dr(await money(), amount), cr(ACCT.CAPITAL, amount)] }
+    case 'DRAWINGS':
+      return { date: v.date, narration: narration('Owner drawings'), lines: [dr(ACCT.DRAWINGS, amount), cr(await money(), amount)] }
+    case 'OTHER_INCOME': {
+      const category = v.category?.trim() || 'Other income'
+      const income: Acct = { key: incomeKey(category), name: category, group: 'INCOME' }
+      return { date: v.date, narration: narration(`Income: ${category}`), lines: [dr(await money(), amount), cr(income, amount)] }
+    }
+    case 'DEPRECIATION':
+      return { date: v.date, narration: narration(`Depreciation ${v.period ?? ''}`.trim()), lines: [dr(ACCT.DEPRECIATION, amount), cr(ACCT.ACCUM_DEP, amount)] }
+    case 'JOURNAL': {
+      const lines: LineSpec[] = []
+      for (const l of v.lines) {
+        const acct = await describeAccount(c, businessId, l.ledgerKey)
+        if (!acct) throw new Error(`Journal voucher ${v.id} uses an unknown account ${l.ledgerKey}`)
+        lines.push(dr(acct, dec(l.debit), l.partyId), cr(acct, dec(l.credit), l.partyId))
+      }
+      return { date: v.date, narration: narration('Journal voucher'), lines }
+    }
+  }
+}
+
 const BUILDERS: Record<SourceType, Builder> = {
+  VOUCHER: buildVoucher,
+  FIXED_ASSET: buildFixedAsset,
   INVOICE: buildInvoice,
   PURCHASE: buildPurchase,
   CREDIT_NOTE: buildCreditNote,
@@ -420,6 +504,8 @@ export async function listSources(c: Client, businessId: string): Promise<{ type
     ids(c.accountTransfer.findMany({ where: { businessId }, ...sel }), 'TRANSFER'),
     ids(c.loan.findMany({ where: { businessId }, ...sel }), 'LOAN'),
     ids(c.loanPayment.findMany({ where: { loan: { businessId } }, ...sel }), 'LOAN_PAYMENT'),
+    ids(c.voucher.findMany({ where: { businessId }, ...sel }), 'VOUCHER'),
+    ids(c.fixedAsset.findMany({ where: { businessId }, ...sel }), 'FIXED_ASSET'),
     ids(c.moneyAccount.findMany({ where: { businessId }, ...sel }), 'MONEY_OPEN'),
     ids(c.party.findMany({ where: { businessId }, ...sel }), 'PARTY_OPEN'),
     ids(
@@ -503,4 +589,18 @@ export async function verifyLedger(businessId: string, client: Client = prisma):
     }
   }
   return problems
+}
+
+/** Accounts a journal voucher can use, grouped for a picker: the books' own accounts, money accounts, and expense and income heads. */
+export async function journalAccountOptions(c: Client, businessId: string, expenseCategories: readonly string[]): Promise<{ key: string; name: string; group: LedgerGroup }[]> {
+  const [money, used] = await Promise.all([
+    c.moneyAccount.findMany({ where: { businessId }, orderBy: [{ type: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+    c.ledgerAccount.findMany({ where: { businessId, OR: [{ key: { startsWith: 'EXP:' } }, { key: { startsWith: 'INC:' } }] }, select: { key: true, name: true, group: true } }),
+  ])
+  const options = new Map<string, { key: string; name: string; group: LedgerGroup }>()
+  for (const a of Object.values(ACCT)) if (!JOURNAL_BLOCKED.includes(a.key)) options.set(a.key, { ...a })
+  for (const m of money) options.set(moneyKey(m.id), { key: moneyKey(m.id), name: m.name, group: 'ASSET' })
+  for (const cat of expenseCategories) if (!isGstPayment(cat)) options.set(expenseKey(cat), { key: expenseKey(cat), name: cat, group: 'EXPENSE' })
+  for (const u of used) if (!isGstPayment(u.name)) options.set(u.key, u)
+  return [...options.values()]
 }

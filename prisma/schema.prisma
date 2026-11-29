@@ -114,6 +114,8 @@ model Business {
   accountTransfers AccountTransfer[]
   ledgerAccounts   LedgerAccount[]
   journalEntries   JournalEntry[]
+  vouchers         Voucher[]
+  fixedAssets      FixedAsset[]
 }
 
 model Membership {
@@ -283,6 +285,7 @@ model Payment {
   accountId    String?
   chequeNo     String?
   chequeStatus ChequeStatus? // only for cheques: received, deposited, cleared
+  writeOff     Boolean       @default(false) // a bad debt written off: settles invoices but no money moved
   notes        String?
   createdAt    DateTime      @default(now())
 
@@ -367,16 +370,19 @@ model PurchaseLine {
 
 /// Money we paid a supplier.
 model PurchasePayment {
-  id         String      @id @default(cuid())
-  businessId String
-  partyId    String
-  date       DateTime
-  amount     Decimal     @db.Decimal(14, 2)
-  mode       PaymentMode @default(CASH)
-  reference  String?
-  accountId  String?
-  notes      String?
-  createdAt  DateTime    @default(now())
+  id           String        @id @default(cuid())
+  businessId   String
+  partyId      String
+  date         DateTime
+  amount       Decimal       @db.Decimal(14, 2)
+  discount     Decimal       @default(0) @db.Decimal(14, 2) // knocked off by the supplier: settles bills like cash, no money moves
+  mode         PaymentMode   @default(CASH)
+  reference    String?
+  chequeNo     String?
+  chequeStatus ChequeStatus? // ISSUED until the supplier's cheque clears
+  accountId    String?
+  notes        String?
+  createdAt    DateTime      @default(now())
 
   business    Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   account     MoneyAccount?               @relation(fields: [accountId], references: [id])
@@ -403,16 +409,17 @@ model PurchasePaymentAllocation {
 // ---------- Expenses ----------
 
 model Expense {
-  id         String      @id @default(cuid())
-  businessId String
-  date       DateTime
-  category   String
-  amount     Decimal     @db.Decimal(14, 2)
-  gstAmt     Decimal     @default(0) @db.Decimal(14, 2) // GST included in amount, claimed as input credit
-  accountId  String?
-  mode       PaymentMode @default(CASH)
-  note       String?
-  createdAt  DateTime    @default(now())
+  id           String      @id @default(cuid())
+  businessId   String
+  date         DateTime
+  category     String
+  amount       Decimal     @db.Decimal(14, 2)
+  gstAmt       Decimal     @default(0) @db.Decimal(14, 2) // GST included in amount, claimed as input credit
+  isInterState Boolean     @default(false) // the GST was IGST (billed from another state)
+  accountId    String?
+  mode         PaymentMode @default(CASH)
+  note         String?
+  createdAt    DateTime    @default(now())
 
   business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
   account  MoneyAccount? @relation(fields: [accountId], references: [id])
@@ -753,6 +760,7 @@ enum ChequeStatus {
   RECEIVED
   DEPOSITED
   CLEARED
+  ISSUED // a cheque we gave a supplier that has not cleared yet
 }
 
 /// Cash in hand and bank/UPI accounts. Every payment, expense and loan flow posts to one.
@@ -852,4 +860,69 @@ model JournalLine {
   @@index([entryId])
   @@index([accountId])
   @@index([partyId])
+}
+
+// ---------- Vouchers and fixed assets (entries that have no sale, purchase or payment behind them) ----------
+
+enum VoucherKind {
+  CAPITAL_IN // the owner puts money in
+  DRAWINGS // the owner takes money out
+  OTHER_INCOME // interest, commission and the like
+  JOURNAL // a manual entry between any two accounts
+  DEPRECIATION // a year's depreciation on fixed assets
+}
+
+model Voucher {
+  id         String      @id @default(cuid())
+  businessId String
+  kind       VoucherKind
+  date       DateTime
+  amount     Decimal?    @db.Decimal(14, 2) // every kind except JOURNAL
+  accountId  String? // money account for capital, drawings and other income
+  category   String? // other income: what it was
+  period     String? // depreciation: the financial year, e.g. "2026-27" (one voucher per year)
+  narration  String?
+  createdAt  DateTime    @default(now())
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lines    VoucherLine[]
+
+  @@unique([businessId, kind, period])
+  @@index([businessId, date])
+}
+
+/// One line of a journal voucher: an account (by ledger key) and an amount on one side.
+model VoucherLine {
+  id        String  @id @default(cuid())
+  voucherId String
+  ledgerKey String
+  partyId   String? // required on Debtors and Creditors lines
+  debit     Decimal @default(0) @db.Decimal(14, 2)
+  credit    Decimal @default(0) @db.Decimal(14, 2)
+
+  voucher Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+
+  @@index([voucherId])
+}
+
+enum DepreciationMethod {
+  WDV // a percentage of the value left each year
+  SLM // the same amount each year
+}
+
+model FixedAsset {
+  id         String             @id @default(cuid())
+  businessId String
+  name       String
+  date       DateTime // bought on
+  cost       Decimal            @db.Decimal(14, 2)
+  ratePct    Decimal            @db.Decimal(5, 2) // depreciation per year
+  method     DepreciationMethod @default(WDV)
+  accountId  String? // paid from this money account
+  notes      String?
+  createdAt  DateTime           @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
 }

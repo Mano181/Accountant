@@ -36,6 +36,7 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
   const [allocs, setAllocs] = useState<Record<string, AllocRow>>({})
   const [loading, setLoading] = useState(false)
   const [extraAmount, setExtraAmount] = useState('')
+  const [discountStr, setDiscountStr] = useState('')
 
   const endpoint =
     variant === 'payment-out'
@@ -73,6 +74,9 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
 
   const extra = parseFloat(extraAmount) || 0
   const total = allocTotal + extra
+  // A supplier may knock something off: it settles the bills but no money moves for it
+  const discount = variant === 'payment-out' ? Math.min(Math.max(parseFloat(discountStr) || 0, 0), total) : 0
+  const pay = Math.round((total - discount) * 100) / 100
 
   const checkedAllocs = docs.filter((d) => {
     const row = allocs[d.id]
@@ -101,7 +105,8 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
       <FormError message={state.status === 'error' ? state.message : undefined} />
 
       {/* Hidden fields */}
-      <input type="hidden" name="amount" value={total > 0 ? total.toFixed(2) : '0'} />
+      <input type="hidden" name="amount" value={pay > 0 ? pay.toFixed(2) : '0'} />
+      {discount > 0 && <input type="hidden" name="discount" value={discount.toFixed(2)} />}
       {checkedAllocs.map((doc) => (
         <input
           key={doc.id}
@@ -140,7 +145,11 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
 
       <AccountSelect accounts={accounts} label={variant === 'payment-out' ? 'Pay from account' : 'Pay into account'} />
 
-      <Field label="Reference" htmlFor="reference" hint="Optional — cheque no., UPI ref, etc.">
+      <Field
+        label="Reference"
+        htmlFor="reference"
+        hint={variant === 'payment-out' ? 'Optional. A cheque shows under "Cheques you issued" until it clears.' : 'Optional — cheque no., UPI ref, etc.'}
+      >
         <Input id="reference" name="reference" type="text" placeholder="Reference number" />
       </Field>
 
@@ -217,18 +226,38 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
         </div>
       )}
 
+      {variant === 'payment-out' && partyId && !loading && (
+        <Field label="Discount from the supplier (₹)" htmlFor="discountInput" error={errors?.discount} hint="Optional. Settles the bills but you pay that much less.">
+          <Input id="discountInput" type="number" step="0.01" min="0" value={discountStr} onChange={(e) => setDiscountStr(e.target.value)} placeholder="0.00" />
+        </Field>
+      )}
+
       {/* Total summary */}
       {partyId && !loading && (
-        <div className="flex justify-between items-center rounded-md bg-canvas px-3 py-2 text-sm font-semibold">
-          <span>{totalLabel}</span>
-          <span>₹{total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+        <div className="grid gap-1 rounded-md bg-canvas px-3 py-2 text-sm">
+          {discount > 0 && (
+            <div className="flex justify-between text-muted">
+              <span>Bills settled</span>
+              <span>₹{total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+            </div>
+          )}
+          {discount > 0 && (
+            <div className="flex justify-between text-muted">
+              <span>Less discount</span>
+              <span>−₹{discount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between font-semibold">
+            <span>{totalLabel}</span>
+            <span>₹{pay.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+          </div>
         </div>
       )}
 
-      <Button type="submit" disabled={pending || total <= 0}>
+      <Button type="submit" disabled={pending || pay <= 0}>
         {pending ? 'Saving…' : 'Record payment'}
       </Button>
-      <Button type="submit" name="saveAndNew" value="1" variant="secondary" disabled={pending || total <= 0}>
+      <Button type="submit" name="saveAndNew" value="1" variant="secondary" disabled={pending || pay <= 0}>
         Record &amp; new
       </Button>
       {total <= 0 && partyId && (

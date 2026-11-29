@@ -37,6 +37,7 @@ export default async function EditExpensePage(props: { params: Promise<{ id: str
             amount: String(expense.amount),
             mode: expense.mode,
             gstAmt: String(expense.gstAmt),
+            isInterState: expense.isInterState,
             note: expense.note ?? '',
           }}
         />

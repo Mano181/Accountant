@@ -5,7 +5,9 @@ import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
 import { partyOutstanding, partyStatement } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
-import { receivePartyPaymentAction } from '@/app/(app)/invoices/actions'
+import { receivePartyPaymentAction, writeOffBadDebtAction } from '@/app/(app)/invoices/actions'
+import { WriteOffForm } from '@/components/write-off-form'
+import { isOwner } from '@/lib/roles'
 import { PaymentForm } from '@/components/payment-form'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -17,7 +19,7 @@ export default async function ReceivableDetailPage(
   props: { params: Promise<{ id: string }> }
 ) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
   const accounts = await accountOptions(business.id)
 
   const party = await prisma.party.findFirst({
@@ -136,6 +138,15 @@ export default async function ReceivableDetailPage(
               )}
             </div>
           </Card>
+
+          {isOwner(role) && due.greaterThan(0) && (
+            <Card className="mt-4">
+              <CardHeader title="Write off a bad debt" description="For money you will never get. No money moves." />
+              <div className="p-4">
+                <WriteOffForm action={writeOffBadDebtAction} partyId={id} dueAmount={due.toFixed(2)} today={today} />
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     </div>

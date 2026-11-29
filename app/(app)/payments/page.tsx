@@ -45,6 +45,7 @@ export default async function PaymentsPage(
         date: true,
         amount: true,
         mode: true,
+        writeOff: true,
         reference: true,
         party: { select: { name: true } },
         allocations: {
@@ -101,7 +102,7 @@ export default async function PaymentsPage(
                   <tr key={p.id} className="hover:bg-canvas">
                     <Td>{p.date.toLocaleDateString('en-IN')}</Td>
                     <Td>{p.party?.name ?? 'Walk-in'}</Td>
-                    <Td>{MODE_LABEL[p.mode] ?? p.mode}</Td>
+                    <Td>{p.writeOff ? <Badge tone="warning">Bad debt written off</Badge> : (MODE_LABEL[p.mode] ?? p.mode)}</Td>
                     <Td>{p.reference ?? '—'}</Td>
                     <Td>
                       {invoiceNos || (

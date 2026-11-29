@@ -13,6 +13,7 @@ import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { receiveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { purchaseSchema, purchasePaymentSchema, supplierPaymentSchema } from '@/lib/schemas/purchase'
+import { supplierCheque } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
@@ -195,6 +196,7 @@ export async function recordPurchasePaymentAction(
         mode: d.mode,
         accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
         reference: d.reference ?? null,
+        ...supplierCheque(d.mode, d.reference),
       },
     })
 
@@ -270,6 +272,7 @@ export async function paySupplierAction(
         mode: d.mode,
         accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
         reference: d.reference ?? null,
+        ...supplierCheque(d.mode, d.reference),
       },
     })
 

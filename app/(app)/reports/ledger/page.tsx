@@ -3,7 +3,8 @@ import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { accountLedger } from '@/lib/ledger-reports'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, Table, Th, Td, Select, Button, Field, EmptyState } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, Select, Button, Field, EmptyState, LinkButton } from '@/components/ui'
+import { PrintButton } from '@/components/print-button'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Ledger — Accountant' }
@@ -42,9 +43,17 @@ export default async function LedgerPage(props: { searchParams: Promise<{ accoun
       <PageHeader
         title="Ledger"
         description="Every entry posted to one account, with a running balance. A positive balance is a debit."
+        action={
+          selected && lines.length > 0 ? (
+            <div className="flex gap-2 print:hidden">
+              <LinkButton href={`/api/reports/ledger?account=${encodeURIComponent(selected.key)}${party ? `&party=${party}` : ''}`} variant="secondary">Download CSV</LinkButton>
+              <PrintButton />
+            </div>
+          ) : undefined
+        }
       />
 
-      <Card className="p-4">
+      <Card className="p-4 print:hidden">
         <form className="flex flex-wrap items-end gap-3">
           <Field label="Account" htmlFor="account">
             <Select id="account" name="account" defaultValue={selected?.key ?? ''} className="min-w-64">

@@ -37,6 +37,7 @@ export async function createExpenseAction(
         mode: d.mode,
         accountId,
         gstAmt: String(d.gstAmt ?? 0),
+        isInterState: d.isInterState,
         note: d.note ?? null,
       },
     })
@@ -82,6 +83,7 @@ export async function updateExpenseAction(
         mode: d.mode,
         accountId,
         gstAmt: String(d.gstAmt ?? 0),
+        isInterState: d.isInterState,
         note: d.note ?? null,
       },
     })

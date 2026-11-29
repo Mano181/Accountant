@@ -82,6 +82,7 @@ export default async function BalanceSheetPage(props: { searchParams: Promise<{ 
             <Row label="Cheques received, not yet cleared" value={bs.chequesInHand} show={!bs.chequesInHand.isZero()} />
             <Row label="Customers owe you" hint="Unpaid invoices and opening balances" value={bs.accountsReceivable} />
             <Row label="Stock (at cost)" value={bs.inventoryValue} />
+            <Row label="Fixed assets" hint="Vehicles, machines and the like, less depreciation" value={bs.fixedAssets} show={!bs.fixedAssets.isZero()} />
             <Row label="Advances paid to suppliers" value={bs.supplierAdvances} show={!bs.supplierAdvances.isZero()} />
             <Row label="GST credit to claim" hint="Input credit more than the GST you owe" value={bs.gstInputCredit} show={!bs.gstInputCredit.isZero()} />
             <tr className="border-t border-line font-semibold">
@@ -101,6 +102,7 @@ export default async function BalanceSheetPage(props: { searchParams: Promise<{ 
         <Table>
           <tbody>
             <Row label="You owe suppliers" value={bs.accountsPayable} />
+            <Row label="Cheques you issued, not yet cleared" hint="Bills are settled; the money is still in your bank" value={bs.chequesIssued} show={!bs.chequesIssued.isZero()} />
             <Row label="Advances held for customers" hint="Money customers paid ahead of an invoice" value={bs.customerAdvances} show={!bs.customerAdvances.isZero()} />
             <Row label="Loans" hint="Borrowed, less what you have repaid" value={bs.loansOutstanding} show={!bs.loansOutstanding.isZero()} />
             <Row label="GST to pay" hint="Tax charged on sales less input credit and tax already paid" value={bs.gstPayable} show={!bs.gstPayable.isZero()} />
@@ -118,6 +120,7 @@ export default async function BalanceSheetPage(props: { searchParams: Promise<{ 
         <Table>
           <tbody>
             <Row label="Starting capital" hint="Opening cash, bank, stock and balances when you began, less what you owed" value={bs.capital} />
+            <Row label="Less: owner drawings" hint="Money you took out for yourself" value={bs.drawings.negated()} show={!bs.drawings.isZero()} />
             <tr className="hover:bg-canvas">
               <Td>Profit earned since you began</Td>
               <Td numeric className={bs.retainedEarnings.isNegative() ? 'text-danger' : 'text-positive'}>

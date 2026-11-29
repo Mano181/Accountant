@@ -97,7 +97,7 @@ export default async function DashboardPage() {
     }),
     prisma.payment.groupBy({
       by: ['mode'],
-      where: { businessId: business.id, date: today },
+      where: { businessId: business.id, date: today, writeOff: false },
       _sum: { amount: true },
     }),
     prisma.$queryRaw<Array<{ id: string; name: string; phone: string | null; due: string; oldest: Date }>>`

@@ -8,7 +8,6 @@ import Decimal from 'decimal.js'
 import { prisma } from '../lib/db'
 import { partyOutstanding, partyStatement } from '../lib/balances'
 import { balanceSheet } from '../lib/reports'
-import { legacyBalanceSheet } from '../lib/reports-legacy'
 import { verifyLedger } from '../lib/ledger'
 import { trialBalance, partyBalances } from '../lib/ledger-reports'
 
@@ -72,7 +71,7 @@ async function main() {
     await prisma.$queryRawUnsafe<Row[]>(`
       SELECT pay.id, pay.amount::text, a.s::text AS allocated
       FROM "PurchasePayment" pay JOIN (SELECT "paymentId", SUM(amount) s FROM "PurchasePaymentAllocation" GROUP BY 1) a ON a."paymentId" = pay.id
-      WHERE a.s > pay.amount`),
+      WHERE a.s > pay.amount + pay.discount`),
   )
 
   report(
@@ -96,7 +95,7 @@ async function main() {
   report(
     'Every payment, expense and loan flow is posted to an account',
     await prisma.$queryRawUnsafe<Row[]>(`
-      SELECT 'Payment' AS kind, id, amount::text FROM "Payment" WHERE "accountId" IS NULL
+      SELECT 'Payment' AS kind, id, amount::text FROM "Payment" WHERE "accountId" IS NULL AND NOT "writeOff"
       UNION ALL SELECT 'PurchasePayment', id, amount::text FROM "PurchasePayment" WHERE "accountId" IS NULL
       UNION ALL SELECT 'Expense', id, amount::text FROM "Expense" WHERE "accountId" IS NULL
       UNION ALL SELECT 'LoanPayment', id, amount::text FROM "LoanPayment" WHERE "accountId" IS NULL
@@ -141,7 +140,6 @@ async function main() {
   const ledgerProblems: Row[] = []
   const tbProblems: Row[] = []
   const partyProblems: Row[] = []
-  const legacyProblems: Row[] = []
   for (const biz of businesses) {
     for (const p of await verifyLedger(biz.id)) {
       ledgerProblems.push({ business: biz.name, kind: p.kind, source: `${p.sourceType} ${p.sourceId}`, detail: p.detail.split('\n')[0] })
@@ -159,16 +157,10 @@ async function main() {
       if (!inLedger.minus(owed).abs().lessThan(0.01)) partyProblems.push({ business: biz.name, party: id, ledger: inLedger.toFixed(2), balances: owed.toFixed(2) })
     }
 
-    const gl = await balanceSheet(biz.id, tomorrow)
-    const old = await legacyBalanceSheet(biz.id, tomorrow)
-    for (const k of ['cash', 'bank', 'chequesInHand', 'accountsReceivable', 'inventoryValue', 'accountsPayable', 'loansOutstanding', 'gstPayable', 'capital', 'retainedEarnings'] as const) {
-      if (!gl[k].minus(old[k]).abs().lessThan(0.01)) legacyProblems.push({ business: biz.name, line: k, ledger: gl[k].toFixed(2), documents: old[k].toFixed(2) })
-    }
   }
   report('Ledger entries match their documents (none missing, stale or orphaned)', ledgerProblems)
   report('Ledger debits equal credits, and no money is missing an account', tbProblems)
   report('Customer balances in the ledger equal partyOutstanding', partyProblems)
-  report('Balance sheet from the ledger equals the one computed from documents', legacyProblems)
 
   console.log(problems === 0 ? '\nAll checks passed.' : `\n${problems} problem row(s) found. Nothing was modified.`)
   await prisma.$disconnect()

@@ -9,7 +9,7 @@ import { prisma } from '@/lib/db'
 import { accountForMode } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { partyPaymentSchema } from '@/lib/schemas/payment'
+import { partyPaymentSchema, discountSchema, supplierCheque } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
@@ -47,9 +47,15 @@ export async function createPurchasePaymentAction(
     inlineAllocations.push({ purchaseId: key.slice(6), amount: amt })
   }
 
+  // A discount the supplier allows settles bills like cash does, but no money moves for it
+  const discountParsed = discountSchema.safeParse(formData.get('discount') ?? 0)
+  if (!discountParsed.success) return actionError('Enter a valid discount.', { discount: 'Enter an amount, or leave it empty' })
+  const discount = money(discountParsed.data)
+  const settles = money(d.amount).plus(discount)
+
   const allocTotal = inlineAllocations.reduce((s, a) => s.plus(a.amount), new Decimal(0))
-  if (allocTotal.greaterThan(money(d.amount))) {
-    return actionError('Allocations exceed the payment amount.')
+  if (allocTotal.greaterThan(settles)) {
+    return actionError('Allocations exceed the payment amount plus discount.')
   }
 
   const autoAllocate = formData.get('autoAllocate') === '1'
@@ -62,9 +68,11 @@ export async function createPurchasePaymentAction(
           partyId: d.partyId,
           date: d.date,
           amount: String(d.amount),
+          discount: discount.toFixed(2),
           mode: d.mode,
           accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
           reference: d.reference ?? null,
+          ...supplierCheque(d.mode, d.reference),
         },
       })
 
@@ -98,7 +106,7 @@ export async function createPurchasePaymentAction(
           id: p.id,
           due: money(p.total).minus(money(p.amountPaid)),
         }))
-        const { allocations } = allocateInOrder(docs, money(d.amount))
+        const { allocations } = allocateInOrder(docs, settles)
         for (const alloc of allocations) {
           await tx.purchasePaymentAllocation.create({
             data: {

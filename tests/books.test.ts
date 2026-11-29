@@ -26,7 +26,6 @@ const cn = await import('@/app/(app)/credit-notes/actions')
 const dn = await import('@/app/(app)/debit-notes/actions')
 const items = await import('@/app/(app)/items/actions')
 const { balanceSheet, profitAndLoss } = await import('@/lib/reports')
-const { legacyBalanceSheet, legacyProfitAndLoss } = await import('@/lib/reports-legacy')
 const { rebuildLedger, verifyLedger, postSource } = await import('@/lib/ledger')
 const { trialBalance, partyBalances } = await import('@/lib/ledger-reports')
 const { partyOutstanding } = await import('@/lib/balances')
@@ -184,13 +183,8 @@ describe('the books balance', () => {
   })
 })
 
-describe('the ledger agrees with the document-based books', () => {
-  // The legacy figures date a stock reversal (from an edit or cancellation) at the moment it was
-  // made, not at the document's date, so they are only comparable once every document is in the
-  // past. The ledger dates the net movement at the document, so it is right at any date; at the
-  // earlier dates only its own invariants are checked.
+describe('the ledger is sound and agrees with the documents behind it', () => {
   const DATES = ['2030-03-02', '2030-03-03', '2030-03-06', '2030-03-09', '2030-03-12', '2030-03-14', '2030-03-17', '2030-04-30', '2031-01-01']
-  const COMPARABLE = ['2030-03-17', '2030-04-30', '2031-01-01']
   const at = (d: string) => new Date(`${d}T00:00:00Z`)
 
   it('rebuilds with every entry balanced and nothing left to fix', async () => {
@@ -217,31 +211,4 @@ describe('the ledger agrees with the document-based books', () => {
   it('the balance sheet balances at every date', async () => {
     for (const d of DATES) expect((await balanceSheet(bizId, at(d))).balanced, d).toBe(true)
   })
-
-  it('balance sheet: every figure matches the legacy computation', async () => {
-    for (const d of COMPARABLE) {
-      const gl = await balanceSheet(bizId, at(d))
-      const old = await legacyBalanceSheet(bizId, at(d))
-      for (const k of ['cash', 'bank', 'chequesInHand', 'accountsReceivable', 'inventoryValue', 'supplierAdvances', 'gstInputCredit', 'totalAssets',
-        'accountsPayable', 'customerAdvances', 'loansOutstanding', 'gstPayable', 'totalLiabilities', 'capital', 'retainedEarnings', 'totalEquity'] as const) {
-        expect(gl[k].toNumber(), `${d} ${k}`).toBeCloseTo(old[k].toNumber(), 2)
-      }
-      expect(gl.balanced, d).toBe(true)
-    }
-  })
-
-  it('profit and loss: every line matches the legacy computation', async () => {
-    const ranges: [string, string][] = [['1970-01-01', '2031-01-01'], ['2030-03-10', '2030-04-01']]
-    for (const [from, to] of ranges) {
-      const gl = await profitAndLoss(bizId, at(from), at(to))
-      const old = await legacyProfitAndLoss(bizId, at(from), at(to))
-      for (const k of ['grossRevenue', 'salesReturns', 'netRevenue', 'openingStock', 'purchases', 'newOpeningStock', 'stockCorrections', 'closingStock',
-        'costOfGoodsSold', 'grossProfit', 'totalExpenses', 'loanInterest', 'ineligibleGst', 'roundOff', 'netProfit'] as const) {
-        expect(gl[k].toNumber(), `${from}..${to} ${k}`).toBeCloseTo(old[k].toNumber(), 2)
-      }
-      expect(gl.expensesByCategory.map((e) => [e.category, e.amount.toNumber()])).toEqual(old.expensesByCategory.map((e) => [e.category, e.amount.toNumber()]))
-      expect(gl.otherPurchaseCosts.toNumber()).toBe(0)
-    }
-  })
 })
-

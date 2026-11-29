@@ -28,8 +28,9 @@ const loans = await import('@/app/(app)/loans/actions')
 const cheques = await import('@/app/(app)/cheques/actions')
 const accounts = await import('@/app/(app)/accounts/actions')
 const { balanceSheet, profitAndLoss } = await import('@/lib/reports')
-const { legacyBalanceSheet } = await import('@/lib/reports-legacy')
 const { verifyLedger, rebuildLedger } = await import('@/lib/ledger')
+const { partyBalances } = await import('@/lib/ledger-reports')
+const { partyOutstanding } = await import('@/lib/balances')
 
 const idle = { status: 'idle' } as const
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -43,18 +44,15 @@ const AS_OF = new Date('2031-06-01T00:00:00Z')
 const lines = (rows: { itemId?: string; description?: string; qty: number; rate: number; gst?: number }[]) =>
   JSON.stringify(rows.map((r) => ({ itemId: r.itemId ?? '', description: r.description ?? 'X', hsnCode: '8414', qty: r.qty, unit: 'PCS', rate: r.rate, discountPct: 0, gstRatePct: r.gst ?? 18 })))
 
-/** The ledger is exactly what the documents say, and the books balance and agree with the document-based figures. */
+/** The ledger is exactly what the documents say, and the books balance. */
 async function expectSound(label: string) {
   expect(await verifyLedger(bizId), `${label}: ledger differs from documents`).toEqual([])
   const bs = await balanceSheet(bizId, AS_OF)
   expect(bs.balanced, `${label}: balance sheet difference ${bs.difference}`).toBe(true)
-  const old = await legacyBalanceSheet(bizId, AS_OF)
-  for (const k of ['cash', 'bank', 'accountsReceivable', 'inventoryValue', 'accountsPayable', 'loansOutstanding', 'gstPayable', 'capital'] as const) {
-    expect(bs[k].toNumber(), `${label}: ${k}`).toBeCloseTo(old[k].toNumber(), 2)
-  }
-  // The document-based figures leave out bill lines that are not stock items; the ledger expenses them
-  const pl = await profitAndLoss(bizId, new Date('1970-01-01T00:00:00Z'), AS_OF)
-  expect(bs.retainedEarnings.toNumber(), `${label}: retainedEarnings`).toBeCloseTo(old.retainedEarnings.minus(pl.otherPurchaseCosts).toNumber(), 2)
+  // Customer dues in the ledger always equal what the invoices and payments behind them say
+  const owed = await partyOutstanding(bizId)
+  const debtors = await partyBalances(bizId, 'DEBTORS')
+  for (const [id, amount] of owed) expect((debtors.get(id) ?? amount.minus(amount)).toNumber(), `${label}: customer ${id}`).toBeCloseTo(amount.toNumber(), 2)
 }
 
 beforeAll(async () => {

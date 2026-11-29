@@ -67,8 +67,8 @@ export interface Gstr3bData {
   rcmInward: TaxSplit
   itcReverseCharge: TaxSplit
 
-  // GST on expenses (rent, repairs...) claimed as input credit. Expenses record one GST amount with no
-  // IGST/CGST/SGST split, so it is shown half CGST and half SGST.
+  // GST on expenses (rent, repairs...) claimed as input credit: IGST when the expense is marked as
+  // bought from another state, otherwise half CGST and half SGST.
   itcExpenses: TaxSplit
 
   // Bills from unregistered suppliers (no reverse charge): no ITC can be claimed
@@ -112,9 +112,9 @@ export async function computeGstr3b(
       where: { businessId, date: dateFilter, isGst: true },
       select: { subTotal: true, cgstAmt: true, sgstAmt: true, igstAmt: true },
     }),
-    prisma.expense.aggregate({
+    prisma.expense.findMany({
       where: { businessId, date: dateFilter, gstAmt: { gt: 0 }, NOT: { category: { equals: 'GST payment', mode: 'insensitive' } } },
-      _sum: { amount: true, gstAmt: true },
+      select: { amount: true, gstAmt: true, isInterState: true },
     }),
   ])
 
@@ -170,12 +170,17 @@ export async function computeGstr3b(
   }
   const itcReverseCharge = rcmInward
 
-  const expenseGst = money(expenses._sum.gstAmt ?? 0)
-  const itcExpenses: TaxSplit = {
-    taxableValue: money(money(expenses._sum.amount ?? 0).minus(expenseGst)),
-    igst: money(0),
-    cgst: money(expenseGst.div(2)),
-    sgst: money(expenseGst.minus(money(expenseGst.div(2)))),
+  // GST on an expense bought from another state is IGST; otherwise it is half CGST, half SGST
+  let itcExpenses = zeroSplit()
+  for (const e of expenses) {
+    const gst = money(e.gstAmt)
+    const half = money(gst.div(2))
+    itcExpenses = addSplit(itcExpenses, {
+      taxableValue: money(money(e.amount).minus(gst)),
+      igst: e.isInterState ? gst : money(0),
+      cgst: e.isInterState ? money(0) : half,
+      sgst: e.isInterState ? money(0) : money(gst.minus(half)),
+    })
   }
 
   // Debit notes — reduce ITC

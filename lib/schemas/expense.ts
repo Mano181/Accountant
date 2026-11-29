@@ -23,6 +23,8 @@ export const expenseSchema = z
   note: optionalText(300),
   /** The GST included in `amount`, claimed as input credit instead of counted as a cost. */
   gstAmt: optionalMoneyField().optional(),
+  /** The GST was charged as IGST (the seller is in another state). */
+  isInterState: z.string().optional().transform((v) => v === 'on' || v === 'true' || v === '1'),
   })
   .refine((d) => (d.gstAmt ?? 0) <= d.amount, {
     path: ['gstAmt'],

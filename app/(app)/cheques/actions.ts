@@ -66,3 +66,34 @@ export async function chequeStatusAction(formData: FormData) {
   revalidatePath('/accounts')
   redirect(`/cheques?success=cheque-${next.toLowerCase()}`)
 }
+
+/**
+ * A cheque we gave a supplier has cleared the bank. Until then the bill is settled but the money is
+ * still in the bank; clearing moves it out of "cheques issued" and out of the account.
+ */
+export async function issuedChequeClearedAction(formData: FormData) {
+  const { business, userId } = await requireOwnerBusiness()
+  const id = String(formData.get('paymentId'))
+
+  const cheque = await prisma.purchasePayment.findFirst({
+    where: { id, businessId: business.id, mode: 'CHEQUE', chequeStatus: 'ISSUED' },
+    include: { party: { select: { name: true } } },
+  })
+  if (!cheque) redirect('/cheques')
+
+  await prisma.$transaction(async (tx) => {
+    await tx.purchasePayment.update({ where: { id }, data: { chequeStatus: 'CLEARED' } })
+    await postSource(tx, business.id, 'PURCHASE_PAYMENT', id)
+  })
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'cheque.issued.cleared',
+    entity: 'PurchasePayment',
+    entityId: id,
+    summary: `Cheque ${cheque.reference ?? ''} of ₹${money(cheque.amount).toFixed(2)} to ${cheque.party.name} cleared`.replace('  ', ' '),
+  })
+  revalidatePath('/cheques')
+  revalidatePath('/accounts')
+  redirect('/cheques?success=issued-cheque-cleared')
+}

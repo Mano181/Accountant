@@ -14,6 +14,7 @@ type DefaultValues = {
   amount: string
   mode: string
   gstAmt?: string
+  isInterState?: boolean
   note: string
 }
 
@@ -68,6 +69,11 @@ export function ExpenseForm({ saveAndNew, today, action, defaultValues, accounts
         >
           <Input id="gstAmt" name="gstAmt" type="number" step="0.01" min="0" defaultValue={defaultValues?.gstAmt && defaultValues.gstAmt !== '0' ? defaultValues.gstAmt : ''} />
         </Field>
+
+        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <input type="checkbox" name="isInterState" defaultChecked={defaultValues?.isInterState} className="accent-brand" />
+          The GST on this bill is IGST (billed from another state)
+        </label>
 
         <Field label="Paid by" htmlFor="mode" error={errors?.mode}>
           <Select id="mode" name="mode" defaultValue={defaultValues?.mode ?? 'CASH'}>

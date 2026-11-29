@@ -1,8 +1,8 @@
 import type Decimal from 'decimal.js'
 import type { AccountBalance } from './accounts'
 
-// The books are read from the general ledger (lib/ledger.ts); lib/reports-legacy.ts keeps the
-// older document-based figures as a cross-check.
+// The books are read from the general ledger (lib/ledger.ts); this module holds the report shapes and
+// the Indian financial year helpers.
 export { GST_PAYMENT_CATEGORY } from './ledger'
 export { ledgerProfitAndLoss as profitAndLoss, ledgerBalanceSheet as balanceSheet } from './ledger-reports'
 
@@ -32,6 +32,11 @@ export interface ProfitAndLoss {
   loanInterest: Decimal
   ineligibleGst: Decimal // GST paid on bills it cannot be claimed on
   otherPurchaseCosts: Decimal // purchase lines that were not stock items: a cost of the period
+  otherIncome: Decimal // interest, commission and the like
+  otherIncomeByCategory: ExpenseByCategory[]
+  discountReceived: Decimal // knocked off supplier payments
+  badDebts: Decimal // customer dues written off
+  depreciation: Decimal
   roundOff: Decimal // net rounding on invoices and bills (positive is a gain)
   netProfit: Decimal
 }
@@ -44,17 +49,20 @@ export interface BalanceSheet {
   chequesInHand: Decimal
   accountsReceivable: Decimal
   inventoryValue: Decimal
+  fixedAssets: Decimal // at cost, less depreciation so far
   supplierAdvances: Decimal
   gstInputCredit: Decimal // shown only when input credit exceeds the GST owed
   totalAssets: Decimal
   // Liabilities
   accountsPayable: Decimal
   customerAdvances: Decimal
+  chequesIssued: Decimal // cheques given to suppliers that have not cleared
   loansOutstanding: Decimal
   gstPayable: Decimal
   totalLiabilities: Decimal
   // Equity
   capital: Decimal
+  drawings: Decimal // taken out by the owner
   retainedEarnings: Decimal
   totalEquity: Decimal
   // Integrity: assets must equal liabilities + equity

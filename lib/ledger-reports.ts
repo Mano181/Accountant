@@ -151,6 +151,15 @@ export async function ledgerProfitAndLoss(businessId: string, from: Date, to: Da
   const roundOff = crBal(m, ACCT.ROUND_OFF.key) // a credit is a gain
   const stockCorrections = crBal(m, ACCT.STOCK_CORRECTION.key) // a credit is a gain
   const otherPurchaseCosts = drBal(m, ACCT.PURCHASE_EXPENSE.key)
+  const otherIncomeByCategory = inRange
+    .filter((s) => s.key.startsWith('INC:'))
+    .map((s) => ({ category: s.name, amount: s.credit.minus(s.debit) }))
+    .filter((e) => !e.amount.isZero())
+    .sort((a, b) => b.amount.comparedTo(a.amount))
+  const otherIncome = otherIncomeByCategory.reduce((t, e) => t.plus(e.amount), ZERO)
+  const discountReceived = crBal(m, ACCT.DISCOUNT_RECEIVED.key)
+  const badDebts = drBal(m, ACCT.BAD_DEBTS.key)
+  const depreciation = drBal(m, ACCT.DEPRECIATION.key)
 
   const purchases = stockParts
     .filter((p) => p.key === ACCT.STOCK.key && (p.sourceType === 'PURCHASE' || p.sourceType === 'DEBIT_NOTE'))
@@ -165,6 +174,10 @@ export async function ledgerProfitAndLoss(businessId: string, from: Date, to: Da
     .minus(loanInterest)
     .minus(ineligibleGst)
     .minus(otherPurchaseCosts)
+    .minus(badDebts)
+    .minus(depreciation)
+    .plus(otherIncome)
+    .plus(discountReceived)
     .plus(roundOff)
 
   // The same figure straight from the account groups: any account missed above shows up as a gap
@@ -192,6 +205,11 @@ export async function ledgerProfitAndLoss(businessId: string, from: Date, to: Da
     loanInterest: money(loanInterest),
     ineligibleGst: money(ineligibleGst),
     otherPurchaseCosts: money(otherPurchaseCosts),
+    otherIncome: money(otherIncome),
+    otherIncomeByCategory: otherIncomeByCategory.map((e) => ({ ...e, amount: money(e.amount) })),
+    discountReceived: money(discountReceived),
+    badDebts: money(badDebts),
+    depreciation: money(depreciation),
     roundOff: money(roundOff),
     netProfit: money(netProfit),
   }
@@ -239,28 +257,147 @@ export async function ledgerBalanceSheet(businessId: string, asOf: Date): Promis
 
   const chequesInHand = drBal(m, ACCT.CHEQUES.key)
   const inventory = drBal(m, ACCT.STOCK.key)
+  const fixedAssets = drBal(m, ACCT.FIXED_ASSETS.key).plus(drBal(m, ACCT.ACCUM_DEP.key)) // accumulated depreciation is a credit
+  const chequesIssued = crBal(m, ACCT.CHEQUES_ISSUED.key)
+  const drawings = drBal(m, ACCT.DRAWINGS.key)
   const loansOutstanding = crBal(m, ACCT.LOANS.key)
   const gstNet = crBal(m, ACCT.GST_OUTPUT.key).minus(drBal(m, ACCT.GST_INPUT.key))
   const gstPayable = gstNet.greaterThan(0) ? gstNet : ZERO
   const gstInputCredit = gstNet.lessThan(0) ? gstNet.negated() : ZERO
 
-  const totalAssets = cash.plus(bank).plus(chequesInHand).plus(receivable).plus(inventory).plus(supplierAdvances).plus(gstInputCredit)
-  const totalLiabilities = payable.plus(customerAdvances).plus(loansOutstanding).plus(gstPayable)
+  const totalAssets = cash.plus(bank).plus(chequesInHand).plus(receivable).plus(inventory).plus(fixedAssets).plus(supplierAdvances).plus(gstInputCredit)
+  const totalLiabilities = payable.plus(customerAdvances).plus(chequesIssued).plus(loansOutstanding).plus(gstPayable)
   const capital = crBal(m, ACCT.CAPITAL.key)
   const retainedEarnings = pl.netProfit
-  const totalEquity = capital.plus(retainedEarnings)
+  const totalEquity = capital.minus(drawings).plus(retainedEarnings)
   const difference = totalAssets.minus(totalLiabilities).minus(totalEquity)
 
   return {
     asOf,
     cash: money(cash), bank: money(bank), chequesInHand: money(chequesInHand),
-    accountsReceivable: money(receivable), inventoryValue: money(inventory),
+    accountsReceivable: money(receivable), inventoryValue: money(inventory), fixedAssets: money(fixedAssets),
     supplierAdvances: money(supplierAdvances), gstInputCredit: money(gstInputCredit), totalAssets: money(totalAssets),
-    accountsPayable: money(payable), customerAdvances: money(customerAdvances),
+    accountsPayable: money(payable), customerAdvances: money(customerAdvances), chequesIssued: money(chequesIssued),
     loansOutstanding: money(loansOutstanding), gstPayable: money(gstPayable), totalLiabilities: money(totalLiabilities),
-    capital: money(capital), retainedEarnings: money(retainedEarnings), totalEquity: money(totalEquity),
+    capital: money(capital), drawings: money(drawings), retainedEarnings: money(retainedEarnings), totalEquity: money(totalEquity),
     difference: money(difference),
     balanced: difference.abs().lessThan(0.5),
     accounts: summary.accounts,
   }
+}
+
+// ─── Trial balance for a period ──────────────────────────────────────────────
+
+export interface PeriodTrialRow {
+  key: string
+  name: string
+  group: AccountSum['group']
+  /** Debit minus credit before the period started. */
+  opening: Decimal
+  debit: Decimal
+  credit: Decimal
+  /** Debit minus credit at the end of the period. */
+  closing: Decimal
+}
+
+/**
+ * Every account for a period: where it started, what was posted, where it ended. Income and expense
+ * accounts start each period at zero; what they earned in earlier periods is carried forward into
+ * "Profit of earlier years", so a year's trial balance opens and closes at zero in total.
+ */
+export async function periodTrialBalance(businessId: string, from: Date, to: Date): Promise<PeriodTrialRow[]> {
+  const [before, during] = await Promise.all([accountSums(businessId, EPOCH, from), accountSums(businessId, from, to)])
+  const beforeMap = byKey(before)
+  const duringMap = byKey(during)
+  const keys = [...new Set([...before.map((s) => s.key), ...during.map((s) => s.key)])].sort()
+
+  const rows: PeriodTrialRow[] = []
+  let carriedForward = ZERO // earlier years' profit, as a credit balance
+  for (const key of keys) {
+    const meta = duringMap.get(key) ?? beforeMap.get(key)!
+    const earlier = drBal(beforeMap, key)
+    const profitAccount = meta.group === 'INCOME' || meta.group === 'EXPENSE'
+    if (profitAccount) carriedForward = carriedForward.minus(earlier)
+    const debit = duringMap.get(key)?.debit ?? ZERO
+    const credit = duringMap.get(key)?.credit ?? ZERO
+    const opening = profitAccount ? ZERO : earlier
+    rows.push({ key, name: meta.name, group: meta.group, opening, debit, credit, closing: opening.plus(debit).minus(credit) })
+  }
+  if (!carriedForward.isZero()) {
+    rows.push({
+      key: 'RETAINED_EARNINGS',
+      name: 'Profit of earlier years',
+      group: 'EQUITY',
+      opening: carriedForward.negated(),
+      debit: ZERO,
+      credit: ZERO,
+      closing: carriedForward.negated(),
+    })
+  }
+  return rows.filter((r) => !(r.opening.isZero() && r.debit.isZero() && r.credit.isZero()))
+}
+
+// ─── Cash flow ───────────────────────────────────────────────────────────────
+
+export interface CashFlowLine { label: string; amount: Decimal }
+export interface CashFlow {
+  from: Date
+  to: Date
+  opening: Decimal
+  operating: CashFlowLine[]
+  investing: CashFlowLine[]
+  financing: CashFlowLine[]
+  netChange: Decimal
+  closing: Decimal
+}
+
+const FLOW: { source: string; kind?: string; label: string; section: 'operating' | 'investing' | 'financing' }[] = [
+  { source: 'PAYMENT', label: 'Received from customers', section: 'operating' },
+  { source: 'PURCHASE_PAYMENT', label: 'Paid to suppliers', section: 'operating' },
+  { source: 'EXPENSE', label: 'Expenses paid (including GST paid to the government)', section: 'operating' },
+  { source: 'VOUCHER', kind: 'OTHER_INCOME', label: 'Other income received', section: 'operating' },
+  { source: 'VOUCHER', kind: 'JOURNAL', label: 'Journal entries touching cash or bank', section: 'operating' },
+  { source: 'FIXED_ASSET', label: 'Fixed assets bought', section: 'investing' },
+  { source: 'LOAN', label: 'Loans received', section: 'financing' },
+  { source: 'LOAN_PAYMENT', label: 'Loan repayments and interest', section: 'financing' },
+  { source: 'VOUCHER', kind: 'CAPITAL_IN', label: 'Capital put in by the owner', section: 'financing' },
+  { source: 'VOUCHER', kind: 'DRAWINGS', label: 'Drawings taken by the owner', section: 'financing' },
+]
+
+/**
+ * Where cash and bank money came from and went, over a period (the direct method). Moves between
+ * your own accounts are left out, and cheques only count once they clear.
+ */
+export async function cashFlow(businessId: string, from: Date, to: Date): Promise<CashFlow> {
+  const [rows, opening] = await Promise.all([
+    prisma.$queryRaw<{ sourceType: string; kind: string | null; net: string }[]>`
+      SELECT e."sourceType", v."kind"::text AS kind, (SUM(l."debit") - SUM(l."credit"))::text AS net
+      FROM "JournalLine" l
+      JOIN "JournalEntry" e ON e."id" = l."entryId"
+      JOIN "LedgerAccount" a ON a."id" = l."accountId"
+      LEFT JOIN "Voucher" v ON e."sourceType" = 'VOUCHER' AND v."id" = e."sourceId"
+      WHERE e."businessId" = ${businessId} AND e."date" >= ${from} AND e."date" < ${to}
+        AND a."key" LIKE 'MONEY:%' AND e."sourceType" <> 'TRANSFER'
+      GROUP BY e."sourceType", v."kind"`,
+    accountBalances(businessId, from),
+  ])
+  // Opening balances are dated at the start of time, so a period from the beginning meets them as entries
+  const open = opening.cash.plus(opening.bank).plus(rows.filter((r) => r.sourceType === 'MONEY_OPEN').reduce((t, r) => t.plus(dec(r.net)), ZERO))
+  const flows = rows.filter((r) => r.sourceType !== 'MONEY_OPEN')
+
+  const lines = (section: 'operating' | 'investing' | 'financing') =>
+    FLOW.filter((f) => f.section === section)
+      .map((f) => ({
+        label: f.label,
+        amount: flows.filter((r) => r.sourceType === f.source && (f.kind ? r.kind === f.kind : true)).reduce((t, r) => t.plus(dec(r.net)), ZERO),
+      }))
+      .filter((l) => !l.amount.isZero())
+      .map((l) => ({ ...l, amount: money(l.amount) }))
+  const operating = lines('operating'), investing = lines('investing'), financing = lines('financing')
+  // Anything not named above still moved money: show it rather than leave the closing balance short
+  const named = [...operating, ...investing, ...financing].reduce((t, l) => t.plus(l.amount), ZERO)
+  const everything = flows.reduce((t, r) => t.plus(dec(r.net)), ZERO)
+  if (!everything.minus(named).abs().lessThan(0.005)) operating.push({ label: 'Other movements', amount: money(everything.minus(named)) })
+  const netChange = [...operating, ...investing, ...financing].reduce((t, l) => t.plus(l.amount), ZERO)
+  return { from, to, opening: money(open), operating, investing, financing, netChange: money(netChange), closing: money(open.plus(netChange)) }
 }

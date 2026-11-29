@@ -113,6 +113,30 @@ export default async function PLPage(
                 <Td numeric>−₹{formatINR(e.amount)}</Td>
               </tr>
             ))}
+            {pl.badDebts.greaterThan(0) && (
+              <tr className="hover:bg-canvas">
+                <Td>Bad debts written off</Td>
+                <Td numeric>−₹{formatINR(pl.badDebts)}</Td>
+              </tr>
+            )}
+            {pl.depreciation.greaterThan(0) && (
+              <tr className="hover:bg-canvas">
+                <Td>Depreciation</Td>
+                <Td numeric>−₹{formatINR(pl.depreciation)}</Td>
+              </tr>
+            )}
+            {pl.otherIncomeByCategory.map((c) => (
+              <tr key={`inc-${c.category}`} className="hover:bg-canvas">
+                <Td>{c.category}<span className="block text-xs text-muted">Other income</span></Td>
+                <Td numeric className="text-positive">+₹{formatINR(c.amount)}</Td>
+              </tr>
+            ))}
+            {pl.discountReceived.greaterThan(0) && (
+              <tr className="hover:bg-canvas">
+                <Td>Discount received from suppliers</Td>
+                <Td numeric className="text-positive">+₹{formatINR(pl.discountReceived)}</Td>
+              </tr>
+            )}
             {pl.loanInterest.greaterThan(0) && (
               <tr className="hover:bg-canvas">
                 <Td>Loan interest</Td>

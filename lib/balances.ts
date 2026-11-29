@@ -133,7 +133,7 @@ export async function supplierStatement(
 
   const payments = await prisma.purchasePayment.findMany({
     where: { partyId, businessId },
-    select: { id: true, date: true, amount: true, mode: true, reference: true, createdAt: true },
+    select: { id: true, date: true, amount: true, discount: true, mode: true, reference: true, createdAt: true },
   })
 
   const debitNotes = await prisma.debitNote.findMany({
@@ -168,7 +168,8 @@ export async function supplierStatement(
       ref: pay.reference ?? null,
       mode: pay.mode,
       debit: new Decimal(0),
-      credit: money(pay.amount),
+      // What the supplier knocked off settles the bill like cash does
+      credit: money(pay.amount).plus(money(pay.discount)),
       balance: new Decimal(0),
       sortDate: pay.date,
       sortCreatedAt: pay.createdAt,
@@ -228,7 +229,7 @@ export async function supplierOutstanding(
   const ppTotals = await prisma.purchasePayment.groupBy({
     by: ['partyId'],
     where: { businessId },
-    _sum: { amount: true },
+    _sum: { amount: true, discount: true },
   })
 
   const ppAllocTotals = await prisma.purchasePaymentAllocation.groupBy({
@@ -274,7 +275,7 @@ export async function supplierOutstanding(
 
   // Subtract advance purchase payments (unallocated portion)
   for (const row of ppTotals) {
-    const totalPaid = money(row._sum.amount ?? 0)
+    const totalPaid = money(row._sum.amount ?? 0).plus(money(row._sum.discount ?? 0))
     const allocated = ppAllocatedByParty.get(row.partyId) ?? new Decimal(0)
     const advance = totalPaid.minus(allocated)
     if (advance.greaterThan(0)) {
@@ -442,13 +443,13 @@ export async function totalPayable(businessId: string, asOf?: Date): Promise<Dec
   // Total purchase payments
   const ppTotal = await prisma.purchasePayment.aggregate({
     where: { businessId, ...(df ? { date: df } : {}) },
-    _sum: { amount: true },
+    _sum: { amount: true, discount: true },
   })
   const ppAllocTotal = await prisma.purchasePaymentAllocation.aggregate({
     where: { payment: { businessId, ...(df ? { date: df } : {}) } },
     _sum: { amount: true },
   })
-  const advancePaid = money(ppTotal._sum.amount ?? 0).minus(money(ppAllocTotal._sum.amount ?? 0))
+  const advancePaid = money(ppTotal._sum.amount ?? 0).plus(money(ppTotal._sum.discount ?? 0)).minus(money(ppAllocTotal._sum.amount ?? 0))
 
   // Unapplied debit notes
   const dnSums = await prisma.debitNote.aggregate({

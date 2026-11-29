@@ -4,7 +4,9 @@ import { formatINR } from '@/lib/gst'
 import { Suspense } from 'react'
 import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, Button, EmptyState, PaginationBar } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
-import { chequeStatusAction } from './actions'
+import { chequeStatusAction, issuedChequeClearedAction } from './actions'
+import { deletePurchasePaymentAction } from '@/app/(app)/payment-outs/actions'
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Cheques — Accountant' }
@@ -40,6 +42,12 @@ export default async function ChequesPage(
     } : {}),
   }
 
+  const issued = await prisma.purchasePayment.findMany({
+    where: { businessId: business.id, mode: 'CHEQUE', chequeStatus: 'ISSUED' },
+    include: { party: { select: { name: true } } },
+    orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+  })
+
   const [waiting, cleared, clearedCount] = await Promise.all([
     prisma.payment.findMany({
       where: { businessId: business.id, mode: 'CHEQUE', chequeStatus: { in: ['RECEIVED', 'DEPOSITED'] } },
@@ -62,6 +70,46 @@ export default async function ChequesPage(
         title="Cheques"
         description="A cheque counts as money in the bank only once it clears. If one bounces, the invoice it paid becomes due again."
       />
+
+      {issued.length > 0 && (
+        <Card>
+          <CardHeader title="Cheques you issued" description="The supplier's bill is settled, but the money stays in your bank until they bank the cheque." />
+          <Table>
+            <thead>
+              <tr>
+                <Th>Issued</Th><Th>To</Th><Th>Cheque no.</Th><Th numeric>Amount</Th><Th><span className="sr-only">Actions</span></Th>
+              </tr>
+            </thead>
+            <tbody>
+              {issued.map((c) => (
+                <tr key={c.id} className="hover:bg-canvas">
+                  <Td>{c.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}</Td>
+                  <Td>{c.party.name}</Td>
+                  <Td>{c.reference ?? '—'}</Td>
+                  <Td numeric>₹{formatINR(c.amount)}</Td>
+                  <Td>
+                    <div className="flex flex-wrap gap-2">
+                      <form action={issuedChequeClearedAction}>
+                        <input type="hidden" name="paymentId" value={c.id} />
+                        <Button type="submit" variant="secondary" size="sm">Mark cleared</Button>
+                      </form>
+                      <ConfirmDeleteButton
+                        action={deletePurchasePaymentAction}
+                        hiddenFields={{ id: c.id }}
+                        triggerLabel="Cancel cheque"
+                        triggerVariant="ghost"
+                        title="Cancel this cheque?"
+                        description="The payment is removed and the bill it settled is due again."
+                        confirmLabel="Cancel cheque"
+                      />
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
 
       <Card>
         <CardHeader title="Waiting to clear" />

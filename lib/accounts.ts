@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js'
 import type { Prisma, PaymentMode, AccountType } from '@prisma/client'
 import { prisma } from './db'
+import { ACCT, moneyKey } from './ledger'
 
 type Client = Prisma.TransactionClient | typeof prisma
 
@@ -51,21 +52,13 @@ export async function paymentPosting(
   }
 }
 
-/**
- * A customer payment is money in the account unless it is a cheque that has not cleared yet:
- * until then it sits under "cheques in hand".
- */
-export const IN_THE_ACCOUNT: Prisma.PaymentWhereInput = {
-  OR: [{ mode: { not: 'CHEQUE' } }, { chequeStatus: 'CLEARED' }],
-}
-
 export interface AccountBalance {
   id: string
   name: string
   type: AccountType
   opening: Decimal
-  received: Decimal // customer payments and loan money in
-  paid: Decimal // supplier payments, expenses and loan repayments out
+  received: Decimal // money in: customer payments, loans, capital and other income
+  paid: Decimal // money out: supplier payments, expenses, loan repayments, drawings and asset purchases
   transfersIn: Decimal
   transfersOut: Decimal
   balance: Decimal
@@ -79,66 +72,60 @@ export interface AccountSummary {
   bank: Decimal
 }
 
-/** Balance of every account as of the start of `asOf` (default: now), counting only cleared money. */
-export async function accountBalances(businessId: string, asOf?: Date): Promise<AccountSummary> {
-  const before = asOf ? { lt: asOf } : undefined
-  const dateWhere = before ? { date: before } : {}
+const FAR_FUTURE = new Date(Date.UTC(9999, 0, 1))
 
-  const [accounts, rec, loansIn, paidPurchases, paidExpenses, paidLoans, tIn, tOut, cheques] = await Promise.all([
+/** Where an entry's source puts it in an account's story: opening, transfers, or money in and out. */
+const SOURCE_LABEL: Record<string, string> = {
+  PAYMENT: 'Money in',
+  PURCHASE_PAYMENT: 'Money out',
+  EXPENSE: 'Expense',
+  LOAN: 'Loan received',
+  LOAN_PAYMENT: 'Loan repayment',
+  TRANSFER: 'Transfer',
+  MONEY_OPEN: 'Opening balance',
+  VOUCHER: 'Voucher',
+  FIXED_ASSET: 'Fixed asset bought',
+}
+
+/**
+ * Balance of every account as of the start of `asOf` (default: everything), read from the general
+ * ledger. Cheques received but not yet cleared are held under "cheques in hand", not in an account.
+ */
+export async function accountBalances(businessId: string, asOf?: Date): Promise<AccountSummary> {
+  const before = asOf ?? FAR_FUTURE
+  const [accounts, rows] = await Promise.all([
     prisma.moneyAccount.findMany({ where: { businessId }, orderBy: [{ type: 'asc' }, { createdAt: 'asc' }] }),
-    prisma.payment.groupBy({ by: ['accountId'], where: { businessId, ...dateWhere, ...IN_THE_ACCOUNT }, _sum: { amount: true } }),
-    prisma.loan.groupBy({ by: ['accountId'], where: { businessId, ...(before ? { disbursalDate: before } : {}) }, _sum: { principalAmt: true } }),
-    prisma.purchasePayment.groupBy({ by: ['accountId'], where: { businessId, ...dateWhere }, _sum: { amount: true } }),
-    prisma.expense.groupBy({ by: ['accountId'], where: { businessId, ...dateWhere }, _sum: { amount: true } }),
-    prisma.loanPayment.groupBy({ by: ['accountId'], where: { loan: { businessId }, ...dateWhere }, _sum: { amount: true } }),
-    prisma.accountTransfer.groupBy({ by: ['toAccountId'], where: { businessId, ...dateWhere }, _sum: { amount: true } }),
-    prisma.accountTransfer.groupBy({ by: ['fromAccountId'], where: { businessId, ...dateWhere }, _sum: { amount: true } }),
-    prisma.payment.aggregate({
-      where: { businessId, ...dateWhere, mode: 'CHEQUE', chequeStatus: { in: ['RECEIVED', 'DEPOSITED'] } },
-      _sum: { amount: true },
-    }),
+    prisma.$queryRaw<{ key: string; sourceType: string; debit: string; credit: string }[]>`
+      SELECT a."key", e."sourceType", COALESCE(SUM(l."debit"), 0)::text AS debit, COALESCE(SUM(l."credit"), 0)::text AS credit
+      FROM "JournalLine" l
+      JOIN "JournalEntry" e ON e."id" = l."entryId"
+      JOIN "LedgerAccount" a ON a."id" = l."accountId"
+      WHERE e."businessId" = ${businessId} AND e."date" < ${before} AND (a."key" LIKE 'MONEY:%' OR a."key" = ${ACCT.CHEQUES.key})
+      GROUP BY a."key", e."sourceType"`,
   ])
 
-  const sum = (rows: { accountId?: string | null; toAccountId?: string; fromAccountId?: string; _sum: Record<string, unknown> }[], key: string) => {
-    const m = new Map<string, Decimal>()
-    for (const r of rows) {
-      const id = (r.accountId ?? r.toAccountId ?? r.fromAccountId) as string | null
-      if (!id) continue
-      m.set(id, (m.get(id) ?? new Decimal(0)).plus(dec(r._sum[key] as never)))
-    }
-    return m
-  }
-  const mRec = sum(rec, 'amount')
-  const mLoan = sum(loansIn, 'principalAmt')
-  const mPur = sum(paidPurchases, 'amount')
-  const mExp = sum(paidExpenses, 'amount')
-  const mLoanPay = sum(paidLoans, 'amount')
-  const mIn = sum(tIn, 'amount')
-  const mOut = sum(tOut, 'amount')
-  const get = (m: Map<string, Decimal>, id: string) => m.get(id) ?? new Decimal(0)
+  const net = (key: string, pick: (sourceType: string) => boolean, side: 'debit' | 'credit') =>
+    rows.filter((r) => r.key === key && pick(r.sourceType)).reduce((t, r) => t.plus(dec(r[side])), new Decimal(0))
 
-  const rows: AccountBalance[] = accounts.map((a) => {
-    const received = get(mRec, a.id).plus(get(mLoan, a.id))
-    const paid = get(mPur, a.id).plus(get(mExp, a.id)).plus(get(mLoanPay, a.id))
-    const transfersIn = get(mIn, a.id)
-    const transfersOut = get(mOut, a.id)
-    const opening = dec(a.openingBalance)
+  const result: AccountBalance[] = accounts.map((a) => {
+    const key = moneyKey(a.id)
+    const opening = net(key, (t) => t === 'MONEY_OPEN', 'debit').minus(net(key, (t) => t === 'MONEY_OPEN', 'credit'))
+    const transfersIn = net(key, (t) => t === 'TRANSFER', 'debit')
+    const transfersOut = net(key, (t) => t === 'TRANSFER', 'credit')
+    const other = (t: string) => t !== 'MONEY_OPEN' && t !== 'TRANSFER'
+    const received = net(key, other, 'debit')
+    const paid = net(key, other, 'credit')
     return {
-      id: a.id,
-      name: a.name,
-      type: a.type,
-      opening,
-      received,
-      paid,
-      transfersIn,
-      transfersOut,
-      balance: opening.plus(received).minus(paid).plus(transfersIn).minus(transfersOut),
+      id: a.id, name: a.name, type: a.type,
+      opening, received, paid, transfersIn, transfersOut,
+      balance: opening.plus(received).plus(transfersIn).minus(paid).minus(transfersOut),
     }
   })
-
-  const total = (t: AccountType) =>
-    rows.filter((r) => r.type === t).reduce((s, r) => s.plus(r.balance), new Decimal(0))
-  return { accounts: rows, chequesInHand: dec(cheques._sum.amount), cash: total('CASH'), bank: total('BANK') }
+  const chequesInHand = rows
+    .filter((r) => r.key === ACCT.CHEQUES.key)
+    .reduce((t, r) => t.plus(dec(r.debit)).minus(dec(r.credit)), new Decimal(0))
+  const total = (t: AccountType) => result.filter((r) => r.type === t).reduce((s, r) => s.plus(r.balance), new Decimal(0))
+  return { accounts: result, chequesInHand, cash: total('CASH'), bank: total('BANK') }
 }
 
 export interface LedgerRow {
@@ -151,33 +138,25 @@ export interface LedgerRow {
 
 /** Every movement in one account between two dates, oldest first, with the balance before it. */
 export async function accountLedger(businessId: string, accountId: string, from: Date, to: Date) {
-  const range = { gte: from, lt: to }
-
-  const [account, openingSummary, rec, loans, pur, exp, loanPay, tIn, tOut] = await Promise.all([
-    prisma.moneyAccount.findFirst({ where: { id: accountId, businessId } }),
-    accountBalances(businessId, from),
-    prisma.payment.findMany({ where: { businessId, accountId, date: range, ...IN_THE_ACCOUNT }, include: { party: { select: { name: true } } } }),
-    prisma.loan.findMany({ where: { businessId, accountId, disbursalDate: range } }),
-    prisma.purchasePayment.findMany({ where: { businessId, accountId, date: range }, include: { party: { select: { name: true } } } }),
-    prisma.expense.findMany({ where: { businessId, accountId, date: range } }),
-    prisma.loanPayment.findMany({ where: { accountId, loan: { businessId }, date: range }, include: { loan: { select: { lenderName: true } } } }),
-    prisma.accountTransfer.findMany({ where: { businessId, toAccountId: accountId, date: range }, include: { fromAccount: { select: { name: true } } } }),
-    prisma.accountTransfer.findMany({ where: { businessId, fromAccountId: accountId, date: range }, include: { toAccount: { select: { name: true } } } }),
-  ])
+  const account = await prisma.moneyAccount.findFirst({ where: { id: accountId, businessId } })
   if (!account) return null
 
-  const zero = new Decimal(0)
-  const rows: LedgerRow[] = [
-    ...rec.map((p) => ({ date: p.date, kind: 'Money in', particulars: p.party?.name ?? 'Walk-in customer', received: dec(p.amount), paid: zero })),
-    ...loans.map((l) => ({ date: l.disbursalDate, kind: 'Loan received', particulars: l.lenderName, received: dec(l.principalAmt), paid: zero })),
-    ...tIn.map((t) => ({ date: t.date, kind: 'Transfer in', particulars: `From ${t.fromAccount.name}`, received: dec(t.amount), paid: zero })),
-    ...pur.map((p) => ({ date: p.date, kind: 'Money out', particulars: p.party.name, received: zero, paid: dec(p.amount) })),
-    ...exp.map((e) => ({ date: e.date, kind: 'Expense', particulars: e.category + (e.note ? ` — ${e.note}` : ''), received: zero, paid: dec(e.amount) })),
-    ...loanPay.map((l) => ({ date: l.date, kind: 'Loan repayment', particulars: l.loan.lenderName, received: zero, paid: dec(l.amount) })),
-    ...tOut.map((t) => ({ date: t.date, kind: 'Transfer out', particulars: `To ${t.toAccount.name}`, received: zero, paid: dec(t.amount) })),
-  ].sort((a, b) => a.date.getTime() - b.date.getTime())
+  const [openingSummary, lines] = await Promise.all([
+    accountBalances(businessId, from),
+    prisma.journalLine.findMany({
+      where: { account: { businessId, key: moneyKey(accountId) }, entry: { date: { gte: from, lt: to }, sourceType: { not: 'MONEY_OPEN' } } },
+      include: { entry: { select: { date: true, narration: true, sourceType: true, createdAt: true } } },
+    }),
+  ])
+  lines.sort((a, b) => a.entry.date.getTime() - b.entry.date.getTime() || a.entry.createdAt.getTime() - b.entry.createdAt.getTime())
 
-  const opening = openingSummary.accounts.find((a) => a.id === accountId)?.balance ?? zero
+  const rows: LedgerRow[] = lines.map((l) => {
+    const received = dec(l.debit)
+    const t = l.entry.sourceType
+    const kind = t === 'TRANSFER' ? (received.isZero() ? 'Transfer out' : 'Transfer in') : (SOURCE_LABEL[t] ?? t)
+    return { date: l.entry.date, kind, particulars: l.entry.narration ?? '', received, paid: dec(l.credit) }
+  })
+  const opening = openingSummary.accounts.find((a) => a.id === accountId)?.balance ?? new Decimal(0)
   return { account, opening, rows }
 }
 

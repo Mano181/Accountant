@@ -33,6 +33,7 @@ import {
   Boxes,
   BadgeCheck,
   Scale,
+  Building2,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -89,6 +90,8 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
       { label: 'Loans', href: '/loans', icon: Landmark, ownerOnly: true },
       { label: 'Accounts', href: '/accounts', icon: Wallet, ownerOnly: true },
       { label: 'Cheques', href: '/cheques', icon: BadgeCheck, ownerOnly: true },
+      { label: 'Other entries', href: '/vouchers', icon: BookOpen, ownerOnly: true },
+      { label: 'Fixed assets', href: '/assets', icon: Building2, ownerOnly: true },
     ],
   },
   {
@@ -100,6 +103,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
       { label: 'Stock summary', href: '/reports/stock', icon: Boxes, ownerOnly: true },
       { label: 'Day book', href: '/reports/daybook', icon: BookOpen, ownerOnly: true },
       { label: 'Cash book', href: '/reports/cashbook', icon: BookOpen, ownerOnly: true },
+      { label: 'Cash flow', href: '/reports/cash-flow', icon: TrendingUp, ownerOnly: true },
       { label: 'Trial balance', href: '/reports/trial-balance', icon: Scale, ownerOnly: true },
       { label: 'Ledger', href: '/reports/ledger', icon: BookOpen, ownerOnly: true },
       { label: 'GSTR-1', href: '/reports/gstr1', icon: FileSpreadsheet, ownerOnly: true },

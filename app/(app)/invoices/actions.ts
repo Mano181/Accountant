@@ -11,7 +11,7 @@ import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
 import { moveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { invoiceSchema } from '@/lib/schemas/invoice'
-import { paymentSchema, partyPaymentSchema } from '@/lib/schemas/payment'
+import { paymentSchema, partyPaymentSchema, writeOffSchema } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
@@ -240,6 +240,72 @@ export async function receivePartyPaymentAction(
   })
 
   return { status: 'success', message: `Payment recorded against ${n} invoice${n === 1 ? '' : 's'}.` }
+}
+
+/**
+ * Write off part of what a customer owes as a bad debt. It settles their oldest invoices like a
+ * payment would, but no money moves: the amount is a cost (bad debts) in the books.
+ */
+export async function writeOffBadDebtAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const { business, userId } = await requireOwnerBusiness()
+
+  const parsed = writeOffSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
+  const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
+
+  const party = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id } })
+  if (!party) return actionError('That customer no longer exists.')
+
+  const owed = (await partyOutstanding(business.id)).get(d.partyId) ?? new Decimal(0)
+  if (money(d.amount).greaterThan(owed)) {
+    return actionError(`You can write off at most what they owe: ₹${money(owed).toFixed(2)}.`, { amount: `At most ₹${money(owed).toFixed(2)}` })
+  }
+
+  let n = 0
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE "partyId" = ${d.partyId} AND "businessId" = ${business.id} AND "status"::text NOT IN ('PAID', 'CANCELLED') FOR UPDATE`
+    const open = await tx.invoice.findMany({
+      where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    })
+    const { allocations } = allocateInOrder(
+      open.map((inv) => ({ id: inv.id, due: money(inv.total).minus(money(inv.amountPaid)) })),
+      money(d.amount),
+    )
+    n = allocations.length
+
+    const writeOff = await tx.payment.create({
+      data: {
+        businessId: business.id,
+        partyId: d.partyId,
+        date: d.date,
+        amount: String(d.amount),
+        mode: 'OTHER',
+        writeOff: true,
+        reference: 'Bad debt',
+        notes: d.note ?? null,
+      },
+    })
+    for (const alloc of allocations) {
+      await tx.paymentAllocation.create({ data: { paymentId: writeOff.id, invoiceId: alloc.id, amount: alloc.amount.toFixed(2) } })
+      await recalcInvoice(tx, alloc.id)
+    }
+    await postSource(tx, business.id, 'PAYMENT', writeOff.id)
+  })
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'baddebt.writeoff',
+    entity: 'Party',
+    entityId: d.partyId,
+    summary: `Wrote off ₹${money(d.amount).toFixed(2)} owed by ${party.name} as a bad debt (${n} invoice${n === 1 ? '' : 's'})`,
+  })
+  revalidatePath('/receivables')
+  revalidatePath('/invoices')
+  return { status: 'success', message: `₹${money(d.amount).toFixed(2)} written off.` }
 }
 
 export async function deleteInvoiceAction(formData: FormData) {

@@ -8,7 +8,7 @@ export async function dayBook(businessId: string, day: Date) {
     prisma.creditNote.findMany({ where: { businessId, date: on }, include: { party: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.purchase.findMany({ where: { businessId, date: on }, include: { party: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.debitNote.findMany({ where: { businessId, date: on }, include: { party: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
-    prisma.payment.findMany({ where: { businessId, date: on }, include: { party: { select: { name: true } }, account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
+    prisma.payment.findMany({ where: { businessId, date: on, writeOff: false }, include: { party: { select: { name: true } }, account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.purchasePayment.findMany({ where: { businessId, date: on }, include: { party: { select: { name: true } }, account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.expense.findMany({ where: { businessId, date: on }, include: { account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.loanPayment.findMany({ where: { loan: { businessId }, date: on }, include: { loan: { select: { lenderName: true } }, account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
