@@ -201,6 +201,8 @@ export function PosTerminal({ business, customers }: Props) {
   const [mobileTab, setMobileTab] = useState<'items' | 'cart'>('items')
   const [partyId, setPartyId] = useState('')
   const [pickedName, setPickedName] = useState('') // name of a customer added from the picker
+  // A GST bill charges tax and uses the GST invoice series; a non-GST bill charges none
+  const [isGst, setIsGst] = useState(true)
 
   // Held bills: parked on this device so the counter can serve the next customer
   interface HeldBill { id: string; label: string; partyId: string; partyName: string; lines: CartLine[]; savedAt: number }
@@ -254,7 +256,7 @@ export function PosTerminal({ business, customers }: Props) {
     unit: l.unit,
     rate: l.rate,
     discountPct: l.discountPct,
-    gstRatePct: l.gstRatePct,
+    gstRatePct: isGst ? l.gstRatePct : 0,
   }))
   const totals: InvoiceTotals = state.lines.length > 0
     ? computeInvoice(computeLines, interState)
@@ -275,7 +277,7 @@ export function PosTerminal({ business, customers }: Props) {
     const result = await completePOSSaleAction({
       partyId: partyId || undefined,
       placeOfSupplyState,
-      isGst: true,
+      isGst,
       lines: state.lines.map((l) => ({
         itemId: l.itemId,
         description: l.name,
@@ -284,7 +286,7 @@ export function PosTerminal({ business, customers }: Props) {
         unit: l.unit,
         rate: l.rate,
         discountPct: l.discountPct,
-        gstRatePct: l.gstRatePct,
+        gstRatePct: isGst ? l.gstRatePct : 0,
       })),
       tenders: state.tenders,
     })
@@ -315,7 +317,7 @@ export function PosTerminal({ business, customers }: Props) {
         id: result.invoiceId,
         number: result.invoiceNumber,
         date: new Date().toISOString(),
-        isGst: true,
+        isGst,
         isInterState: interState,
         partyName: partyId ? (customers.find((c) => c.id === partyId)?.name ?? (pickedName || null)) : null,
         subTotal: totals.subTotal.toFixed(2),
@@ -332,7 +334,7 @@ export function PosTerminal({ business, customers }: Props) {
           unit: l.unit,
           rate: String(l.rate),
           discountPct: String(l.discountPct),
-          gstRatePct: String(l.gstRatePct),
+          gstRatePct: String(isGst ? l.gstRatePct : 0),
           taxableValue: totals.lines[i]?.taxableValue.toFixed(2) ?? '0',
           cgstAmt: totals.lines[i]?.cgstAmt.toFixed(2) ?? '0',
           sgstAmt: totals.lines[i]?.sgstAmt.toFixed(2) ?? '0',
@@ -399,6 +401,16 @@ export function PosTerminal({ business, customers }: Props) {
           noneLabel="Walk-in customer"
           kind="CUSTOMER"
         />
+        <label className="flex min-h-[44px] items-center gap-2 rounded-md border border-line px-3 text-sm">
+          <input
+            type="checkbox"
+            checked={isGst}
+            onChange={(e) => setIsGst(e.target.checked)}
+            className="h-4 w-4 accent-brand"
+          />
+          <span className="font-medium">GST bill</span>
+          <span className="text-muted">{isGst ? 'Tax invoice with GST' : 'Plain bill, no GST'}</span>
+        </label>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -465,6 +477,7 @@ export function PosTerminal({ business, customers }: Props) {
             lines={state.lines}
             totals={totals}
             isInterState={interState}
+            isGst={isGst}
             onQtyChange={(key, qty) => dispatch({ type: 'SET_QTY', key, qty })}
             onRateChange={(key, rate) => dispatch({ type: 'SET_RATE', key, rate })}
             onDiscountChange={(key, pct) => dispatch({ type: 'SET_DISCOUNT', key, pct })}

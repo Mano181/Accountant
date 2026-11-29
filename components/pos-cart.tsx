@@ -10,6 +10,7 @@ interface Props {
   lines: CartLine[]
   totals: InvoiceTotals
   isInterState: boolean
+  isGst: boolean
   onQtyChange: (key: number, qty: number) => void
   onRateChange: (key: number, rate: number) => void
   onDiscountChange: (key: number, pct: number) => void
@@ -21,6 +22,7 @@ export function PosCart({
   lines,
   totals,
   isInterState,
+  isGst,
   onQtyChange,
   onRateChange,
   onDiscountChange,
@@ -85,7 +87,7 @@ export function PosCart({
           {totals.discountAmt.greaterThan(0) && (
             <TotalRow label="Discount" value={totals.discountAmt} negate />
           )}
-          {isInterState ? (
+          {!isGst ? null : isInterState ? (
             <TotalRow label={`IGST`} value={totals.igstAmt} />
           ) : (
             <>

@@ -130,7 +130,7 @@ export function PosReceipt({ data, onNewSale }: Props) {
           <div className="border-t border-dashed border-gray-400 my-2" />
 
           <div className="mb-2">
-            <div className="font-bold">{invoice.isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY'}</div>
+            <div className="font-bold">{invoice.isGst ? 'TAX INVOICE' : 'BILL'}</div>
             <div>No: {invoice.number}</div>
             <div>Date: {new Date(invoice.date).toLocaleDateString('en-IN')}</div>
             {invoice.partyName && <div>Customer: {invoice.partyName}</div>}
@@ -271,7 +271,7 @@ function buildEscPos(data: POSReceiptData, W: number): Uint8Array {
 
   doc.append(CMD.ALIGN_LEFT)
     .divider('-', W)
-    .line(invoice.isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY')
+    .line(invoice.isGst ? 'TAX INVOICE' : 'BILL')
     .line(`No: ${invoice.number}`)
     .line(`Date: ${new Date(invoice.date).toLocaleDateString('en-IN')}`)
 
