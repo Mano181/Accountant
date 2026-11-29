@@ -45,6 +45,8 @@ export interface InvoiceDefaultValues {
 }
 
 interface InvoiceFormProps {
+  /** The sale order this invoice bills; the order's progress follows the invoice. */
+  saleOrderId?: string
   /** Show a "Save & new" button (create screens only). */
   saveAndNew?: boolean
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -111,7 +113,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ saveAndNew, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -277,6 +279,7 @@ export function InvoiceForm({ saveAndNew, action, parties, items, businessStateC
         lines: fd.get('lines') as string,
         notes: (fd.get('notes') as string) || undefined,
         ewayBillNo: (fd.get('ewayBillNo') as string) || undefined,
+        saleOrderId: (fd.get('saleOrderId') as string) || undefined,
         businessId,
         clientId: draftId, // idempotency key: a retried sync can't create a duplicate
       },
@@ -326,6 +329,7 @@ export function InvoiceForm({ saveAndNew, action, parties, items, businessStateC
 
       <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
       <input type="hidden" name="isGst" value={isGst ? 'true' : 'false'} />
+      {saleOrderId && <input type="hidden" name="saleOrderId" value={saleOrderId} />}
 
       {/* Details card */}
       <Card className="p-5">

@@ -14,6 +14,7 @@ import { checkOwnership } from '@/lib/guards'
 import { estimateSchema } from '@/lib/schemas/estimate'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState } from '@/lib/gst'
+import { nextDocumentNumber } from '@/lib/numbering'
 
 export async function createEstimateAction(
   _prev: ActionState,
@@ -218,6 +219,7 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
         isGst: estimate.isGst,
         notes: estimate.notes ?? undefined,
         clientId: undefined,
+        saleOrderId: undefined,
         lines: estimate.lines.map((l) => ({
           itemId: l.itemId ?? undefined,
           description: l.description,
@@ -256,6 +258,78 @@ export async function convertEstimateToInvoiceAction(formData: FormData) {
   revalidatePath('/invoices')
   revalidatePath('/items')
   redirect(`/invoices/${invoiceId}?success=invoice-created`)
+}
+
+/** The customer accepted the estimate and wants it delivered later: it becomes a sale order. */
+export async function convertEstimateToSaleOrderAction(formData: FormData) {
+  const { business, userId } = await requireBusiness()
+  const estimateId = formData.get('estimateId') as string
+
+  const estimate = await prisma.estimate.findFirst({
+    where: { id: estimateId, businessId: business.id },
+    include: { lines: { orderBy: { id: 'asc' } } },
+  })
+  if (!estimate) redirect('/estimates')
+  if (estimate.status === 'ACCEPTED') redirect(`/estimates/${estimateId}?error=already-converted`)
+
+  // Claim the estimate first, so a double click or a second tab can't convert it twice
+  const claimed = await prisma.estimate.updateMany({
+    where: { id: estimateId, businessId: business.id, status: { not: 'ACCEPTED' } },
+    data: { status: 'ACCEPTED' },
+  })
+  if (claimed.count === 0) redirect(`/estimates/${estimateId}?error=already-converted`)
+
+  let orderId = ''
+  try {
+    const today = todayIST()
+    orderId = await prisma.$transaction(async (tx) => {
+      const number = await nextDocumentNumber(tx, { businessId: business.id, series: 'SALE_ORDER', prefix: 'SO-', date: today })
+      const order = await tx.saleOrder.create({
+        data: {
+          businessId: business.id,
+          partyId: estimate.partyId,
+          number,
+          date: today,
+          isGst: estimate.isGst,
+          isInterState: estimate.isInterState,
+          notes: estimate.notes,
+          subTotal: estimate.subTotal.toString(),
+          discountAmt: estimate.discountAmt.toString(),
+          cgstAmt: estimate.cgstAmt.toString(),
+          sgstAmt: estimate.sgstAmt.toString(),
+          igstAmt: estimate.igstAmt.toString(),
+          roundOff: estimate.roundOff.toString(),
+          total: estimate.total.toString(),
+          lines: {
+            create: estimate.lines.map((l) => ({
+              itemId: l.itemId,
+              description: l.description,
+              hsnCode: l.hsnCode,
+              qty: l.qty.toString(),
+              unit: l.unit,
+              rate: l.rate.toString(),
+              discountPct: l.discountPct.toString(),
+              gstRatePct: l.gstRatePct.toString(),
+              taxableValue: l.taxableValue.toString(),
+              cgstAmt: l.cgstAmt.toString(),
+              sgstAmt: l.sgstAmt.toString(),
+              igstAmt: l.igstAmt.toString(),
+              lineTotal: l.lineTotal.toString(),
+            })),
+          },
+        },
+      })
+      return order.id
+    })
+  } catch (err) {
+    await prisma.estimate.updateMany({ where: { id: estimateId, businessId: business.id }, data: { status: estimate.status } })
+    throw err
+  }
+
+  await audit({ businessId: business.id, userId, action: 'estimate.convert', entity: 'Estimate', entityId: estimateId, summary: `Converted estimate ${estimate.number} to a sale order` })
+  revalidatePath('/estimates')
+  revalidatePath('/sale-orders')
+  redirect(`/sale-orders/${orderId}?success=order-created`)
 }
 
 export async function deleteEstimateAction(formData: FormData) {

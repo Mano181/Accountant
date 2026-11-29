@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 
-export type DocumentSeries = 'INVOICE' | 'NONGST' | 'CREDIT_NOTE' | 'DEBIT_NOTE'
+export type DocumentSeries = 'INVOICE' | 'NONGST' | 'CREDIT_NOTE' | 'DEBIT_NOTE' | 'SALE_ORDER' | 'PURCHASE_ORDER'
 
 /** GST rule 46: a document number is at most 16 characters (letters, digits, "/" and "-"). */
 export const MAX_DOCUMENT_NUMBER_LENGTH = 16

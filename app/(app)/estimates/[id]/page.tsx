@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { deleteEstimateAction, convertEstimateToInvoiceAction } from '../actions'
+import { deleteEstimateAction, convertEstimateToInvoiceAction, convertEstimateToSaleOrderAction } from '../actions'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
   PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, FormError,
@@ -56,7 +56,7 @@ export default async function EstimateDetailPage(
       />
 
       {error === 'already-converted' && (
-        <FormError message="This estimate has already been converted to an invoice." />
+        <FormError message="This estimate has already been converted to an invoice or a sale order." />
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -167,6 +167,24 @@ export default async function EstimateDetailPage(
                   className="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors bg-brand text-white hover:bg-brand/90 h-9 px-3"
                 >
                   Convert to invoice
+                </button>
+              </form>
+            </Card>
+          )}
+
+          {estimate.status !== 'ACCEPTED' && (
+            <Card className="p-4">
+              <h3 className="mb-1 text-sm font-semibold">Convert to sale order</h3>
+              <p className="mb-3 text-xs text-muted">
+                For when the customer accepts but wants it delivered later. Creates a sale order you can bill in parts; nothing moves from stock until you invoice. The estimate will be marked as Accepted.
+              </p>
+              <form action={convertEstimateToSaleOrderAction}>
+                <input type="hidden" name="estimateId" value={id} />
+                <button
+                  type="submit"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-canvas"
+                >
+                  Convert to sale order
                 </button>
               </form>
             </Card>

@@ -39,6 +39,8 @@ export interface PurchaseDefaultValues {
 }
 
 interface PurchaseFormProps {
+  /** The purchase order this bill is received against; the order's progress follows the bill. */
+  purchaseOrderId?: string
   /** Show a "Save & new" button (create screens only). */
   saveAndNew?: boolean
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
@@ -75,7 +77,7 @@ function blankRow(): LineRow {
   }
 }
 
-export function PurchaseForm({ saveAndNew, action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
+export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -175,6 +177,7 @@ export function PurchaseForm({ saveAndNew, action, suppliers, items, businessSta
 
   return (
     <form ref={formRef} action={formAction} className="grid gap-5">
+      {purchaseOrderId && <input type="hidden" name="purchaseOrderId" value={purchaseOrderId} />}
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 

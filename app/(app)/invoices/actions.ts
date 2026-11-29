@@ -16,7 +16,8 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
-import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
+import { createInvoiceCore, PeriodLockedError, OrderLinkError } from '@/lib/create-invoice'
+import { recalcSaleOrder } from '@/lib/orders'
 import { audit } from '@/lib/audit'
 import { partyOutstanding } from '@/lib/balances'
 import { periodLockError } from '@/lib/period'
@@ -63,7 +64,7 @@ export async function createInvoiceAction(
   try {
     created = await createInvoiceCore(d, business, { userId })
   } catch (err) {
-    if (err instanceof PeriodLockedError) return actionError(err.message)
+    if (err instanceof PeriodLockedError || err instanceof OrderLinkError) return actionError(err.message)
     throw err
   }
   const { invoiceId, warnings } = created
@@ -352,6 +353,7 @@ export async function deleteInvoiceAction(formData: FormData) {
       await recalcCreditNote(tx, cnId)
     }
     await postSource(tx, business.id, 'INVOICE', invoiceId)
+    if (invoice.saleOrderId) await recalcSaleOrder(tx, invoice.saleOrderId)
   })
 
   await audit({
@@ -555,6 +557,7 @@ export async function updateInvoiceAction(
     // Recalc amountPaid + status from existing allocations (capped at new total)
     await recalcInvoice(tx, invoiceId)
     await postSource(tx, business.id, 'INVOICE', invoiceId)
+    if (existing.saleOrderId) await recalcSaleOrder(tx, existing.saleOrderId)
   })
 
   await audit({

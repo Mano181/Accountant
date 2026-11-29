@@ -57,6 +57,34 @@ export default async function ItemsPage(
     prisma.item.count({ where: { businessId: business.id, stockQty: { lt: 0 } } }),
   ])
 
+  // Quantities on order: promised to customers and expected from suppliers, for the items on this page
+  const pageIds = items.map((i) => i.id)
+  const pendingBy = async (table: 'SaleOrderLine' | 'PurchaseOrderLine', parent: 'SaleOrder' | 'PurchaseOrder') => {
+    const rows = await prisma.$queryRawUnsafe<{ itemId: string; pending: string }[]>(
+      `SELECT l."itemId", SUM(l."qty" - l."fulfilledQty")::text AS pending
+       FROM "${table}" l JOIN "${parent}" o ON o."id" = l."orderId"
+       WHERE o."businessId" = $1 AND o."status"::text IN ('OPEN', 'PARTIAL') AND l."itemId" = ANY($2)
+       GROUP BY l."itemId"`,
+      business.id,
+      pageIds,
+    )
+    return new Map(rows.map((r) => [r.itemId, new Decimal(r.pending)]))
+  }
+  const [promised, expected] = pageIds.length
+    ? await Promise.all([pendingBy('SaleOrderLine', 'SaleOrder'), pendingBy('PurchaseOrderLine', 'PurchaseOrder')])
+    : [new Map<string, Decimal>(), new Map<string, Decimal>()]
+  const onOrder = (id: string, unit: string) => {
+    const owed = promised.get(id), coming = expected.get(id)
+    if (!owed?.greaterThan(0) && !coming?.greaterThan(0)) return null
+    return (
+      <span className="block text-xs text-muted">
+        {coming?.greaterThan(0) && <>{Number(coming)} {unit} coming</>}
+        {coming?.greaterThan(0) && owed?.greaterThan(0) && ' · '}
+        {owed?.greaterThan(0) && <>{Number(owed)} {unit} promised</>}
+      </span>
+    )
+  }
+
   const sortExtra: Record<string, string> = { ...(q && { q }), ...(stockFilter && { stock: stockFilter }), ...(category && { category }) }
 
   return (
@@ -157,6 +185,7 @@ export default async function ItemsPage(
                           ) : lowStock && (
                             <Badge tone="warning" className="ml-2">Low</Badge>
                           )}
+                          {onOrder(item.id, item.unit)}
                         </Td>
                       </tr>
                     )
@@ -181,6 +210,7 @@ export default async function ItemsPage(
                     <div className={`mt-0.5 text-xs ${stock.isNegative() ? 'font-medium text-danger' : lowStock ? 'font-medium text-warning' : 'text-muted'}`}>
                       {Number(item.stockQty)} {item.unit} in stock{stock.isNegative() ? ' — negative' : lowStock ? ' — low' : ''}
                     </div>
+                    {onOrder(item.id, item.unit)}
                   </Link>
                 )
               })}

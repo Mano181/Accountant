@@ -116,6 +116,8 @@ model Business {
   journalEntries   JournalEntry[]
   vouchers         Voucher[]
   fixedAssets      FixedAsset[]
+  saleOrders       SaleOrder[]
+  purchaseOrders   PurchaseOrder[]
 }
 
 model Membership {
@@ -166,6 +168,8 @@ model Party {
   estimates        Estimate[]
   creditNotes      CreditNote[]
   debitNotes       DebitNote[]
+  saleOrders       SaleOrder[]
+  purchaseOrders   PurchaseOrder[]
 
   @@index([businessId, name])
 }
@@ -229,10 +233,12 @@ model Invoice {
   clientId           String? // offline-draft UUID; makes sync retries idempotent
   createdById        String? // user who created it
   ewayBillNo         String? // e-way bill number, printed on the invoice
+  saleOrderId        String? // the order this bill was raised against
   createdAt          DateTime      @default(now())
 
   business          Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
   party             Party?                 @relation(fields: [partyId], references: [id])
+  saleOrder         SaleOrder?             @relation(fields: [saleOrderId], references: [id])
   lines             InvoiceLine[]
   allocations       PaymentAllocation[]
   creditAllocations CreditNoteAllocation[]
@@ -315,28 +321,30 @@ model PaymentAllocation {
 
 /// Goods bought from a supplier. Mirrors Invoice, but the money is owed by us.
 model Purchase {
-  id            String        @id @default(cuid())
-  businessId    String
-  partyId       String
-  billNo        String // the supplier's own bill number
-  date          DateTime
-  dueDate       DateTime?
-  isInterState  Boolean
-  subTotal      Decimal       @db.Decimal(14, 2)
-  cgstAmt       Decimal       @default(0) @db.Decimal(14, 2)
-  sgstAmt       Decimal       @default(0) @db.Decimal(14, 2)
-  igstAmt       Decimal       @default(0) @db.Decimal(14, 2)
-  roundOff      Decimal       @default(0) @db.Decimal(14, 2)
-  total         Decimal       @db.Decimal(14, 2)
-  amountPaid    Decimal       @default(0) @db.Decimal(14, 2)
-  status        InvoiceStatus @default(UNPAID)
-  notes         String?
-  createdById   String? // user who created it
-  reverseCharge Boolean       @default(false) // tax payable by us under reverse charge (GSTR-3B 3.1(d))
-  createdAt     DateTime      @default(now())
+  id              String        @id @default(cuid())
+  businessId      String
+  partyId         String
+  billNo          String // the supplier's own bill number
+  date            DateTime
+  dueDate         DateTime?
+  isInterState    Boolean
+  subTotal        Decimal       @db.Decimal(14, 2)
+  cgstAmt         Decimal       @default(0) @db.Decimal(14, 2)
+  sgstAmt         Decimal       @default(0) @db.Decimal(14, 2)
+  igstAmt         Decimal       @default(0) @db.Decimal(14, 2)
+  roundOff        Decimal       @default(0) @db.Decimal(14, 2)
+  total           Decimal       @db.Decimal(14, 2)
+  amountPaid      Decimal       @default(0) @db.Decimal(14, 2)
+  status          InvoiceStatus @default(UNPAID)
+  notes           String?
+  createdById     String? // user who created it
+  reverseCharge   Boolean       @default(false) // tax payable by us under reverse charge (GSTR-3B 3.1(d))
+  purchaseOrderId String? // the order this bill was received against
+  createdAt       DateTime      @default(now())
 
   business         Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   party            Party                       @relation(fields: [partyId], references: [id])
+  purchaseOrder    PurchaseOrder?              @relation(fields: [purchaseOrderId], references: [id])
   lines            PurchaseLine[]
   allocations      PurchasePaymentAllocation[]
   debitAllocations DebitNoteAllocation[]
@@ -925,4 +933,116 @@ model FixedAsset {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@index([businessId])
+}
+
+// ---------- Orders (a promise to sell or to buy: no stock, GST or books effect until a bill is made) ----------
+
+enum OrderStatus {
+  OPEN // nothing billed yet
+  PARTIAL // some of it billed
+  CLOSED // all of it billed
+  CANCELLED
+}
+
+model SaleOrder {
+  id           String      @id @default(cuid())
+  businessId   String
+  partyId      String
+  number       String
+  date         DateTime
+  expectedDate DateTime? // when the customer wants it
+  status       OrderStatus @default(OPEN)
+  isGst        Boolean     @default(true)
+  isInterState Boolean     @default(false)
+  notes        String?
+  subTotal     Decimal     @db.Decimal(14, 2)
+  discountAmt  Decimal     @default(0) @db.Decimal(14, 2)
+  cgstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  roundOff     Decimal     @default(0) @db.Decimal(14, 2)
+  total        Decimal     @db.Decimal(14, 2)
+  createdAt    DateTime    @default(now())
+
+  business Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party    Party           @relation(fields: [partyId], references: [id])
+  lines    SaleOrderLine[]
+  invoices Invoice[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model SaleOrderLine {
+  id           String  @id @default(cuid())
+  orderId      String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal @db.Decimal(14, 3)
+  fulfilledQty Decimal @default(0) @db.Decimal(14, 3) // billed so far, kept up to date from the bills
+  unit         String  @default("PCS")
+  rate         Decimal @db.Decimal(14, 2)
+  discountPct  Decimal @default(0) @db.Decimal(5, 2)
+  gstRatePct   Decimal @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal @db.Decimal(14, 2)
+  cgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal @db.Decimal(14, 2)
+
+  order SaleOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model PurchaseOrder {
+  id           String      @id @default(cuid())
+  businessId   String
+  partyId      String
+  number       String
+  date         DateTime
+  expectedDate DateTime? // when the supplier should deliver
+  status       OrderStatus @default(OPEN)
+  isInterState Boolean     @default(false)
+  notes        String?
+  subTotal     Decimal     @db.Decimal(14, 2)
+  cgstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal     @default(0) @db.Decimal(14, 2)
+  roundOff     Decimal     @default(0) @db.Decimal(14, 2)
+  total        Decimal     @db.Decimal(14, 2)
+  createdAt    DateTime    @default(now())
+
+  business  Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party     Party               @relation(fields: [partyId], references: [id])
+  lines     PurchaseOrderLine[]
+  purchases Purchase[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+}
+
+model PurchaseOrderLine {
+  id           String  @id @default(cuid())
+  orderId      String
+  itemId       String?
+  description  String
+  hsnCode      String?
+  qty          Decimal @db.Decimal(14, 3)
+  fulfilledQty Decimal @default(0) @db.Decimal(14, 3) // received so far, kept up to date from the bills
+  unit         String  @default("PCS")
+  rate         Decimal @db.Decimal(14, 2)
+  gstRatePct   Decimal @default(0) @db.Decimal(5, 2)
+  taxableValue Decimal @db.Decimal(14, 2)
+  cgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  sgstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  igstAmt      Decimal @default(0) @db.Decimal(14, 2)
+  lineTotal    Decimal @db.Decimal(14, 2)
+
+  order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }

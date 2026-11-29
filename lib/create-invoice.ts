@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { postSource } from '@/lib/ledger'
+import { recalcSaleOrder } from '@/lib/orders'
 import Decimal from 'decimal.js'
 import { prisma } from './db'
 import { moveStock, negativeStockWarning, type StockMoveResult } from './stock'
@@ -12,6 +13,9 @@ import { periodLockError } from './period'
 
 /** The invoice date falls in a period the owner has locked. */
 export class PeriodLockedError extends Error {}
+
+/** The sale order an invoice names can't be used: it isn't this business's, is finished, or belongs to another customer. */
+export class OrderLinkError extends Error {}
 
 export interface CreateInvoiceResult {
   invoiceId: string
@@ -54,6 +58,14 @@ export async function createInvoiceCore(
 
   try {
   await prisma.$transaction(async (tx) => {
+    if (d.saleOrderId) {
+      const order = await tx.saleOrder.findFirst({ where: { id: d.saleOrderId, businessId: business.id }, select: { status: true, partyId: true } })
+      if (!order) throw new OrderLinkError('That sale order no longer exists.')
+      if (order.status === 'CANCELLED') throw new OrderLinkError('That sale order is cancelled.')
+      if (order.status === 'CLOSED') throw new OrderLinkError('That sale order is already fully billed.')
+      if (order.partyId !== d.partyId) throw new OrderLinkError('That sale order belongs to a different customer.')
+    }
+
     // FY-wise series (INV/26-27/0001); the GST and non-GST bills have separate counters
     const prefixes = await tx.business.findUniqueOrThrow({
       where: { id: business.id },
@@ -89,6 +101,7 @@ export async function createInvoiceCore(
         status: 'UNPAID',
         notes: d.notes ?? null,
         ewayBillNo: d.ewayBillNo ?? null,
+        saleOrderId: d.saleOrderId ?? null,
         lines: {
           create: lines.map((line, i) => ({
             itemId: line.itemId ?? null,
@@ -126,6 +139,7 @@ export async function createInvoiceCore(
       )
     }
     await postSource(tx, business.id, 'INVOICE', invoice.id)
+    if (d.saleOrderId) await recalcSaleOrder(tx, d.saleOrderId)
   })
   } catch (err) {
     // A concurrent retry with the same clientId lost the race on the unique index.

@@ -38,6 +38,8 @@ export const purchaseSchema = z.object({
         .optional(),
     ),
   notes: optionalText(500),
+  /** The purchase order this bill is received against; the order's progress follows the bill. */
+  purchaseOrderId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
   /** The buyer pays the tax under reverse charge (GSTR-3B 3.1(d)). */
   reverseCharge: z
     .enum(['true', 'false'])

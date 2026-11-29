@@ -1,5 +1,6 @@
 'use server'
 
+import { recalcPurchaseOrder } from '@/lib/orders'
 import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -43,6 +44,14 @@ export async function createPurchaseAction(
   })
   if (!supplier) {
     return actionError('Select a valid supplier.', { partyId: 'Choose a supplier' })
+  }
+
+  if (d.purchaseOrderId) {
+    const order = await prisma.purchaseOrder.findFirst({ where: { id: d.purchaseOrderId, businessId: business.id }, select: { status: true, partyId: true } })
+    if (!order) return actionError('That purchase order no longer exists.')
+    if (order.status === 'CANCELLED') return actionError('That purchase order is cancelled.')
+    if (order.status === 'CLOSED') return actionError('That purchase order is already fully received.')
+    if (order.partyId !== d.partyId) return actionError('That purchase order belongs to a different supplier.')
   }
 
   const existing = await prisma.purchase.findFirst({
@@ -97,6 +106,7 @@ export async function createPurchaseAction(
         status: 'UNPAID',
         notes: d.notes ?? null,
         reverseCharge: d.reverseCharge,
+        purchaseOrderId: d.purchaseOrderId ?? null,
         lines: {
           create: d.lines.map((line, i) => ({
             itemId: line.itemId ?? null,
@@ -134,6 +144,7 @@ export async function createPurchaseAction(
       })
     }
     await postSource(tx, business.id, 'PURCHASE', purchase.id)
+    if (d.purchaseOrderId) await recalcPurchaseOrder(tx, d.purchaseOrderId)
   })
 
   await audit({
@@ -433,6 +444,7 @@ export async function updatePurchaseAction(
 
     await recalcPurchase(tx, purchaseId)
     await postSource(tx, business.id, 'PURCHASE', purchaseId)
+    if (existing.purchaseOrderId) await recalcPurchaseOrder(tx, existing.purchaseOrderId)
   })
 
   await audit({
@@ -498,6 +510,7 @@ export async function deletePurchaseAction(formData: FormData) {
       await recalcDebitNote(tx, dnId)
     }
     await postSource(tx, business.id, 'PURCHASE', purchaseId)
+    if (purchase.purchaseOrderId) await recalcPurchaseOrder(tx, purchase.purchaseOrderId)
   })
 
   await audit({

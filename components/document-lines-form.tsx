@@ -11,7 +11,7 @@ import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, He
 import { PartyPicker, type PickerParty } from './party-picker'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 
-export type DocumentKind = 'estimate' | 'credit-note' | 'debit-note'
+export type DocumentKind = 'estimate' | 'credit-note' | 'debit-note' | 'sale-order' | 'purchase-order'
 
 interface ItemOption {
   id: string
@@ -35,6 +35,7 @@ export interface DocumentDefaultValues {
   isGst: boolean
   reason?: string
   validUntil?: string
+  expectedDate?: string
   notes?: string
   lines: Omit<LineRow, 'key'>[]
 }
@@ -81,6 +82,8 @@ const KIND_LABELS: Record<DocumentKind, { partyLabel: string; dateLabel: string;
   estimate: { partyLabel: 'Customer', dateLabel: 'Estimate date', extraLabel: 'Valid until', submitLabel: 'Create estimate', saveLabel: 'Save estimate' },
   'credit-note': { partyLabel: 'Customer', dateLabel: 'Credit note date', extraLabel: 'Reason', submitLabel: 'Create credit note', saveLabel: 'Save credit note' },
   'debit-note': { partyLabel: 'Supplier', dateLabel: 'Debit note date', extraLabel: 'Reason', submitLabel: 'Create debit note', saveLabel: 'Save debit note' },
+  'sale-order': { partyLabel: 'Customer', dateLabel: 'Order date', extraLabel: 'Expected by', submitLabel: 'Create order', saveLabel: 'Save order' },
+  'purchase-order': { partyLabel: 'Supplier', dateLabel: 'Order date', extraLabel: 'Expected by', submitLabel: 'Create order', saveLabel: 'Save order' },
 }
 
 export function DocumentLinesForm({ kind, action, parties, items, businessStateCode, today, defaultValues }: DocumentLinesFormProps) {
@@ -96,7 +99,9 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
   const [isGst, setIsGst] = useState(defaultValues?.isGst ?? true)
 
   const interState = isInterState(businessStateCode, placeOfSupply)
-  const hasDiscount = kind === 'estimate'
+  const hasDiscount = kind === 'estimate' || kind === 'sale-order'
+  const isPurchaseOrder = kind === 'purchase-order'
+  const isOrder = kind === 'sale-order' || isPurchaseOrder
   const labels = KIND_LABELS[kind]
 
   const filledLines = lines.filter((l) => l.description.trim() !== '' && l.rate !== '')
@@ -164,7 +169,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
-      <input type="hidden" name="isGst" value={isGst ? 'true' : 'false'} />
+      <input type="hidden" name="isGst" value={isGst || isPurchaseOrder ? 'true' : 'false'} />
 
       <Card className="p-5">
         <div className="grid gap-4">
@@ -174,29 +179,37 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
               parties={parties}
               value={partyId}
               onChange={handlePartyChange}
-              kind={kind === 'debit-note' ? 'SUPPLIER' : 'CUSTOMER'}
+              kind={kind === 'debit-note' || isPurchaseOrder ? 'SUPPLIER' : 'CUSTOMER'}
               required
             />
           </Field>
 
-          <Field label={<>Place of supply<HelpHint text="The state where the goods are delivered or the service is used. If it differs from your state, IGST applies instead of CGST + SGST." /></>} htmlFor="placeOfSupplyState" error={errors?.placeOfSupplyState} hint={taxHint}>
-            <Select
-              id="placeOfSupplyState"
-              name="placeOfSupplyState"
-              value={placeOfSupply}
-              onChange={(e) => setPlaceOfSupply(e.target.value)}
-            >
-              {GST_STATES.map((s) => (
-                <option key={s.code} value={s.code}>{s.code} - {s.name}</option>
-              ))}
-            </Select>
-          </Field>
+          {isPurchaseOrder ? (
+            <input type="hidden" name="placeOfSupplyState" value={placeOfSupply} />
+          ) : (
+            <Field label={<>Place of supply<HelpHint text="The state where the goods are delivered or the service is used. If it differs from your state, IGST applies instead of CGST + SGST." /></>} htmlFor="placeOfSupplyState" error={errors?.placeOfSupplyState} hint={taxHint}>
+              <Select
+                id="placeOfSupplyState"
+                name="placeOfSupplyState"
+                value={placeOfSupply}
+                onChange={(e) => setPlaceOfSupply(e.target.value)}
+              >
+                {GST_STATES.map((s) => (
+                  <option key={s.code} value={s.code}>{s.code} - {s.name}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <Field label={labels.dateLabel} htmlFor="date" error={errors?.date} required>
               <Input id="date" name="date" type="date" defaultValue={defaultValues?.date ?? today} required />
             </Field>
-            {kind === 'estimate' ? (
+            {isOrder ? (
+              <Field label="Expected by" htmlFor="expectedDate" error={errors?.expectedDate} hint="Optional.">
+                <Input id="expectedDate" name="expectedDate" type="date" defaultValue={defaultValues?.expectedDate ?? ''} />
+              </Field>
+            ) : kind === 'estimate' ? (
               <Field label="Valid until" htmlFor="validUntil" error={errors?.validUntil} hint="Optional.">
                 <Input id="validUntil" name="validUntil" type="date" defaultValue={defaultValues?.validUntil ?? ''} />
               </Field>
@@ -207,7 +220,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
             )}
           </div>
 
-          <label className="flex items-center gap-2 text-sm">
+          {!isPurchaseOrder && <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={isGst}
@@ -218,7 +231,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
             <span className="text-muted">
               {isGst ? `Tax shown as ${interState ? 'IGST' : 'CGST + SGST'} for ${stateLabel(placeOfSupply)}.` : 'No GST.'}
             </span>
-          </label>
+          </label>}
         </div>
       </Card>
 

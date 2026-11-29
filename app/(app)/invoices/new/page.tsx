@@ -5,14 +5,25 @@ import { formatINR } from '@/lib/gst'
 import { createInvoiceAction } from '../actions'
 import { InvoiceForm } from '@/components/invoice-form'
 import { PageHeader } from '@/components/ui'
+import { redirect } from 'next/navigation'
+import Decimal from 'decimal.js'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
-export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string }> }) {
-  const { from } = await props.searchParams
+export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string }> }) {
+  const { from, order: orderId } = await props.searchParams
   const { business } = await requireBusiness()
+
+  // ?order=<sale order id> bills what the order still has pending
+  const order = orderId
+    ? await prisma.saleOrder.findFirst({
+        where: { id: orderId, businessId: business.id },
+        include: { lines: { orderBy: { id: 'asc' } }, party: { select: { stateCode: true } } },
+      })
+    : null
+  if (orderId && (!order || order.status === 'CANCELLED' || order.status === 'CLOSED')) redirect(order ? `/sale-orders/${order.id}` : '/sale-orders')
 
   // ?from=<invoice id> starts a new invoice from an existing one (lines, customer, notes); dates and payments start fresh
   const source = from
@@ -52,9 +63,13 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
 
   return (
     <div>
-      <PageHeader title="New invoice" description={source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined} />
+      <PageHeader
+        title="New invoice"
+        description={order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}
+      />
       <InvoiceForm
-        saveAndNew
+        saveAndNew={!order}
+        saleOrderId={order?.id}
         action={createInvoiceAction}
         parties={customers.map((p) => ({
           id: p.id,
@@ -80,7 +95,29 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
         today={today}
         partyOutstanding={partyOutstandingRecord}
         defaultPaymentTermsDays={business.defaultPaymentTermsDays}
-        defaultValues={source ? {
+        defaultValues={order ? {
+          partyId: order.partyId,
+          date: today,
+          dueDate,
+          placeOfSupplyState: order.party.stateCode ?? business.stateCode,
+          isGst: order.isGst,
+          ewayBillNo: '',
+          notes: order.notes ?? '',
+          // Only what is still pending, at the order's own rates
+          lines: order.lines
+            .map((l) => ({ l, pending: Decimal.max(new Decimal(l.qty.toString()).minus(l.fulfilledQty.toString()), 0) }))
+            .filter(({ pending }) => pending.greaterThan(0))
+            .map(({ l, pending }) => ({
+              itemId: l.itemId ?? '',
+              description: l.description,
+              hsnCode: l.hsnCode ?? '',
+              qty: pending.toString(),
+              unit: l.unit,
+              rate: String(l.rate),
+              discountPct: String(l.discountPct),
+              gstRatePct: String(l.gstRatePct),
+            })),
+        } : source ? {
           partyId: source.partyId ?? '',
           date: today,
           dueDate,

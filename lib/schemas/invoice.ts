@@ -54,6 +54,8 @@ export const invoiceSchema = z.object({
     .transform((v) => (v === '' ? undefined : v))
     .optional()
     .pipe(z.string().regex(/^\d{12}$/, 'An e-way bill number has 12 digits').optional()),
+  /** The sale order this invoice is raised against; the order's progress follows the invoice. */
+  saleOrderId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
   /** Offline-draft UUID, so a retried sync returns the same invoice instead of a duplicate. */
   clientId: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   lines: z

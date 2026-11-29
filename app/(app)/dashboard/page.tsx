@@ -126,6 +126,12 @@ export default async function DashboardPage() {
     }),
   ])
 
+  // Orders still to bill or to receive (they change nothing in the books until a bill is made)
+  const [saleOrdersOpen, purchaseOrdersOpen] = await Promise.all([
+    prisma.saleOrder.count({ where: { businessId: business.id, status: { in: ['OPEN', 'PARTIAL'] } } }),
+    prisma.purchaseOrder.count({ where: { businessId: business.id, status: { in: ['OPEN', 'PARTIAL'] } } }),
+  ])
+
   // Money in hand and this month's profit: owner only, so staff don't pay for these queries
   const [balances, monthPL] = isOwner(role)
     ? await Promise.all([accountBalances(business.id), profitAndLoss(business.id, monthStart, monthEnd)])
@@ -160,6 +166,8 @@ export default async function DashboardPage() {
     ] : []),
     ...(monthPL ? [{ label: `Profit · ${monthLabel}`, value: `₹${formatINR(monthPL.netProfit)}`, href: '/reports/pl', danger: monthPL.netProfit.isNegative() }] : []),
     { label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses', ownerOnly: true },
+    ...(saleOrdersOpen > 0 ? [{ label: 'Sale orders to bill', value: String(saleOrdersOpen), href: '/sale-orders?status=OPEN' }] : []),
+    ...(purchaseOrdersOpen > 0 ? [{ label: 'Purchase orders to receive', value: String(purchaseOrdersOpen), href: '/purchase-orders?status=OPEN' }] : []),
     { label: 'Total receivable', value: `₹${formatINR(receivable)}`, href: '/receivables', danger: overdueCustomers.length > 0 },
     { label: 'You owe suppliers', value: `₹${formatINR(payable)}`, href: '/payables', danger: overdueSuppliers > 0 },
     { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans', ownerOnly: true },

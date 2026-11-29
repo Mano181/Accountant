@@ -13,6 +13,8 @@ import {
   Receipt,
   Settings,
   ClipboardList,
+  ClipboardCheck,
+  Truck,
   FileMinus,
   FilePlus,
   Landmark,
@@ -67,6 +69,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Invoices', href: '/invoices', icon: FileText },
       { label: 'Estimates', href: '/estimates', icon: ClipboardList },
+      { label: 'Sale orders', href: '/sale-orders', icon: ClipboardCheck },
       { label: 'Sales returns', href: '/credit-notes', icon: FileMinus },
       { label: 'Customer dues', href: '/receivables', icon: ArrowDownToLine },
       { label: 'Money in', href: '/payments', icon: CreditCard },
@@ -76,6 +79,7 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
     label: 'Purchases',
     items: [
       { label: 'Purchases', href: '/purchases', icon: ShoppingCart },
+      { label: 'Purchase orders', href: '/purchase-orders', icon: Truck },
       { label: 'Purchase returns', href: '/debit-notes', icon: FilePlus },
       { label: 'Supplier dues', href: '/payables', icon: ArrowUpFromLine },
       { label: 'Money out', href: '/payment-outs', icon: Banknote },

@@ -3,14 +3,22 @@ import { prisma } from '@/lib/db'
 import { createPurchaseAction } from '@/app/(app)/purchases/actions'
 import { PurchaseForm } from '@/components/purchase-form'
 import { PageHeader, Card, EmptyState, LinkButton } from '@/components/ui'
+import { redirect } from 'next/navigation'
+import Decimal from 'decimal.js'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New purchase — Accountant' }
 
-export default async function NewPurchasePage(props: { searchParams: Promise<{ from?: string }> }) {
-  const { from } = await props.searchParams
+export default async function NewPurchasePage(props: { searchParams: Promise<{ from?: string; order?: string }> }) {
+  const { from, order: orderId } = await props.searchParams
   const { business, role } = await requireBusiness()
+
+  // ?order=<purchase order id> records the bill for what is still on order
+  const order = orderId
+    ? await prisma.purchaseOrder.findFirst({ where: { id: orderId, businessId: business.id }, include: { lines: { orderBy: { id: 'asc' } } } })
+    : null
+  if (orderId && (!order || order.status === 'CANCELLED' || order.status === 'CLOSED')) redirect(order ? `/purchase-orders/${order.id}` : '/purchase-orders')
 
   // ?from=<purchase id> copies the lines and supplier; the supplier's bill number and dates start fresh
   const source = from
@@ -35,7 +43,7 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
     <div className="grid gap-6">
       <PageHeader
         title="New purchase"
-        description="Record goods you bought from a supplier."
+        description={order ? `Receiving purchase order ${order.number}. Change a quantity to record only part of it.` : 'Record goods you bought from a supplier.'}
         action={<LinkButton href="/purchases" variant="secondary">Back</LinkButton>}
       />
 
@@ -49,7 +57,8 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
         </Card>
       ) : (
         <PurchaseForm
-          saveAndNew
+          saveAndNew={!order}
+          purchaseOrderId={order?.id}
           action={createPurchaseAction}
           suppliers={suppliers}
           items={items.map((i) => ({
@@ -65,7 +74,27 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
           }))}
           businessStateCode={business.stateCode}
           today={today}
-          defaultValues={source ? {
+          defaultValues={order ? {
+            partyId: order.partyId,
+            billNo: '',
+            date: today,
+            dueDate: '',
+            notes: order.notes ?? '',
+            reverseCharge: false,
+            // Only what is still on order, at the order's rates
+            lines: order.lines
+              .map((l) => ({ l, pending: Decimal.max(new Decimal(l.qty.toString()).minus(l.fulfilledQty.toString()), 0) }))
+              .filter(({ pending }) => pending.greaterThan(0))
+              .map(({ l, pending }) => ({
+                itemId: l.itemId ?? '',
+                description: l.description,
+                hsnCode: l.hsnCode ?? '',
+                qty: pending.toString(),
+                unit: l.unit,
+                rate: role === 'STAFF' ? '' : String(l.rate),
+                gstRatePct: String(l.gstRatePct),
+              })),
+          } : source ? {
             partyId: source.partyId,
             billNo: '',
             date: today,
