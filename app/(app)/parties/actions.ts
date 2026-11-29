@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, postSources, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -27,20 +28,23 @@ export async function createPartyAction(
   }
 
   const d = parsed.data
-  await prisma.party.create({
-    data: {
-      businessId: business.id,
-      type: d.type,
-      name: d.name,
-      phone: d.phone ?? null,
-      email: d.email ?? null,
-      gstin: d.gstin?.toUpperCase() ?? null,
-      stateCode: d.stateCode ?? null,
-      billingAddress: d.billingAddress ?? null,
-      openingBalance: String(d.openingBalance),
-      priceLevel: d.priceLevel,
-      creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
-    },
+  await prisma.$transaction(async (tx) => {
+    const party = await tx.party.create({
+      data: {
+        businessId: business.id,
+        type: d.type,
+        name: d.name,
+        phone: d.phone ?? null,
+        email: d.email ?? null,
+        gstin: d.gstin?.toUpperCase() ?? null,
+        stateCode: d.stateCode ?? null,
+        billingAddress: d.billingAddress ?? null,
+        openingBalance: String(d.openingBalance),
+        priceLevel: d.priceLevel,
+        creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
+      },
+    })
+    await postSource(tx, business.id, 'PARTY_OPEN', party.id)
   })
 
   await audit({
@@ -73,20 +77,33 @@ export async function updatePartyAction(
   }
 
   const d = parsed.data
-  const result = await prisma.party.updateMany({
-    where: { id: partyId, businessId: business.id },
-    data: {
-      type: d.type,
-      name: d.name,
-      phone: d.phone ?? null,
-      email: d.email ?? null,
-      gstin: d.gstin?.toUpperCase() ?? null,
-      stateCode: d.stateCode ?? null,
-      billingAddress: d.billingAddress ?? null,
-      openingBalance: String(d.openingBalance),
-      priceLevel: d.priceLevel,
-      creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.party.updateMany({
+      where: { id: partyId, businessId: business.id },
+      data: {
+        type: d.type,
+        name: d.name,
+        phone: d.phone ?? null,
+        email: d.email ?? null,
+        gstin: d.gstin?.toUpperCase() ?? null,
+        stateCode: d.stateCode ?? null,
+        billingAddress: d.billingAddress ?? null,
+        openingBalance: String(d.openingBalance),
+        priceLevel: d.priceLevel,
+        creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
+      },
+    })
+    if (updated.count > 0) {
+      await postSource(tx, business.id, 'PARTY_OPEN', partyId)
+      // Whether a supplier's GST can be claimed depends on its GSTIN, so its bills are posted again
+      const [purchases, debitNotes] = await Promise.all([
+        tx.purchase.findMany({ where: { partyId, businessId: business.id }, select: { id: true } }),
+        tx.debitNote.findMany({ where: { partyId, businessId: business.id }, select: { id: true } }),
+      ])
+      await postSources(tx, business.id, 'PURCHASE', purchases.map((p) => p.id))
+      await postSources(tx, business.id, 'DEBIT_NOTE', debitNotes.map((p) => p.id))
+    }
+    return updated
   })
 
   if (result.count === 0) {
@@ -125,7 +142,10 @@ export async function deletePartyAction(formData: FormData) {
     redirect(`/parties/${partyId}?error=has-invoices`)
   }
 
-  await prisma.party.deleteMany({ where: { id: partyId, businessId: business.id } })
+  await prisma.$transaction(async (tx) => {
+    await tx.party.deleteMany({ where: { id: partyId, businessId: business.id } })
+    await removeSource(tx, business.id, 'PARTY_OPEN', partyId)
+  })
   await audit({
     businessId: business.id,
     userId,
@@ -218,7 +238,8 @@ export async function importPartiesAction(_prev: ImportState, formData: FormData
     return true
   })
 
-  await prisma.party.createMany({
+  await prisma.$transaction(async (tx) => {
+  await tx.party.createMany({
     data: toCreate.map(({ data: d }) => ({
       businessId: business.id,
       type: d.type,
@@ -233,6 +254,13 @@ export async function importPartiesAction(_prev: ImportState, formData: FormData
       creditLimit: d.creditLimit != null ? String(d.creditLimit) : null,
     })),
   })
+  // createMany returns no ids: post the opening balances of the parties just added
+  const withOpening = toCreate.filter(({ data: d }) => Number(d.openingBalance) !== 0).map(({ data: d }) => d.name)
+  if (withOpening.length > 0) {
+    const created = await tx.party.findMany({ where: { businessId: business.id, name: { in: withOpening } }, select: { id: true } })
+    await postSources(tx, business.id, 'PARTY_OPEN', created.map((p) => p.id))
+  }
+  }, { timeout: 120_000 })
 
   await audit({
     businessId: business.id,

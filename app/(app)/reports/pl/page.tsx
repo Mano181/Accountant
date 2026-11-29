@@ -128,6 +128,15 @@ export default async function PLPage(
                 <Td numeric>−₹{formatINR(pl.ineligibleGst)}</Td>
               </tr>
             )}
+            {!pl.otherPurchaseCosts.isZero() && (
+              <tr className="hover:bg-canvas">
+                <Td>
+                  Purchases not held as stock
+                  <span className="block text-xs text-muted">Bill lines with no item, so they are a cost of the period.</span>
+                </Td>
+                <Td numeric>−₹{formatINR(pl.otherPurchaseCosts)}</Td>
+              </tr>
+            )}
             {!pl.stockCorrections.isZero() && (
               <tr className="hover:bg-canvas">
                 <Td>

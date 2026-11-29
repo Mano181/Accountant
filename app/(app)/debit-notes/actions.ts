@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
@@ -110,6 +111,7 @@ export async function createDebitNoteAction(
         refId: debitNote.id,
       })
     }
+    await postSource(tx, business.id, 'DEBIT_NOTE', debitNote.id)
   })
 
   await audit({
@@ -228,6 +230,7 @@ export async function updateDebitNoteAction(
 
     // Recompute amountApplied from existing allocations
     await recalcDebitNote(tx, debitNoteId)
+    await postSource(tx, business.id, 'DEBIT_NOTE', debitNoteId)
   })
 
   await audit({
@@ -368,6 +371,7 @@ export async function deleteDebitNoteAction(formData: FormData) {
     })
 
     await tx.debitNote.delete({ where: { id: debitNoteId } })
+    await removeSource(tx, business.id, 'DEBIT_NOTE', debitNoteId)
 
     for (const purchaseId of affectedPurchaseIds) {
       await recalcPurchase(tx, purchaseId)

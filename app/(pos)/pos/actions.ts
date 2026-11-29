@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
@@ -152,11 +153,13 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
             amount: allocAmt.toFixed(2),
           },
         })
+        await postSource(tx, business.id, 'PAYMENT', payment.id)
         remaining = remaining.minus(allocAmt)
       }
 
       // Recalc to ensure amountPaid + status are correct
       await recalcInvoice(tx, invoice.id)
+      await postSource(tx, business.id, 'INVOICE', invoice.id)
   })
 
   revalidatePath('/invoices')

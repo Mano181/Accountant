@@ -35,6 +35,7 @@ const { csvCell } = await import('@/lib/csv')
 const { todayIST, istMonthRange } = await import('@/lib/dates')
 const { computeGstr3b } = await import('@/lib/gstr3b')
 const { balanceSheet } = await import('@/lib/reports')
+const { rebuildLedger } = await import('@/lib/ledger')
 const invoiceCsv = await import('@/app/api/invoices/csv/route')
 const purchaseCsv = await import('@/app/api/purchases/csv/route')
 const expenseCsv = await import('@/app/api/expenses/csv/route')
@@ -298,16 +299,21 @@ describe('1e reports and dates', () => {
   })
 
   it('balance sheet: customer advances are a liability, supplier advances an asset', async () => {
+    const till = (await prisma.moneyAccount.create({ data: { businessId: otherBizId, name: 'Cash', type: 'CASH' } })).id
     const adv = (await prisma.party.create({ data: { businessId: otherBizId, name: 'Adv cust', type: 'CUSTOMER' } })).id
-    await prisma.payment.create({ data: { businessId: otherBizId, partyId: adv, date: new Date('2023-01-01T00:00:00Z'), amount: '700', mode: 'CASH' } })
+    await prisma.payment.create({ data: { businessId: otherBizId, partyId: adv, date: new Date('2023-01-01T00:00:00Z'), amount: '700', mode: 'CASH', accountId: till } })
     const sup = (await prisma.party.create({ data: { businessId: otherBizId, name: 'Adv supp', type: 'SUPPLIER' } })).id
-    await prisma.purchasePayment.create({ data: { businessId: otherBizId, partyId: sup, date: new Date('2023-01-01T00:00:00Z'), amount: '300', mode: 'CASH' } })
+    await prisma.purchasePayment.create({ data: { businessId: otherBizId, partyId: sup, date: new Date('2023-01-01T00:00:00Z'), amount: '300', mode: 'CASH', accountId: till } })
+    await rebuildLedger(otherBizId) // these rows were written straight to the database, not through an action
     const bs = await balanceSheet(otherBizId, new Date('2024-01-01T00:00:00Z'))
     expect(Number(bs.customerAdvances)).toBe(700)
     expect(Number(bs.supplierAdvances)).toBe(300)
-    // customer advance → liabilities side; supplier advance → assets side, counted once each
+    // customer advance → liabilities side; supplier advance → assets side, counted once each.
+    // The cash really moved (700 in, 300 out), so the till holds 400 and the sheet still balances.
     expect(Number(bs.totalLiabilities)).toBe(700)
-    expect(Number(bs.totalAssets)).toBe(300)
+    expect(Number(bs.cash)).toBe(400)
+    expect(Number(bs.totalAssets)).toBe(700)
+    expect(bs.balanced).toBe(true)
   })
 })
 

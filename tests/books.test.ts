@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import Decimal from 'decimal.js'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: () => {}, revalidateTag: () => {} }))
@@ -25,12 +26,18 @@ const cn = await import('@/app/(app)/credit-notes/actions')
 const dn = await import('@/app/(app)/debit-notes/actions')
 const items = await import('@/app/(app)/items/actions')
 const { balanceSheet, profitAndLoss } = await import('@/lib/reports')
+const { legacyBalanceSheet, legacyProfitAndLoss } = await import('@/lib/reports-legacy')
+const { rebuildLedger, verifyLedger, postSource } = await import('@/lib/ledger')
+const { trialBalance, partyBalances } = await import('@/lib/ledger-reports')
+const { partyOutstanding } = await import('@/lib/balances')
 
 const idle = { status: 'idle' } as const
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
   try { return await fn() } catch (e) { if (e instanceof Error && e.message === 'NEXT_REDIRECT') return undefined; throw e }
 }
 const num = (d: { toString(): string } | null) => Number(d?.toString() ?? 0)
+// Records the tests write straight to the database, which the app's actions would have posted
+const post = (type: Parameters<typeof postSource>[2], id: string) => prisma.$transaction((tx) => postSource(tx, bizId, type, id))
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f }
 
 let bizId = '', cash = '', bank = ''
@@ -50,6 +57,8 @@ beforeAll(async () => {
   custB = (await prisma.party.create({ data: { businessId: bizId, name: 'Cust B', type: 'CUSTOMER', stateCode: '27', gstin: '27AAPFU0939F1ZV' } })).id
   suppS = (await prisma.party.create({ data: { businessId: bizId, name: 'Supp S', type: 'SUPPLIER', stateCode: '33', gstin: '33AAAAA0000A1Z9', openingBalance: '3000' } })).id
   suppU = (await prisma.party.create({ data: { businessId: bizId, name: 'Supp U', type: 'SUPPLIER', stateCode: '33' } })).id
+  for (const id of [cash, bank]) await post('MONEY_OPEN', id)
+  for (const id of [custA, custB, suppS, suppU]) await post('PARTY_OPEN', id)
   // Opening stock: 10 units at cost 100
   await run(() => items.createItemAction(idle, form({ name: 'X', hsnCode: '8414', barcode: '', unit: 'PCS', salePrice: '200', purchasePrice: '100', gstRatePct: '18', openingStock: '10', lowStockAt: '' })))
   itemX = (await prisma.item.findFirstOrThrow({ where: { businessId: bizId, name: 'X' } })).id
@@ -111,8 +120,11 @@ describe('the books balance', () => {
     await run(() => exp.createExpenseAction(idle, form({ date: D(11), category: 'GST payment', amount: '200', mode: 'BANK' })))
 
     const loan = await prisma.loan.create({ data: { businessId: bizId, accountId: bank, number: 'L-1', lenderName: 'Bank X', principalAmt: '20000', interestRate: '10', disbursalDate: new Date(`${D(8)}T00:00:00Z`) } })
-    await prisma.loanPayment.create({ data: { loanId: loan.id, date: new Date(`${D(12)}T00:00:00Z`), amount: '2000', type: 'EMI', mode: 'BANK', accountId: bank } })
-    await prisma.loanPayment.create({ data: { loanId: loan.id, date: new Date(`${D(12)}T00:00:00Z`), amount: '300', type: 'INTEREST', mode: 'BANK', accountId: bank } })
+    await post('LOAN', loan.id)
+    const emi = await prisma.loanPayment.create({ data: { loanId: loan.id, date: new Date(`${D(12)}T00:00:00Z`), amount: '2000', type: 'EMI', mode: 'BANK', accountId: bank } })
+    const interest = await prisma.loanPayment.create({ data: { loanId: loan.id, date: new Date(`${D(12)}T00:00:00Z`), amount: '300', type: 'INTEREST', mode: 'BANK', accountId: bank } })
+    await post('LOAN_PAYMENT', emi.id)
+    await post('LOAN_PAYMENT', interest.id)
     const bs = await expectBalanced('2030-03-13', 'after payments, expenses and loan')
     expect(bs.loansOutstanding.toNumber()).toBe(18000)
   })
@@ -122,7 +134,8 @@ describe('the books balance', () => {
     await run(() => dn.createDebitNoteAction(idle, form({ partyId: suppS, date: D(13), placeOfSupplyState: '33', isGst: 'true', lines: JSON.stringify([{ itemId: itemX, description: 'X', hsnCode: '8414', qty: 2, unit: 'PCS', rate: 120, gstRatePct: 18 }]) })))
     const cur = await prisma.item.findUniqueOrThrow({ where: { id: itemX } })
     await items.adjustStockAction(itemX, idle, form({ countedQty: String(num(cur.stockQty) - 1) }))
-    await prisma.accountTransfer.create({ data: { businessId: bizId, date: new Date(`${D(14)}T00:00:00Z`), fromAccountId: cash, toAccountId: bank, amount: '4000' } })
+    const transfer = await prisma.accountTransfer.create({ data: { businessId: bizId, date: new Date(`${D(14)}T00:00:00Z`), fromAccountId: cash, toAccountId: bank, amount: '4000' } })
+    await post('TRANSFER', transfer.id)
     await expectBalanced('2030-03-15', 'after returns, correction, transfer')
 
     // Edit an invoice, then cancel one that has been paid: its payment becomes an advance
@@ -145,10 +158,16 @@ describe('the books balance', () => {
     const chq = await prisma.payment.findFirstOrThrow({ where: { businessId: bizId, mode: 'CHEQUE' } })
     expect(chq.chequeStatus).toBe('RECEIVED')
     await prisma.payment.update({ where: { id: chq.id }, data: { chequeStatus: 'CLEARED' } })
+    await post('PAYMENT', chq.id)
     const after = await balanceSheet(bizId, new Date('2030-04-30T00:00:00Z'))
     expect(after.chequesInHand.toNumber()).toBe(0)
     expect(after.bank.toNumber()).toBeCloseTo(before.bank.toNumber() + 400, 2)
     expect(after.difference.toNumber()).toBeCloseTo(0, 1)
+  })
+
+  it('everything the actions posted is exactly what the documents say', async () => {
+    // No rebuild here: this checks the posting done by the actions themselves
+    expect(await verifyLedger(bizId)).toEqual([])
   })
 
   it('profit and loss reconciles its own stock figures', async () => {
@@ -164,3 +183,65 @@ describe('the books balance', () => {
     expect(bs.retainedEarnings.toNumber()).toBeCloseTo(pl.netProfit.toNumber(), 2)
   })
 })
+
+describe('the ledger agrees with the document-based books', () => {
+  // The legacy figures date a stock reversal (from an edit or cancellation) at the moment it was
+  // made, not at the document's date, so they are only comparable once every document is in the
+  // past. The ledger dates the net movement at the document, so it is right at any date; at the
+  // earlier dates only its own invariants are checked.
+  const DATES = ['2030-03-02', '2030-03-03', '2030-03-06', '2030-03-09', '2030-03-12', '2030-03-14', '2030-03-17', '2030-04-30', '2031-01-01']
+  const COMPARABLE = ['2030-03-17', '2030-04-30', '2031-01-01']
+  const at = (d: string) => new Date(`${d}T00:00:00Z`)
+
+  it('rebuilds with every entry balanced and nothing left to fix', async () => {
+    const { entries } = await rebuildLedger(bizId)
+    expect(entries).toBeGreaterThan(10)
+    expect(await verifyLedger(bizId)).toEqual([])
+  })
+
+  it('the trial balance nets to zero at every date', async () => {
+    for (const d of DATES) {
+      const tb = await trialBalance(bizId, at(d))
+      expect(tb.debit.minus(tb.credit).toNumber(), d).toBeCloseTo(0, 4)
+    }
+  })
+
+  it('each customer\'s balance in the ledger equals partyOutstanding', async () => {
+    const owed = await partyOutstanding(bizId)
+    const inLedger = await partyBalances(bizId, 'DEBTORS')
+    for (const [id, amount] of owed) {
+      expect((inLedger.get(id) ?? new Decimal(0)).toNumber(), id).toBeCloseTo(amount.toNumber(), 2)
+    }
+  })
+
+  it('the balance sheet balances at every date', async () => {
+    for (const d of DATES) expect((await balanceSheet(bizId, at(d))).balanced, d).toBe(true)
+  })
+
+  it('balance sheet: every figure matches the legacy computation', async () => {
+    for (const d of COMPARABLE) {
+      const gl = await balanceSheet(bizId, at(d))
+      const old = await legacyBalanceSheet(bizId, at(d))
+      for (const k of ['cash', 'bank', 'chequesInHand', 'accountsReceivable', 'inventoryValue', 'supplierAdvances', 'gstInputCredit', 'totalAssets',
+        'accountsPayable', 'customerAdvances', 'loansOutstanding', 'gstPayable', 'totalLiabilities', 'capital', 'retainedEarnings', 'totalEquity'] as const) {
+        expect(gl[k].toNumber(), `${d} ${k}`).toBeCloseTo(old[k].toNumber(), 2)
+      }
+      expect(gl.balanced, d).toBe(true)
+    }
+  })
+
+  it('profit and loss: every line matches the legacy computation', async () => {
+    const ranges: [string, string][] = [['1970-01-01', '2031-01-01'], ['2030-03-10', '2030-04-01']]
+    for (const [from, to] of ranges) {
+      const gl = await profitAndLoss(bizId, at(from), at(to))
+      const old = await legacyProfitAndLoss(bizId, at(from), at(to))
+      for (const k of ['grossRevenue', 'salesReturns', 'netRevenue', 'openingStock', 'purchases', 'newOpeningStock', 'stockCorrections', 'closingStock',
+        'costOfGoodsSold', 'grossProfit', 'totalExpenses', 'loanInterest', 'ineligibleGst', 'roundOff', 'netProfit'] as const) {
+        expect(gl[k].toNumber(), `${from}..${to} ${k}`).toBeCloseTo(old[k].toNumber(), 2)
+      }
+      expect(gl.expensesByCategory.map((e) => [e.category, e.amount.toNumber()])).toEqual(old.expensesByCategory.map((e) => [e.category, e.amount.toNumber()]))
+      expect(gl.otherPurchaseCosts.toNumber()).toBe(0)
+    }
+  })
+})
+

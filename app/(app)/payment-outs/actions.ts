@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -109,6 +110,7 @@ export async function createPurchasePaymentAction(
           await recalcPurchase(tx, alloc.id)
         }
       }
+      await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
     })
   } catch (err) {
     if (err instanceof AllocationError) return actionError(err.message)
@@ -142,6 +144,7 @@ export async function deletePurchasePaymentAction(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     await tx.purchasePayment.deleteMany({ where: { id, businessId: business.id } })
+    await removeSource(tx, business.id, 'PURCHASE_PAYMENT', id)
 
     for (const purchaseId of purchaseIds) {
       await recalcPurchase(tx, purchaseId)

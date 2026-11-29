@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { postSource } from '@/lib/ledger'
 import Decimal from 'decimal.js'
 import { prisma } from './db'
 import { moveStock, negativeStockWarning, type StockMoveResult } from './stock'
@@ -124,6 +125,7 @@ export async function createInvoiceCore(
         }),
       )
     }
+    await postSource(tx, business.id, 'INVOICE', invoice.id)
   })
   } catch (err) {
     // A concurrent retry with the same clientId lost the race on the unique index.

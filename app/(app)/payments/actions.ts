@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -113,6 +114,7 @@ export async function createPaymentAction(
         }
       }
       // else: no allocations → full amount is advance
+      await postSource(tx, business.id, 'PAYMENT', payment.id)
     })
   } catch (err) {
     if (err instanceof AllocationError) return actionError(err.message)
@@ -147,6 +149,7 @@ export async function deletePaymentAction(formData: FormData) {
   await prisma.$transaction(async (tx) => {
     // Delete cascades PaymentAllocation rows
     await tx.payment.deleteMany({ where: { id, businessId: business.id } })
+    await removeSource(tx, business.id, 'PAYMENT', id)
 
     // Recalc each affected invoice
     for (const invoiceId of invoiceIds) {

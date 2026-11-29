@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
@@ -30,8 +31,12 @@ export async function createAccountAction(_prev: ActionState, formData: FormData
   })
   if (clash) return actionError('You already have an account with that name.', { name: 'Choose a different name' })
 
-  const account = await prisma.moneyAccount.create({
-    data: { businessId: business.id, name: d.name, type: d.type, openingBalance: String(d.openingBalance) },
+  const account = await prisma.$transaction(async (tx) => {
+    const created = await tx.moneyAccount.create({
+      data: { businessId: business.id, name: d.name, type: d.type, openingBalance: String(d.openingBalance) },
+    })
+    await postSource(tx, business.id, 'MONEY_OPEN', created.id)
+    return created
   })
   await audit({
     businessId: business.id,
@@ -57,7 +62,10 @@ export async function setOpeningBalanceAction(formData: FormData) {
   const account = await prisma.moneyAccount.findFirst({ where: { id, businessId: business.id } })
   if (!account) redirect('/accounts')
 
-  await prisma.moneyAccount.update({ where: { id }, data: { openingBalance: String(parsed.data) } })
+  await prisma.$transaction(async (tx) => {
+    await tx.moneyAccount.update({ where: { id }, data: { openingBalance: String(parsed.data) } })
+    await postSource(tx, business.id, 'MONEY_OPEN', id)
+  })
   await audit({
     businessId: business.id,
     userId,
@@ -97,15 +105,19 @@ export async function transferMoneyAction(_prev: ActionState, formData: FormData
   })
   if (accounts.length !== 2) return actionError('One of those accounts no longer exists.')
 
-  const transfer = await prisma.accountTransfer.create({
-    data: {
-      businessId: business.id,
-      date: d.date,
-      fromAccountId: d.fromAccountId,
-      toAccountId: d.toAccountId,
-      amount: String(d.amount),
-      note: d.note ?? null,
-    },
+  const transfer = await prisma.$transaction(async (tx) => {
+    const created = await tx.accountTransfer.create({
+      data: {
+        businessId: business.id,
+        date: d.date,
+        fromAccountId: d.fromAccountId,
+        toAccountId: d.toAccountId,
+        amount: String(d.amount),
+        note: d.note ?? null,
+      },
+    })
+    await postSource(tx, business.id, 'TRANSFER', created.id)
+    return created
   })
   const name = (id: string) => accounts.find((a) => a.id === id)?.name
   await audit({

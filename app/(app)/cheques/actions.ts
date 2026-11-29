@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/db'
@@ -32,6 +33,7 @@ export async function chequeStatusAction(formData: FormData) {
     const invoiceIds = [...new Set(cheque.allocations.map((a) => a.invoiceId))]
     await prisma.$transaction(async (tx) => {
       await tx.payment.delete({ where: { id } }) // allocations go with it
+      await removeSource(tx, business.id, 'PAYMENT', id)
       for (const invoiceId of invoiceIds) await recalcInvoice(tx, invoiceId)
     })
     await audit({
@@ -48,7 +50,10 @@ export async function chequeStatusAction(formData: FormData) {
     redirect('/cheques?success=cheque-bounced')
   }
 
-  await prisma.payment.update({ where: { id }, data: { chequeStatus: next as 'DEPOSITED' | 'CLEARED' } })
+  await prisma.$transaction(async (tx) => {
+    await tx.payment.update({ where: { id }, data: { chequeStatus: next as 'DEPOSITED' | 'CLEARED' } })
+    await postSource(tx, business.id, 'PAYMENT', id) // a cleared cheque moves from cheques in hand into the bank
+  })
   await audit({
     businessId: business.id,
     userId,

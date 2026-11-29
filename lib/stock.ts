@@ -1,5 +1,7 @@
 import Decimal from 'decimal.js'
 import type { Prisma, StockReason } from '@prisma/client'
+import { FAMILY_REF_TYPES } from './stock-families'
+import { postSource } from './ledger'
 
 type Tx = Prisma.TransactionClient
 
@@ -76,7 +78,7 @@ export async function moveStock(tx: Tx, m: StockMove): Promise<StockMoveResult> 
     },
   })
 
-  await tx.stockLedger.create({
+  const row = await tx.stockLedger.create({
     data: {
       businessId: m.businessId,
       itemId: m.itemId,
@@ -88,6 +90,9 @@ export async function moveStock(tx: Tx, m: StockMove): Promise<StockMoveResult> 
       refId: m.refId ?? null,
     },
   })
+
+  // Documents carry their goods in their own journal entry; anything else (corrections) is posted here
+  if (!FAMILY_REF_TYPES.includes(m.refType)) await postSource(tx, m.businessId, 'STOCK_MOVE', row.id)
 
   return { name: item.name, stockQty, negative: stockQty.isNegative() }
 }
@@ -118,13 +123,7 @@ export async function receiveStock(
   return result
 }
 
-/** Every refType a document family writes: its live movements and the reversals of them. */
-export const STOCK_FAMILIES = {
-  invoice: ['INVOICE', 'INVOICE_EDITED', 'INVOICE_CANCELLED'],
-  purchase: ['PURCHASE', 'PURCHASE_EDITED', 'PURCHASE_CANCELLED'],
-  creditNote: ['CREDIT_NOTE', 'CREDIT_NOTE_EDITED', 'CREDIT_NOTE_CANCELLED'],
-  debitNote: ['DEBIT_NOTE', 'DEBIT_NOTE_EDITED', 'DEBIT_NOTE_CANCELLED'],
-} as const
+export { STOCK_FAMILIES } from './stock-families'
 
 /**
  * Undo a document's stock movements exactly: for each item, post the opposite of the document's

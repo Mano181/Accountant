@@ -112,6 +112,8 @@ model Business {
   debitNotes       DebitNote[]
   loans            Loan[]
   accountTransfers AccountTransfer[]
+  ledgerAccounts   LedgerAccount[]
+  journalEntries   JournalEntry[]
 }
 
 model Membership {
@@ -790,4 +792,64 @@ model AccountTransfer {
   toAccount   MoneyAccount @relation("TransferTo", fields: [toAccountId], references: [id])
 
   @@index([businessId, date])
+}
+
+// ---------- General ledger (double entry) ----------
+
+enum LedgerGroup {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+/// One account in the business's chart of accounts. System accounts are created on first use
+/// (`key` is stable, e.g. SALES, DEBTORS, MONEY:<moneyAccountId>, EXP:Rent).
+model LedgerAccount {
+  id         String      @id @default(cuid())
+  businessId String
+  key        String
+  name       String
+  group      LedgerGroup
+  createdAt  DateTime    @default(now())
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lines    JournalLine[]
+
+  @@unique([businessId, key])
+}
+
+/// What one source document or movement did to the books. Rebuilt from the source each time it
+/// changes (`lib/ledger.ts`), so there is at most one entry per (sourceType, sourceId).
+model JournalEntry {
+  id         String   @id @default(cuid())
+  businessId String
+  date       DateTime
+  sourceType String
+  sourceId   String
+  narration  String?
+  createdAt  DateTime @default(now())
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lines    JournalLine[]
+
+  @@unique([businessId, sourceType, sourceId])
+  @@index([businessId, date])
+}
+
+model JournalLine {
+  id        String  @id @default(cuid())
+  entryId   String
+  accountId String
+  partyId   String? // customer or supplier, on Debtors and Creditors lines
+  debit     Decimal @default(0) @db.Decimal(16, 4)
+  credit    Decimal @default(0) @db.Decimal(16, 4)
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
+  @@index([accountId])
+  @@index([partyId])
 }

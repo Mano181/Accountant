@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
@@ -53,7 +54,7 @@ export async function createItemAction(
     })
 
     if (d.openingStock > 0) {
-      await tx.stockLedger.create({
+      const opening = await tx.stockLedger.create({
         data: {
           businessId: business.id,
           itemId: item.id,
@@ -65,6 +66,7 @@ export async function createItemAction(
           refId: item.id,
         },
       })
+      await postSource(tx, business.id, 'STOCK_MOVE', opening.id)
     }
   })
 
@@ -216,7 +218,12 @@ export async function deleteItemAction(formData: FormData) {
     redirect(`/items/${itemId}?error=has-invoices`)
   }
 
-  await prisma.item.deleteMany({ where: { id: itemId, businessId: business.id } })
+  await prisma.$transaction(async (tx) => {
+    // Its stock-ledger rows (opening stock, corrections) go with it, and so do their journal entries
+    const rows = await tx.stockLedger.findMany({ where: { itemId, businessId: business.id }, select: { id: true } })
+    await tx.item.deleteMany({ where: { id: itemId, businessId: business.id } })
+    for (const r of rows) await removeSource(tx, business.id, 'STOCK_MOVE', r.id)
+  })
   await audit({
     businessId: business.id,
     userId,
@@ -295,7 +302,7 @@ export async function importItemsAction(
           },
         })
         if (d.openingStock > 0) {
-          await tx.stockLedger.create({
+          const opening = await tx.stockLedger.create({
             data: {
               businessId: business.id,
               itemId: item.id,
@@ -307,6 +314,7 @@ export async function importItemsAction(
               refId: item.id,
             },
           })
+          await postSource(tx, business.id, 'STOCK_MOVE', opening.id)
         }
       }
     },

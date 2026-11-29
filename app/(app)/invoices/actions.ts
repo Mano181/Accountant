@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
@@ -146,6 +147,7 @@ export async function recordPaymentAction(
       })
 
       await recalcInvoice(tx, d.invoiceId)
+      await postSource(tx, business.id, 'PAYMENT', payment.id)
     })
   } catch (err) {
     if (err instanceof PaymentError) return actionError(err.message)
@@ -225,6 +227,7 @@ export async function receivePartyPaymentAction(
       })
       await recalcInvoice(tx, alloc.id)
     }
+    await postSource(tx, business.id, 'PAYMENT', payment.id)
   })
 
   await audit({
@@ -282,6 +285,7 @@ export async function deleteInvoiceAction(formData: FormData) {
     for (const cnId of affectedCreditNoteIds) {
       await recalcCreditNote(tx, cnId)
     }
+    await postSource(tx, business.id, 'INVOICE', invoiceId)
   })
 
   await audit({
@@ -337,6 +341,7 @@ export async function bulkMarkPaidAction(formData: FormData) {
         },
       })
       await recalcInvoice(tx, inv.id)
+      await postSource(tx, business.id, 'PAYMENT', payment.id)
     })
   }
 
@@ -483,6 +488,7 @@ export async function updateInvoiceAction(
 
     // Recalc amountPaid + status from existing allocations (capped at new total)
     await recalcInvoice(tx, invoiceId)
+    await postSource(tx, business.id, 'INVOICE', invoiceId)
   })
 
   await audit({

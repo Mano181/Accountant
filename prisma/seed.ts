@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { prisma } from '../lib/db'
+import { rebuildLedger } from '../lib/ledger'
 
 async function main() {
   // Upsert demo user
@@ -160,6 +161,10 @@ async function main() {
       stateCode: '29',
     },
   })
+
+  // Books: post the openings and anything else the seed wrote straight to the database
+  await rebuildLedger(raman.id)
+  await rebuildLedger(coastal.id)
 
   console.log('Seed complete.')
   console.log(`  Demo login: owner@example.com / password123`)

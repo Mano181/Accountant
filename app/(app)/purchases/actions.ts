@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
@@ -131,6 +132,7 @@ export async function createPurchaseAction(
         refId: purchase.id,
       })
     }
+    await postSource(tx, business.id, 'PURCHASE', purchase.id)
   })
 
   await audit({
@@ -205,6 +207,7 @@ export async function recordPurchasePaymentAction(
     })
 
     await recalcPurchase(tx, d.purchaseId)
+    await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
   })
 
   await audit({
@@ -280,6 +283,7 @@ export async function paySupplierAction(
       })
       await recalcPurchase(tx, alloc.id)
     }
+    await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
   })
 
   await audit({
@@ -425,6 +429,7 @@ export async function updatePurchaseAction(
     })
 
     await recalcPurchase(tx, purchaseId)
+    await postSource(tx, business.id, 'PURCHASE', purchaseId)
   })
 
   await audit({
@@ -489,6 +494,7 @@ export async function deletePurchaseAction(formData: FormData) {
     for (const dnId of affectedDebitNoteIds) {
       await recalcDebitNote(tx, dnId)
     }
+    await postSource(tx, business.id, 'PURCHASE', purchaseId)
   })
 
   await audit({

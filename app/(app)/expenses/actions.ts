@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
@@ -25,17 +26,21 @@ export async function createExpenseAction(
 
   const d = parsed.data
 
-  await prisma.expense.create({
-    data: {
-      businessId: business.id,
-      date: d.date,
-      category: d.category,
-      amount: d.amount.toFixed(2),
-      mode: d.mode,
-      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
-      gstAmt: String(d.gstAmt ?? 0),
-      note: d.note ?? null,
-    },
+  const accountId = await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null)
+  await prisma.$transaction(async (tx) => {
+    const expense = await tx.expense.create({
+      data: {
+        businessId: business.id,
+        date: d.date,
+        category: d.category,
+        amount: d.amount.toFixed(2),
+        mode: d.mode,
+        accountId,
+        gstAmt: String(d.gstAmt ?? 0),
+        note: d.note ?? null,
+      },
+    })
+    await postSource(tx, business.id, 'EXPENSE', expense.id)
   })
 
   revalidatePath('/expenses')
@@ -66,17 +71,21 @@ export async function updateExpenseAction(
   })
   if (!existing) return actionError('Expense not found.')
 
-  await prisma.expense.update({
-    where: { id: expenseId },
-    data: {
-      date: d.date,
-      category: d.category,
-      amount: d.amount.toFixed(2),
-      mode: d.mode,
-      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
-      gstAmt: String(d.gstAmt ?? 0),
-      note: d.note ?? null,
-    },
+  const accountId = await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null)
+  await prisma.$transaction(async (tx) => {
+    await tx.expense.update({
+      where: { id: expenseId },
+      data: {
+        date: d.date,
+        category: d.category,
+        amount: d.amount.toFixed(2),
+        mode: d.mode,
+        accountId,
+        gstAmt: String(d.gstAmt ?? 0),
+        note: d.note ?? null,
+      },
+    })
+    await postSource(tx, business.id, 'EXPENSE', expenseId)
   })
 
   revalidatePath('/expenses')
@@ -88,8 +97,9 @@ export async function deleteExpenseAction(formData: FormData) {
   const { business } = await requireOwnerBusiness()
   const expenseId = formData.get('expenseId') as string
 
-  await prisma.expense.deleteMany({
-    where: { id: expenseId, businessId: business.id },
+  await prisma.$transaction(async (tx) => {
+    await tx.expense.deleteMany({ where: { id: expenseId, businessId: business.id } })
+    await removeSource(tx, business.id, 'EXPENSE', expenseId)
   })
 
   revalidatePath('/expenses')

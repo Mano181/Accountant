@@ -4,9 +4,13 @@
  * Exit code 1 if any inconsistency is found.
  */
 import 'dotenv/config'
+import Decimal from 'decimal.js'
 import { prisma } from '../lib/db'
 import { partyOutstanding, partyStatement } from '../lib/balances'
 import { balanceSheet } from '../lib/reports'
+import { legacyBalanceSheet } from '../lib/reports-legacy'
+import { verifyLedger } from '../lib/ledger'
+import { trialBalance, partyBalances } from '../lib/ledger-reports'
 
 type Row = Record<string, unknown>
 let problems = 0
@@ -132,6 +136,39 @@ async function main() {
     }
   }
   report('Balance sheet balances (assets = liabilities + capital)', unbalanced)
+
+  // The general ledger: exactly what the documents say, balanced, and in agreement with the other books
+  const ledgerProblems: Row[] = []
+  const tbProblems: Row[] = []
+  const partyProblems: Row[] = []
+  const legacyProblems: Row[] = []
+  for (const biz of businesses) {
+    for (const p of await verifyLedger(biz.id)) {
+      ledgerProblems.push({ business: biz.name, kind: p.kind, source: `${p.sourceType} ${p.sourceId}`, detail: p.detail.split('\n')[0] })
+    }
+    const tb = await trialBalance(biz.id, tomorrow)
+    if (!tb.debit.equals(tb.credit)) tbProblems.push({ business: biz.name, debit: tb.debit.toFixed(4), credit: tb.credit.toFixed(4) })
+    if (tb.rows.some((r) => r.key === 'MONEY_UNASSIGNED' && !r.balance.isZero())) {
+      tbProblems.push({ business: biz.name, issue: 'money posted without an account' })
+    }
+
+    const outstanding = await partyOutstanding(biz.id)
+    const debtors = await partyBalances(biz.id, 'DEBTORS')
+    for (const [id, owed] of outstanding) {
+      const inLedger = debtors.get(id) ?? new Decimal(0)
+      if (!inLedger.minus(owed).abs().lessThan(0.01)) partyProblems.push({ business: biz.name, party: id, ledger: inLedger.toFixed(2), balances: owed.toFixed(2) })
+    }
+
+    const gl = await balanceSheet(biz.id, tomorrow)
+    const old = await legacyBalanceSheet(biz.id, tomorrow)
+    for (const k of ['cash', 'bank', 'chequesInHand', 'accountsReceivable', 'inventoryValue', 'accountsPayable', 'loansOutstanding', 'gstPayable', 'capital', 'retainedEarnings'] as const) {
+      if (!gl[k].minus(old[k]).abs().lessThan(0.01)) legacyProblems.push({ business: biz.name, line: k, ledger: gl[k].toFixed(2), documents: old[k].toFixed(2) })
+    }
+  }
+  report('Ledger entries match their documents (none missing, stale or orphaned)', ledgerProblems)
+  report('Ledger debits equal credits, and no money is missing an account', tbProblems)
+  report('Customer balances in the ledger equal partyOutstanding', partyProblems)
+  report('Balance sheet from the ledger equals the one computed from documents', legacyProblems)
 
   console.log(problems === 0 ? '\nAll checks passed.' : `\n${problems} problem row(s) found. Nothing was modified.`)
   await prisma.$disconnect()

@@ -32,6 +32,7 @@ import {
   Hourglass,
   Boxes,
   BadgeCheck,
+  Scale,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -99,6 +100,8 @@ const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
       { label: 'Stock summary', href: '/reports/stock', icon: Boxes, ownerOnly: true },
       { label: 'Day book', href: '/reports/daybook', icon: BookOpen, ownerOnly: true },
       { label: 'Cash book', href: '/reports/cashbook', icon: BookOpen, ownerOnly: true },
+      { label: 'Trial balance', href: '/reports/trial-balance', icon: Scale, ownerOnly: true },
+      { label: 'Ledger', href: '/reports/ledger', icon: BookOpen, ownerOnly: true },
       { label: 'GSTR-1', href: '/reports/gstr1', icon: FileSpreadsheet, ownerOnly: true },
       { label: 'GSTR-3B', href: '/reports/gstr3b', icon: FileSpreadsheet, ownerOnly: true },
     ],

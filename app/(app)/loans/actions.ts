@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
@@ -46,6 +47,7 @@ export async function createLoanAction(
       },
     })
     loanId = loan.id
+    await postSource(tx, business.id, 'LOAN', loan.id)
   })
 
   revalidatePath('/loans')
@@ -73,16 +75,20 @@ export async function recordLoanPaymentAction(
   if (!loan) return actionError('That loan no longer exists.')
   if (loan.status === 'CLOSED') return actionError('This loan is already closed.')
 
-  await prisma.loanPayment.create({
-    data: {
-      loanId: d.loanId,
-      date: d.date,
-      amount: String(d.amount),
-      type: d.type,
-      mode: d.mode,
-      accountId: await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null),
-      note: d.note ?? null,
-    },
+  const accountId = await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null)
+  await prisma.$transaction(async (tx) => {
+    const payment = await tx.loanPayment.create({
+      data: {
+        loanId: d.loanId,
+        date: d.date,
+        amount: String(d.amount),
+        type: d.type,
+        mode: d.mode,
+        accountId,
+        note: d.note ?? null,
+      },
+    })
+    await postSource(tx, business.id, 'LOAN_PAYMENT', payment.id)
   })
 
   revalidatePath(`/loans/${d.loanId}`)
@@ -108,8 +114,11 @@ export async function deleteLoanAction(formData: FormData) {
   const { business } = await requireOwnerBusiness()
   const loanId = formData.get('loanId') as string
 
-  await prisma.loan.deleteMany({
-    where: { id: loanId, businessId: business.id },
+  await prisma.$transaction(async (tx) => {
+    const payments = await tx.loanPayment.findMany({ where: { loanId, loan: { businessId: business.id } }, select: { id: true } })
+    await tx.loan.deleteMany({ where: { id: loanId, businessId: business.id } }) // payments go with it
+    await removeSource(tx, business.id, 'LOAN', loanId)
+    for (const p of payments) await removeSource(tx, business.id, 'LOAN_PAYMENT', p.id)
   })
 
   revalidatePath('/loans')

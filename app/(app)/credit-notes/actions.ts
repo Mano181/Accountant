@@ -1,5 +1,6 @@
 'use server'
 
+import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
@@ -108,6 +109,7 @@ export async function createCreditNoteAction(
         refId: creditNote.id,
       })
     }
+    await postSource(tx, business.id, 'CREDIT_NOTE', creditNote.id)
   })
 
   await audit({
@@ -231,6 +233,7 @@ export async function updateCreditNoteAction(
     for (const alloc of affectedAllocs) {
       await recalcInvoice(tx, alloc.invoiceId)
     }
+    await postSource(tx, business.id, 'CREDIT_NOTE', creditNoteId)
   })
 
   await audit({
@@ -374,6 +377,7 @@ export async function deleteCreditNoteAction(formData: FormData) {
 
     // Delete — cascades CreditNoteAllocation rows
     await tx.creditNote.delete({ where: { id: creditNoteId } })
+    await removeSource(tx, business.id, 'CREDIT_NOTE', creditNoteId)
 
     // Recalc affected invoices
     for (const invoiceId of affectedInvoiceIds) {
