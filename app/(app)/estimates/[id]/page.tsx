@@ -49,6 +49,7 @@ export default async function EstimateDetailPage(
         action={
           <div className="flex gap-2">
             <LinkButton href="/estimates" variant="secondary">Back</LinkButton>
+            <LinkButton href={`/estimates/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
             <LinkButton href={`/estimates/${id}/edit`} variant="secondary">Edit</LinkButton>
           </div>
         }

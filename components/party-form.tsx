@@ -49,6 +49,7 @@ export function PartyForm({ action, submitLabel, defaults }: PartyFormProps) {
             maxLength={150}
             placeholder="Kumar Stores"
             defaultValue={defaults?.name ?? ''}
+            autoFocus={!defaults}
             required
           />
         </Field>

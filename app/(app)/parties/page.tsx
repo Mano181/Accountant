@@ -4,6 +4,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { partyOutstanding } from '@/lib/balances'
+import { listSort } from '@/lib/list-sort'
 import { stateLabel } from '@/lib/states'
 import { PARTY_TYPE_LABEL } from '@/lib/invoice-display'
 import { formatINR } from '@/lib/gst'
@@ -17,6 +18,7 @@ import {
   EmptyState,
   Badge,
   PaginationBar,
+  SortableHeader,
 } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
@@ -29,13 +31,20 @@ const VALID_TYPES = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const
 type PartyType = typeof VALID_TYPES[number]
 
 export default async function PartiesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; status?: string; sort?: string; dir?: string }> }
 ) {
-  const { page: pageStr, q, status } = await props.searchParams
+  const { page: pageStr, q, status, sort, dir } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
   const typeValue = VALID_TYPES.includes(status as PartyType) ? (status as PartyType) : undefined
+
+  const sorted = listSort(sort, dir, ['name', 'type'] as const, 'name', 'asc')
+  const outstanding = await partyOutstanding(business.id)
+  const withDues = status === 'DUES'
+  const dueIds = withDues
+    ? [...outstanding.entries()].filter(([, d]) => !d.isZero()).map(([id]) => id)
+    : undefined
 
   const where: Prisma.PartyWhereInput = {
     businessId: business.id,
@@ -47,18 +56,20 @@ export default async function PartiesPage(
       ],
     } : {}),
     ...(typeValue ? { type: typeValue } : {}),
+    ...(dueIds ? { id: { in: dueIds } } : {}),
   }
 
-  const [parties, total, outstanding] = await Promise.all([
+  const [parties, total] = await Promise.all([
     prisma.party.findMany({
       where,
-      orderBy: { name: 'asc' },
+      orderBy: sorted.col === 'type' ? [{ type: sorted.dir }, { name: 'asc' }] : { name: sorted.dir },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
     prisma.party.count({ where }),
-    partyOutstanding(business.id),
   ])
+
+  const sortExtra: Record<string, string> = { ...(q && { q }), ...(status && { status }) }
 
   return (
     <div className="grid gap-6">
@@ -75,11 +86,13 @@ export default async function PartiesPage(
 
       <Suspense>
         <SearchBar
+          allLabel="All parties"
           placeholder="Search by name, GSTIN, or phone…"
           statusOptions={[
             { value: 'CUSTOMER', label: 'Customer' },
             { value: 'SUPPLIER', label: 'Supplier' },
             { value: 'BOTH', label: 'Both' },
+            { value: 'DUES', label: 'With dues' },
           ]}
         />
       </Suspense>
@@ -101,8 +114,8 @@ export default async function PartiesPage(
               <Table>
                 <thead>
                   <tr>
-                    <Th>Name</Th>
-                    <Th>Type</Th>
+                    <SortableHeader label="Name" column="name" sort={sorted.col} dir={sorted.dir} basePath="/parties" extraParams={sortExtra} />
+                    <SortableHeader label="Type" column="type" sort={sorted.col} dir={sorted.dir} basePath="/parties" extraParams={sortExtra} />
                     <Th>Phone</Th>
                     <Th>GSTIN</Th>
                     <Th>State</Th>
@@ -164,7 +177,7 @@ export default async function PartiesPage(
           pageSize={PAGE_SIZE}
           total={total}
           basePath="/parties"
-          extraParams={{ ...(q ? { q } : {}), ...(status ? { status } : {}) }}
+          extraParams={{ ...(q ? { q } : {}), ...(status ? { status } : {}), ...(sort ? { sort } : {}), ...(dir ? { dir } : {}) }}
         />
       </Card>
     </div>

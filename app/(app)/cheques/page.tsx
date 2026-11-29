@@ -1,7 +1,9 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, Button, EmptyState } from '@/components/ui'
+import { Suspense } from 'react'
+import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, Button, EmptyState, PaginationBar } from '@/components/ui'
+import { SearchBar } from '@/components/search-bar'
 import { chequeStatusAction } from './actions'
 import type { Metadata } from 'next'
 
@@ -17,21 +19,41 @@ function Act({ id, status, label, variant = 'secondary' }: { id: string; status:
   )
 }
 
-export default async function ChequesPage() {
+const PAGE_SIZE = 20
+
+export default async function ChequesPage(
+  props: { searchParams: Promise<{ q?: string; page?: string }> }
+) {
+  const { q, page: pageStr } = await props.searchParams
+  const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireOwnerBusiness()
 
-  const [waiting, cleared] = await Promise.all([
+  const clearedWhere = {
+    businessId: business.id,
+    mode: 'CHEQUE' as const,
+    chequeStatus: 'CLEARED' as const,
+    ...(q ? {
+      OR: [
+        { party: { name: { contains: q, mode: 'insensitive' as const } } },
+        { reference: { contains: q, mode: 'insensitive' as const } },
+      ],
+    } : {}),
+  }
+
+  const [waiting, cleared, clearedCount] = await Promise.all([
     prisma.payment.findMany({
       where: { businessId: business.id, mode: 'CHEQUE', chequeStatus: { in: ['RECEIVED', 'DEPOSITED'] } },
       include: { party: { select: { name: true } } },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     }),
     prisma.payment.findMany({
-      where: { businessId: business.id, mode: 'CHEQUE', chequeStatus: 'CLEARED' },
+      where: clearedWhere,
       include: { party: { select: { name: true } } },
-      orderBy: [{ date: 'desc' }],
-      take: 15,
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
     }),
+    prisma.payment.count({ where: clearedWhere }),
   ])
 
   return (
@@ -79,22 +101,32 @@ export default async function ChequesPage() {
         )}
       </Card>
 
-      {cleared.length > 0 && (
-        <Card>
-          <CardHeader title="Recently cleared" />
-          <Table>
-            <tbody>
-              {cleared.map((c) => (
-                <tr key={c.id} className="hover:bg-canvas text-muted">
-                  <Td>{c.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}</Td>
-                  <Td>{c.party?.name ?? 'Walk-in customer'}</Td>
-                  <Td>{c.reference ?? '—'}</Td>
-                  <Td numeric>₹{formatINR(c.amount)}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </Card>
+      {(clearedCount > 0 || q) && (
+        <>
+          <Suspense>
+            <SearchBar placeholder="Search cleared cheques by customer or cheque no.…" />
+          </Suspense>
+          <Card>
+            <CardHeader title="Cleared cheques" />
+            {cleared.length === 0 ? (
+              <EmptyState title="No cleared cheques match your search." />
+            ) : (
+              <Table>
+                <tbody>
+                  {cleared.map((c) => (
+                    <tr key={c.id} className="hover:bg-canvas text-muted">
+                      <Td>{c.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}</Td>
+                      <Td>{c.party?.name ?? 'Walk-in customer'}</Td>
+                      <Td>{c.reference ?? '—'}</Td>
+                      <Td numeric>₹{formatINR(c.amount)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+            <PaginationBar page={page} pageSize={PAGE_SIZE} total={clearedCount} basePath="/cheques" extraParams={q ? { q } : undefined} />
+          </Card>
+        </>
       )}
     </div>
   )

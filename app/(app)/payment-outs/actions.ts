@@ -126,7 +126,7 @@ export async function createPurchasePaymentAction(
 
   revalidatePath('/payment-outs')
   revalidatePath('/payables')
-  redirect('/payment-outs')
+  redirect(formData.get('saveAndNew') === '1' ? '/payment-outs/new?success=payment-saved' : '/payment-outs')
 }
 
 export async function deletePurchasePaymentAction(formData: FormData) {

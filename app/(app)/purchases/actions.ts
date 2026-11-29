@@ -145,6 +145,7 @@ export async function createPurchaseAction(
   revalidatePath('/purchases')
   revalidatePath('/items')
   revalidatePath('/dashboard')
+  if (formData.get('saveAndNew') === '1') redirect('/purchases/new?success=purchase-created')
   redirect(`/purchases/${purchaseId}`)
 }
 

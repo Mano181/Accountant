@@ -2,10 +2,12 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { dateRangeFilter } from '@/lib/csv'
+import { listSort, dateOrder } from '@/lib/list-sort'
 import { totalPayable } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
 import { STATUS_LABEL, STATUS_TONE } from '@/lib/invoice-display'
-import { PageHeader, Card, Table, Th, Td, Badge, LinkButton, EmptyState, PaginationBar } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, Badge, LinkButton, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { InvoiceStatus } from '@prisma/client'
 import type { Metadata } from 'next'
@@ -15,9 +17,9 @@ export const metadata: Metadata = { title: 'Purchases — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function PurchasesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string }> }
 ) {
-  const { page: pageStr, q, status } = await props.searchParams
+  const { page: pageStr, q, status, from, to, sort, dir } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
@@ -25,8 +27,10 @@ export default async function PurchasesPage(
     ? status as InvoiceStatus
     : undefined
 
+  const sorted = listSort(sort, dir, ['date','total'] as const, 'date', 'desc')
   const where = {
     businessId: business.id,
+    ...dateRangeFilter(new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })),
     ...(statusValue ? { status: statusValue } : { status: { not: 'CANCELLED' as const } }),
     ...(q && {
       OR: [
@@ -40,7 +44,7 @@ export default async function PurchasesPage(
     prisma.purchase.findMany({
       where,
       include: { party: { select: { name: true } } },
-      orderBy: { date: 'desc' },
+      orderBy: sorted.col === 'total' ? [{ total: sorted.dir }] : dateOrder(sorted.dir),
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -49,6 +53,8 @@ export default async function PurchasesPage(
   ])
 
   const total = totalOwed
+
+  const sortExtra: Record<string, string> = { ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }
 
   return (
     <div className="grid gap-6">
@@ -62,6 +68,7 @@ export default async function PurchasesPage(
         <div className="flex-1">
           <Suspense>
             <SearchBar
+              dateRange
               placeholder="Search by bill number or supplier…"
               statusOptions={[
                 { value: 'UNPAID', label: 'Unpaid' },
@@ -73,7 +80,7 @@ export default async function PurchasesPage(
           </Suspense>
         </div>
         <LinkButton
-          href={`/api/purchases/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(status ? { status } : {}) }).toString()}`}
+          href={`/api/purchases/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}
           variant="secondary"
           size="sm"
         >
@@ -96,9 +103,9 @@ export default async function PurchasesPage(
                 <thead>
                   <tr>
                     <Th>Bill no.</Th>
-                    <Th>Date</Th>
+                    <SortableHeader label="Date" column="date" sort={sorted.col} dir={sorted.dir} basePath="/purchases" extraParams={sortExtra} />
                     <Th>Supplier</Th>
-                    <Th numeric>Total</Th>
+                    <SortableHeader label="Total" column="total" sort={sorted.col} dir={sorted.dir} basePath="/purchases" extraParams={sortExtra} numeric />
                     <Th numeric>Owed</Th>
                     <Th>Status</Th>
                   </tr>
@@ -146,7 +153,7 @@ export default async function PurchasesPage(
             </div>
           </>
         )}
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={count} basePath="/purchases" extraParams={{ ...(q && { q }), ...(status && { status }) }} />
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={count} basePath="/purchases" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }), ...(sort && { sort }), ...(dir && { dir }) }} />
       </Card>
     </div>
   )

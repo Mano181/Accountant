@@ -12,6 +12,7 @@ const MESSAGES: Record<string, string> = {
   'purchase-updated': 'Purchase updated.',
   'purchase-cancelled': 'Purchase cancelled.',
   'expense-saved': 'Expense saved.',
+  'payment-saved': 'Payment recorded.',
   'expense-deleted': 'Expense deleted.',
   'estimate-created': 'Estimate created.',
   'estimate-updated': 'Estimate updated.',

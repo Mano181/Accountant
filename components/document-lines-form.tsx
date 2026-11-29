@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useActionState } from 'react'
+import { useFormGuard } from '@/components/use-form-guard'
 import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
@@ -84,6 +85,7 @@ const KIND_LABELS: Record<DocumentKind, { partyLabel: string; dateLabel: string;
 
 export function DocumentLinesForm({ kind, action, parties, items, businessStateCode, today, defaultValues }: DocumentLinesFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
+  const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   const [partyId, setPartyId] = useState(defaultValues?.partyId ?? '')
@@ -157,7 +159,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
   const taxHint = interState ? 'Different state — IGST applies.' : 'Same state — CGST + SGST apply.'
 
   return (
-    <form action={formAction} className="grid gap-5">
+    <form ref={formRef} action={formAction} className="grid gap-5">
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 

@@ -8,8 +8,14 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New purchase — Accountant' }
 
-export default async function NewPurchasePage() {
+export default async function NewPurchasePage(props: { searchParams: Promise<{ from?: string }> }) {
+  const { from } = await props.searchParams
   const { business, role } = await requireBusiness()
+
+  // ?from=<purchase id> copies the lines and supplier; the supplier's bill number and dates start fresh
+  const source = from
+    ? await prisma.purchase.findFirst({ where: { id: from, businessId: business.id }, include: { lines: { orderBy: { id: 'asc' } } } })
+    : null
 
   const suppliers = await prisma.party.findMany({
     where: { businessId: business.id, type: { in: ['SUPPLIER', 'BOTH'] } },
@@ -43,6 +49,7 @@ export default async function NewPurchasePage() {
         </Card>
       ) : (
         <PurchaseForm
+          saveAndNew
           action={createPurchaseAction}
           suppliers={suppliers}
           items={items.map((i) => ({
@@ -58,6 +65,24 @@ export default async function NewPurchasePage() {
           }))}
           businessStateCode={business.stateCode}
           today={today}
+          defaultValues={source ? {
+            partyId: source.partyId,
+            billNo: '',
+            date: today,
+            dueDate: '',
+            notes: source.notes ?? '',
+            reverseCharge: source.reverseCharge,
+            lines: source.lines.map((l) => ({
+              itemId: l.itemId ?? '',
+              description: l.description,
+              hsnCode: l.hsnCode ?? '',
+              qty: String(l.qty),
+              unit: l.unit,
+              // Staff never see cost prices
+              rate: role === 'STAFF' ? '' : String(l.rate),
+              gstRatePct: String(l.gstRatePct),
+            })),
+          } : undefined}
         />
       )}
     </div>

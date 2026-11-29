@@ -23,46 +23,48 @@ export default async function ReceivablesPage(
     totalReceivable(business.id),
   ])
 
-  // Only customer/both parties with positive outstanding
+  // Customers (or both) who owe money, biggest first. Only id/name/phone are loaded here;
+  // the invoice counts below run for the visible page only.
+  const dueIds = [...outstandingMap.entries()].filter(([, d]) => d.greaterThan(0)).map(([id]) => id)
   const parties = await prisma.party.findMany({
     where: {
       businessId: business.id,
       type: { not: 'SUPPLIER' },
+      id: { in: dueIds },
       ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
     },
     select: { id: true, name: true, phone: true },
   })
 
-  // Open invoice count per party (for display)
-  const openInvoices = await prisma.invoice.groupBy({
-    by: ['partyId'],
-    where: { businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-    _count: { id: true },
-  })
-  const openCountMap = new Map(openInvoices.map((r) => [r.partyId, r._count.id]))
+  const PAGE_SIZE = 50
+  const sortedParties = parties.sort((a, b) => outstandingMap.get(b.id)!.minus(outstandingMap.get(a.id)!).toNumber())
+  const pageParties = sortedParties.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const pageIds = pageParties.map((p) => p.id)
 
-  // Parties with at least one overdue invoice
-  const overdueParties = await prisma.invoice.groupBy({
-    by: ['partyId'],
-    where: { businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: todayIST() } },
-    _count: { id: true },
-  })
+  const [openInvoices, overdueParties] = await Promise.all([
+    prisma.invoice.groupBy({
+      by: ['partyId'],
+      where: { businessId: business.id, partyId: { in: pageIds }, status: { notIn: ['PAID', 'CANCELLED'] } },
+      _count: { id: true },
+    }),
+    prisma.invoice.groupBy({
+      by: ['partyId'],
+      where: { businessId: business.id, partyId: { in: pageIds }, status: { notIn: ['PAID', 'CANCELLED'] }, dueDate: { lt: todayIST() } },
+      _count: { id: true },
+    }),
+  ])
+  const openCountMap = new Map(openInvoices.map((r) => [r.partyId, r._count.id]))
   const overdueSet = new Set(overdueParties.map((r) => r.partyId))
 
-  const rows = parties
-    .map((p) => ({
-      partyId: p.id,
-      name: p.name,
-      phone: p.phone,
-      count: openCountMap.get(p.id) ?? 0,
-      due: outstandingMap.get(p.id),
-      overdue: overdueSet.has(p.id),
-    }))
-    .filter((r) => r.due && r.due.greaterThan(0))
-    .sort((a, b) => b.due!.minus(a.due!).toNumber())
-
-  const PAGE_SIZE = 50
-  const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const rows = sortedParties
+  const pageRows = pageParties.map((p) => ({
+    partyId: p.id,
+    name: p.name,
+    phone: p.phone,
+    count: openCountMap.get(p.id) ?? 0,
+    due: outstandingMap.get(p.id),
+    overdue: overdueSet.has(p.id),
+  }))
 
   return (
     <div className="grid gap-6">

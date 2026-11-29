@@ -8,8 +8,16 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New estimate — Accountant' }
 
-export default async function NewEstimatePage() {
+export default async function NewEstimatePage(props: { searchParams: Promise<{ from?: string }> }) {
+  const { from } = await props.searchParams
   const { business } = await requireBusiness()
+
+  const source = from
+    ? await prisma.estimate.findFirst({
+        where: { id: from, businessId: business.id },
+        include: { lines: { orderBy: { id: 'asc' } }, party: { select: { stateCode: true } } },
+      })
+    : null
 
   const customers = await prisma.party.findMany({
     where: { businessId: business.id, type: { in: ['CUSTOMER', 'BOTH'] } },
@@ -53,6 +61,24 @@ export default async function NewEstimatePage() {
         }))}
         businessStateCode={business.stateCode}
         today={today}
+        defaultValues={source ? {
+          partyId: source.partyId,
+          placeOfSupplyState: source.party.stateCode ?? '',
+          date: today,
+          validUntil: '',
+          isGst: source.isGst,
+          notes: source.notes ?? '',
+          lines: source.lines.map((l) => ({
+            itemId: l.itemId ?? '',
+            description: l.description,
+            hsnCode: l.hsnCode ?? '',
+            qty: String(l.qty),
+            unit: l.unit,
+            rate: String(l.rate),
+            discountPct: String(l.discountPct),
+            gstRatePct: String(l.gstRatePct),
+          })),
+        } : undefined}
       />
     </div>
   )

@@ -228,6 +228,9 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
       <Button type="submit" disabled={pending || total <= 0}>
         {pending ? 'Saving…' : 'Record payment'}
       </Button>
+      <Button type="submit" name="saveAndNew" value="1" variant="secondary" disabled={pending || total <= 0}>
+        Record &amp; new
+      </Button>
       {total <= 0 && partyId && (
         <p className="text-xs text-muted text-center">
           Select at least one {docLabel} or enter an amount.

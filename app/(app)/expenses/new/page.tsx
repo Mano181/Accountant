@@ -21,7 +21,7 @@ export default async function NewExpensePage() {
         action={<LinkButton href="/expenses" variant="secondary">Back</LinkButton>}
       />
       <Card className="p-5">
-        <ExpenseForm today={today} action={createExpenseAction} accounts={accounts} />
+        <ExpenseForm saveAndNew today={today} action={createExpenseAction} accounts={accounts} />
       </Card>
     </div>
   )

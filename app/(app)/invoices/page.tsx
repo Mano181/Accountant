@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
 import { STATUS_TONE, STATUS_LABEL } from '@/lib/invoice-display'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, Input, Button, PaginationBar, SortableHeader } from '@/components/ui'
@@ -15,9 +16,9 @@ export const metadata: Metadata = { title: 'Invoices — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function InvoicesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; status?: string; sort?: string; dir?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string }> }
 ) {
-  const { page: pageStr, q, status, sort, dir } = await props.searchParams
+  const { page: pageStr, q, status, sort, dir, from, to } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
@@ -27,6 +28,7 @@ export default async function InvoicesPage(
 
   const where = {
     businessId: business.id,
+    ...dateRangeFilter(new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })),
     // If a specific status is filtered, show it (including CANCELLED); otherwise hide CANCELLED
     ...(statusValue ? { status: statusValue } : { status: { not: 'CANCELLED' as const } }),
     ...(q && {
@@ -87,6 +89,7 @@ export default async function InvoicesPage(
         <div className="flex-1">
           <Suspense>
             <SearchBar
+              dateRange
               placeholder="Search by number or customer…"
               statusOptions={[
                 { value: 'UNPAID', label: 'Unpaid' },
@@ -98,7 +101,7 @@ export default async function InvoicesPage(
           </Suspense>
         </div>
         <LinkButton
-          href={`/api/invoices/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(statusValue ? { status: statusValue } : {}) }).toString()}`}
+          href={`/api/invoices/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(statusValue ? { status: statusValue } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}
           variant="secondary"
           size="sm"
         >
@@ -127,10 +130,10 @@ export default async function InvoicesPage(
                     <tr>
                       <Th />
                       <Th>Number</Th>
-                      <SortableHeader label="Date" column="date" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }) }} />
+                      <SortableHeader label="Date" column="date" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }} />
                       <Th>Customer</Th>
                       <Th>Tax</Th>
-                      <SortableHeader label="Total" column="total" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }) }} numeric />
+                      <SortableHeader label="Total" column="total" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }} numeric />
                       <Th numeric>Due</Th>
                       <Th>Status</Th>
                     </tr>
@@ -198,7 +201,7 @@ export default async function InvoicesPage(
               </div>
             </>
           )}
-          <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(sort && { sort }), ...(dir && { dir }) }} />
+          <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(sort && { sort }), ...(dir && { dir }), ...(from && { from }), ...(to && { to }) }} />
         </Card>
       </form>
     </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useActionState } from 'react'
+import { useFormGuard } from '@/components/use-form-guard'
 import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_RATES, UNITS } from '@/lib/states'
@@ -38,6 +39,8 @@ export interface PurchaseDefaultValues {
 }
 
 interface PurchaseFormProps {
+  /** Show a "Save & new" button (create screens only). */
+  saveAndNew?: boolean
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   suppliers: SupplierOption[]
   items: ItemOption[]
@@ -72,8 +75,9 @@ function blankRow(): LineRow {
   }
 }
 
-export function PurchaseForm({ action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
+export function PurchaseForm({ saveAndNew, action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
+  const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   const [supplierId, setSupplierId] = useState(defaultValues?.partyId ?? '')
@@ -170,7 +174,7 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
   }))
 
   return (
-    <form action={formAction} className="grid gap-5">
+    <form ref={formRef} action={formAction} className="grid gap-5">
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
@@ -400,6 +404,11 @@ export function PurchaseForm({ action, suppliers, items, businessStateCode, toda
           >
             {pending ? 'Saving…' : 'Save purchase'}
           </Button>
+          {saveAndNew && (
+            <Button type="submit" name="saveAndNew" value="1" variant="secondary" className="mt-2 w-full" disabled={pending || filledLines.length === 0}>
+              Save &amp; new
+            </Button>
+          )}
           {filledLines.length === 0 && (
             <p className="mt-1 text-xs text-muted text-center">
               Add a description and rate to at least one row.

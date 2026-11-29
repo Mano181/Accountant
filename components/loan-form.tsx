@@ -20,7 +20,7 @@ export function LoanForm({ action, today }: LoanFormProps) {
       <Card className="p-5">
         <div className="grid gap-4">
           <Field label="Lender name" htmlFor="lenderName" error={errors?.lenderName} required>
-            <Input id="lenderName" name="lenderName" placeholder="Bank or person name" required />
+            <Input id="lenderName" name="lenderName" placeholder="Bank or person name" autoFocus required />
           </Field>
 
           <div className="grid grid-cols-2 gap-4">

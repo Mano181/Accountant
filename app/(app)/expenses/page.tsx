@@ -1,9 +1,12 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
+import { dateRangeFilter } from '@/lib/csv'
+import { listSort, dateOrder } from '@/lib/list-sort'
+import { EXPENSE_CATEGORIES } from '@/lib/schemas/expense'
 import { formatINR, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
-import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
 
@@ -12,9 +15,9 @@ export const metadata: Metadata = { title: 'Expenses — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function ExpensesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; sort?: string; dir?: string; status?: string }> }
 ) {
-  const { page: pageStr, q } = await props.searchParams
+  const { page: pageStr, q, from, to, sort, dir, status } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireOwnerBusiness()
 
@@ -24,8 +27,11 @@ export default async function ExpensesPage(
 
   const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
+  const sorted = listSort(sort, dir, ['date','amount'] as const, 'date', 'desc')
   const where = {
     businessId: business.id,
+    ...(EXPENSE_CATEGORIES.some((c) => c === status) ? { category: status } : {}),
+    ...dateRangeFilter(new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })),
     ...(q ? {
       OR: [
         { category: { contains: q, mode: 'insensitive' as const } },
@@ -37,7 +43,7 @@ export default async function ExpensesPage(
   const [expenses, total] = await Promise.all([
     prisma.expense.findMany({
       where,
-      orderBy: { date: 'desc' },
+      orderBy: sorted.col === 'amount' ? [{ amount: sorted.dir }] : dateOrder(sorted.dir),
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -54,6 +60,8 @@ export default async function ExpensesPage(
 
   const spent = money(monthlyTotal._sum.amount ?? 0)
 
+  const sortExtra: Record<string, string> = { ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }
+
   return (
     <div className="grid gap-6">
       <PageHeader
@@ -64,10 +72,10 @@ export default async function ExpensesPage(
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
-          <SearchBar placeholder="Search by category or note…" />
+          <SearchBar dateRange allLabel="All categories" statusOptions={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c }))} placeholder="Search by category or note…" />
         </div>
         <LinkButton
-          href={`/api/expenses/csv?${new URLSearchParams({ ...(q ? { q } : {}) }).toString()}`}
+          href={`/api/expenses/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}
           variant="secondary"
           size="sm"
         >
@@ -89,11 +97,11 @@ export default async function ExpensesPage(
               <Table>
                 <thead>
                   <tr>
-                    <Th>Date</Th>
+                    <SortableHeader label="Date" column="date" sort={sorted.col} dir={sorted.dir} basePath="/expenses" extraParams={sortExtra} />
                     <Th>Category</Th>
                     <Th>Paid by</Th>
                     <Th>Note</Th>
-                    <Th numeric>Amount</Th>
+                    <SortableHeader label="Amount" column="amount" sort={sorted.col} dir={sorted.dir} basePath="/expenses" extraParams={sortExtra} numeric />
                     <Th />
                   </tr>
                 </thead>
@@ -130,7 +138,7 @@ export default async function ExpensesPage(
             </div>
           </>
         )}
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/expenses" extraParams={q ? { q } : undefined} />
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/expenses" extraParams={{ ...(q && { q }), ...(from && { from }), ...(to && { to }), ...(sort && { sort }), ...(dir && { dir }) }} />
       </Card>
     </div>
   )

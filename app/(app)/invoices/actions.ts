@@ -80,6 +80,10 @@ export async function createInvoiceAction(
       if (owed && owed.greaterThan(party.creditLimit.toString())) codes.push('over-credit-limit')
     }
   }
+  if (formData.get('saveAndNew') === '1') {
+    const qs = new URLSearchParams({ success: 'invoice-created', ...(codes.length ? { warning: codes.join(',') } : {}) })
+    redirect(`/invoices/new?${qs}`)
+  }
   redirect(`/invoices/${invoiceId}${codes.length ? `?warning=${codes.join(',')}` : ''}`)
 }
 

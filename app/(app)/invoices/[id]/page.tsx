@@ -91,6 +91,7 @@ export default async function InvoiceDetailPage(
               WhatsApp
             </LinkButton>
             <LinkButton href="/invoices/new" variant="secondary">New invoice</LinkButton>
+            <LinkButton href={`/invoices/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
             {invoice.isGst && (
               <InvoiceMoreMenu items={[{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }]} />
             )}

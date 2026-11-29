@@ -51,6 +51,7 @@ export default async function PurchaseDetailPage(
         action={
           <div className="flex gap-2">
             <LinkButton href="/purchases" variant="secondary">Back</LinkButton>
+            <LinkButton href={`/purchases/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
             {purchase.status !== 'CANCELLED' && (
               <LinkButton href={`/purchases/${id}/edit`} variant="secondary">Edit</LinkButton>
             )}

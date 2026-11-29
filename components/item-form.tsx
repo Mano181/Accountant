@@ -45,6 +45,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
           maxLength={150}
           placeholder="Ceiling fan 1200mm"
           defaultValue={defaults?.name ?? ''}
+          autoFocus={!defaults}
           required
         />
       </Field>

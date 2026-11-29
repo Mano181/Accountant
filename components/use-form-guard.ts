@@ -1,0 +1,44 @@
+'use client'
+
+import { useEffect, useRef } from 'react'
+
+/**
+ * Attach the returned ref to a <form>. While the user has typed something and not
+ * submitted, closing or reloading the tab asks for confirmation; Ctrl/Cmd+S submits.
+ */
+export function useFormGuard() {
+  const ref = useRef<HTMLFormElement>(null)
+
+  useEffect(() => {
+    const form = ref.current
+    if (!form) return
+    let dirty = false
+    const markDirty = () => { dirty = true }
+    const markClean = () => { dirty = false }
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (!dirty) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        form.requestSubmit()
+      }
+    }
+    form.addEventListener('input', markDirty)
+    form.addEventListener('change', markDirty)
+    form.addEventListener('submit', markClean)
+    window.addEventListener('beforeunload', beforeUnload)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      form.removeEventListener('input', markDirty)
+      form.removeEventListener('change', markDirty)
+      form.removeEventListener('submit', markClean)
+      window.removeEventListener('beforeunload', beforeUnload)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+
+  return ref
+}

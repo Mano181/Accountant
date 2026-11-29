@@ -1,7 +1,9 @@
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { dateRangeFilter } from '@/lib/csv'
+import { listSort, dateOrder } from '@/lib/list-sort'
 import { formatINR, money } from '@/lib/gst'
-import { PageHeader, Card, Table, Th, Td, LinkButton, Badge, EmptyState, PaginationBar } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, LinkButton, Badge, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import type { Metadata } from 'next'
 
@@ -14,14 +16,16 @@ const MODE_LABEL: Record<string, string> = {
 const PAGE_SIZE = 50
 
 export default async function PaymentOutsPage(
-  props: { searchParams: Promise<{ page?: string; q?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; sort?: string; dir?: string }> }
 ) {
-  const { page: pageStr, q } = await props.searchParams
+  const { page: pageStr, q, from, to, sort, dir } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
+  const sorted = listSort(sort, dir, ['date','amount'] as const, 'date', 'desc')
   const where = {
     businessId: business.id,
+    ...dateRangeFilter(new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) })),
     ...(q ? {
       OR: [
         { party: { name: { contains: q, mode: 'insensitive' as const } } },
@@ -33,7 +37,7 @@ export default async function PaymentOutsPage(
   const [payments, count] = await Promise.all([
     prisma.purchasePayment.findMany({
       where,
-      orderBy: { date: 'desc' },
+      orderBy: sorted.col === 'amount' ? [{ amount: sorted.dir }] : dateOrder(sorted.dir),
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       select: {
@@ -56,6 +60,8 @@ export default async function PaymentOutsPage(
 
   const total = payments.reduce((s, p) => s + Number(p.amount), 0)
 
+  const sortExtra: Record<string, string> = { ...(q && { q }), ...(from && { from }), ...(to && { to }) }
+
   return (
     <div className="grid gap-6">
       <PageHeader
@@ -64,7 +70,7 @@ export default async function PaymentOutsPage(
         action={<LinkButton href="/payment-outs/new">Record payment</LinkButton>}
       />
 
-      <SearchBar placeholder="Search by supplier or reference…" />
+      <SearchBar dateRange placeholder="Search by supplier or reference…" />
 
       <Card>
         {payments.length === 0 ? (
@@ -77,12 +83,12 @@ export default async function PaymentOutsPage(
           <Table>
             <thead>
               <tr>
-                <Th>Date</Th>
+                <SortableHeader label="Date" column="date" sort={sorted.col} dir={sorted.dir} basePath="/payment-outs" extraParams={sortExtra} />
                 <Th>Party</Th>
                 <Th>Mode</Th>
                 <Th>Reference</Th>
                 <Th>Allocated to</Th>
-                <Th numeric>Amount</Th>
+                <SortableHeader label="Amount" column="amount" sort={sorted.col} dir={sorted.dir} basePath="/payment-outs" extraParams={sortExtra} numeric />
               </tr>
             </thead>
             <tbody>
@@ -114,7 +120,7 @@ export default async function PaymentOutsPage(
             </tbody>
           </Table>
         )}
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={count} basePath="/payment-outs" extraParams={q ? { q } : undefined} />
+        <PaginationBar page={page} pageSize={PAGE_SIZE} total={count} basePath="/payment-outs" extraParams={{ ...(q && { q }), ...(from && { from }), ...(to && { to }), ...(sort && { sort }), ...(dir && { dir }) }} />
       </Card>
     </div>
   )

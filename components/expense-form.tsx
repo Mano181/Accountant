@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import { useFormGuard } from '@/components/use-form-guard'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { EXPENSE_CATEGORIES } from '@/lib/schemas/expense'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
@@ -17,18 +18,21 @@ type DefaultValues = {
 }
 
 type Props = {
+  /** Show a "Save & new" button (create screens only). */
+  saveAndNew?: boolean
   today: string
   accounts?: { id: string; name: string }[]
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   defaultValues?: DefaultValues
 }
 
-export function ExpenseForm({ today, action, defaultValues, accounts }: Props) {
+export function ExpenseForm({ saveAndNew, today, action, defaultValues, accounts }: Props) {
   const [state, formAction, pending] = useActionState(action, idleState)
+  const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-4">
+    <form ref={formRef} action={formAction} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <div className="grid grid-cols-2 gap-4">
@@ -36,7 +40,7 @@ export function ExpenseForm({ today, action, defaultValues, accounts }: Props) {
           <Input id="date" name="date" type="date" defaultValue={defaultValues?.date ?? today} required />
         </Field>
         <Field label="Amount" htmlFor="amount" error={errors?.amount} required>
-          <Input id="amount" name="amount" type="number" step="0.01" min="0.01" defaultValue={defaultValues?.amount} required />
+          <Input id="amount" name="amount" type="number" step="0.01" min="0.01" defaultValue={defaultValues?.amount} autoFocus={!defaultValues} required />
         </Field>
       </div>
 
@@ -83,6 +87,11 @@ export function ExpenseForm({ today, action, defaultValues, accounts }: Props) {
       <Button type="submit" disabled={pending}>
         {pending ? 'Saving…' : defaultValues ? 'Save changes' : 'Add expense'}
       </Button>
+      {saveAndNew && (
+            <Button type="submit" name="saveAndNew" value="1" variant="secondary"  disabled={pending || false}>
+              Save &amp; new
+            </Button>
+      )}
     </form>
   )
 }

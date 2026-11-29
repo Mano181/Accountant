@@ -41,6 +41,7 @@ import { SignOutButton } from './sign-out-button'
 import { stateLabel } from '@/lib/states'
 import type { ActiveBusiness } from '@/lib/tenant'
 import { CommandPalette } from './command-palette'
+import { ShortcutsSheet } from './shortcuts-sheet'
 import { ThemeToggle } from './theme-toggle'
 import { SyncIndicator } from './sync-indicator'
 
@@ -378,6 +379,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
         </>
       )}
       <CommandPalette navItems={NAV_ITEMS.map((n) => ({ label: n.label, href: n.href }))} />
+      <ShortcutsSheet />
     </div>
   )
 }

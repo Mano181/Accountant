@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useActionState, useEffect } from 'react'
+import { useFormGuard } from '@/components/use-form-guard'
 import Link from 'next/link'
 import { Plus, Trash2, WifiOff, ArrowLeftRight } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
@@ -44,6 +45,8 @@ export interface InvoiceDefaultValues {
 }
 
 interface InvoiceFormProps {
+  /** Show a "Save & new" button (create screens only). */
+  saveAndNew?: boolean
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   parties: PartyOption[]
   items: ItemOption[]
@@ -108,8 +111,9 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ saveAndNew, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
+  const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   const [isOnline, setIsOnline] = useState(true)
@@ -310,7 +314,7 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
   }
 
   return (
-    <form action={formAction} onSubmit={handleOfflineSubmit} className="grid gap-5">
+    <form ref={formRef} action={formAction} onSubmit={handleOfflineSubmit} className="grid gap-5">
       {!isOnline && (
         <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
           <WifiOff className="h-4 w-4 shrink-0" />
@@ -714,6 +718,11 @@ export function InvoiceForm({ action, parties, items, businessStateCode, busines
               ? 'Create invoice'
               : 'Create bill'}
           </Button>
+          {saveAndNew && (
+            <Button type="submit" name="saveAndNew" value="1" variant="secondary" className="mt-2 w-full" disabled={pending || filledLines.length === 0}>
+              Save &amp; new
+            </Button>
+          )}
           {filledLines.length === 0 && (
             <p className="mt-1 text-xs text-muted text-center">
               Add a description and rate to at least one row.

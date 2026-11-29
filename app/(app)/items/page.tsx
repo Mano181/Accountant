@@ -4,10 +4,11 @@ import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar, SortableHeader } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { itemCategories } from '@/lib/item-categories'
 import { formatINR } from '@/lib/gst'
+import { listSort } from '@/lib/list-sort'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Items — Accountant' }
@@ -15,15 +16,25 @@ export const metadata: Metadata = { title: 'Items — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function ItemsPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; stock?: string; category?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; stock?: string; category?: string; sort?: string; dir?: string }> }
 ) {
-  const { page: pageStr, q, stock: stockFilter, category } = await props.searchParams
+  const { page: pageStr, q, stock: stockFilter, category, sort, dir } = await props.searchParams
   const negativeOnly = stockFilter === 'negative'
+  const lowOnly = stockFilter === 'low'
+  const sorted = listSort(sort, dir, ['name', 'salePrice', 'stockQty'] as const, 'name', 'asc')
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
+  const lowIds = (await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Item"
+    WHERE "businessId" = ${business.id}
+      AND "lowStockAt" IS NOT NULL
+      AND "stockQty"::numeric <= "lowStockAt"::numeric
+  `).map((r) => r.id)
+
   const where: Prisma.ItemWhereInput = {
     businessId: business.id,
+    ...(lowOnly ? { id: { in: lowIds } } : {}),
     ...(negativeOnly ? { stockQty: { lt: 0 } } : {}),
     ...(category ? { category } : {}),
     ...(q ? {
@@ -38,13 +49,15 @@ export default async function ItemsPage(
   const [items, total, negativeCount] = await Promise.all([
     prisma.item.findMany({
       where,
-      orderBy: { name: 'asc' },
+      orderBy: { [sorted.col]: sorted.dir },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
     prisma.item.count({ where }),
     prisma.item.count({ where: { businessId: business.id, stockQty: { lt: 0 } } }),
   ])
+
+  const sortExtra: Record<string, string> = { ...(q && { q }), ...(stockFilter && { stock: stockFilter }), ...(category && { category }) }
 
   return (
     <div className="grid gap-6">
@@ -79,9 +92,13 @@ export default async function ItemsPage(
         </div>
       )}
 
-      {(negativeCount > 0 || negativeOnly) && (
+      {(negativeCount > 0 || lowIds.length > 0 || negativeOnly || lowOnly) && (
         <div className="flex gap-2 text-sm">
-          <Link href="/items" className={negativeOnly ? 'text-brand hover:underline' : 'font-medium'}>All items</Link>
+          <Link href="/items" className={negativeOnly || lowOnly ? 'text-brand hover:underline' : 'font-medium'}>All items</Link>
+          <span className="text-muted">·</span>
+          <Link href="/items?stock=low" className={lowOnly ? 'font-medium text-warning' : 'text-warning hover:underline'}>
+            Low stock ({lowIds.length})
+          </Link>
           <span className="text-muted">·</span>
           <Link href="/items?stock=negative" className={negativeOnly ? 'font-medium text-danger' : 'text-danger hover:underline'}>
             Negative stock ({negativeCount})
@@ -106,11 +123,11 @@ export default async function ItemsPage(
               <Table>
                 <thead>
                   <tr>
-                    <Th>Item</Th>
+                    <SortableHeader label="Item" column="name" sort={sorted.col} dir={sorted.dir} basePath="/items" extraParams={sortExtra} />
                     <Th>HSN</Th>
-                    <Th numeric>Sale price</Th>
+                    <SortableHeader label="Sale price" column="salePrice" sort={sorted.col} dir={sorted.dir} basePath="/items" extraParams={sortExtra} numeric />
                     <Th numeric>GST%</Th>
-                    <Th>In stock</Th>
+                    <SortableHeader label="In stock" column="stockQty" sort={sorted.col} dir={sorted.dir} basePath="/items" extraParams={sortExtra} />
                   </tr>
                 </thead>
                 <tbody>
@@ -175,7 +192,7 @@ export default async function ItemsPage(
           pageSize={PAGE_SIZE}
           total={total}
           basePath="/items"
-          extraParams={{ ...(q ? { q } : {}), ...(negativeOnly ? { stock: 'negative' } : {}), ...(category ? { category } : {}) }}
+          extraParams={{ ...(q ? { q } : {}), ...(negativeOnly ? { stock: 'negative' } : {}), ...(lowOnly ? { stock: 'low' } : {}), ...(category ? { category } : {}), ...(sort ? { sort } : {}), ...(dir ? { dir } : {}) }}
         />
       </Card>
     </div>

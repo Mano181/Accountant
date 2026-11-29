@@ -130,7 +130,7 @@ export async function createPaymentAction(
 
   revalidatePath('/payments')
   revalidatePath('/receivables')
-  redirect('/payments')
+  redirect(formData.get('saveAndNew') === '1' ? '/payments/new?success=payment-saved' : '/payments')
 }
 
 export async function deletePaymentAction(formData: FormData) {

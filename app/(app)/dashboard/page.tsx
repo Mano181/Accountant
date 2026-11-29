@@ -6,6 +6,8 @@ import { totalReceivable, totalPayable, totalLoanOutstanding } from '@/lib/balan
 import { formatINR, money } from '@/lib/gst'
 import { todayIST, istMonthRange } from '@/lib/dates'
 import { whatsappLink } from '@/lib/whatsapp'
+import { accountBalances } from '@/lib/accounts'
+import { profitAndLoss } from '@/lib/reports'
 import { STATUS_LABEL, STATUS_TONE } from '@/lib/invoice-display'
 import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, EmptyState } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -124,6 +126,11 @@ export default async function DashboardPage() {
     }),
   ])
 
+  // Money in hand and this month's profit: owner only, so staff don't pay for these queries
+  const [balances, monthPL] = isOwner(role)
+    ? await Promise.all([accountBalances(business.id), profitAndLoss(business.id, monthStart, monthEnd)])
+    : [null, null]
+
   // Short rupee labels for the chart: ₹1.2L, ₹3.4Cr
   const short = (n: number) =>
     n >= 1e7 ? `₹${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `₹${(n / 1e3).toFixed(1)}K` : `₹${Math.round(n)}`
@@ -147,6 +154,11 @@ export default async function DashboardPage() {
   const allStats: { label: string; value: string; href: string; danger?: boolean; ownerOnly?: boolean }[] = [
     { label: `Sales · ${monthLabel}`, value: `₹${formatINR(sales)}`, href: '/invoices' },
     { label: 'Invoices this month', value: String(invoiceCount), href: '/invoices' },
+    ...(balances ? [
+      { label: 'Cash in hand', value: `₹${formatINR(balances.cash)}`, href: '/accounts' },
+      { label: 'In bank', value: `₹${formatINR(balances.bank)}`, href: '/accounts' },
+    ] : []),
+    ...(monthPL ? [{ label: `Profit · ${monthLabel}`, value: `₹${formatINR(monthPL.netProfit)}`, href: '/reports/pl', danger: monthPL.netProfit.isNegative() }] : []),
     { label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses', ownerOnly: true },
     { label: 'Total receivable', value: `₹${formatINR(receivable)}`, href: '/receivables', danger: overdueCustomers.length > 0 },
     { label: 'You owe suppliers', value: `₹${formatINR(payable)}`, href: '/payables', danger: overdueSuppliers > 0 },
@@ -198,6 +210,12 @@ export default async function DashboardPage() {
       </div>
 
       {/* Revenue trend */}
+      {!trendMonths.some((m) => m.total > 0) && (
+        <Card className="p-4">
+          <p className="text-xs text-muted">Revenue trend</p>
+          <p className="mt-1 text-sm text-muted">No sales in the last 6 months yet. The chart appears once you raise an invoice.</p>
+        </Card>
+      )}
       {trendMonths.some((m) => m.total > 0) && (() => {
         const trendData = trendMonths.map((r) => ({
           month: r.month,

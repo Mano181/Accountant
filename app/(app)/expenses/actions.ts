@@ -40,7 +40,7 @@ export async function createExpenseAction(
 
   revalidatePath('/expenses')
   revalidatePath('/dashboard')
-  redirect('/expenses?success=expense-saved')
+  redirect(formData.get('saveAndNew') === '1' ? '/expenses/new?success=expense-saved' : '/expenses?success=expense-saved')
 }
 
 export async function updateExpenseAction(
