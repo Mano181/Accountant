@@ -1,13 +1,51 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useRouter, usePathname } from 'next/navigation'
 import { Dialog } from './ui'
-import { Search, FileText, ShoppingCart, Receipt, Users, Package } from 'lucide-react'
+import {
+  Search,
+  FileText,
+  ShoppingCart,
+  Receipt,
+  Users,
+  Package,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Clock,
+} from 'lucide-react'
+import { NAV_GROUPS, REPORT_GROUPS } from './nav-config'
 
-interface NavItem {
-  label: string
-  href: string
+const RECENT_KEY = 'recent-pages'
+const RECENT_MAX = 5
+
+/** "C" then one of these letters jumps to a create form (Zoho-style). */
+const CREATE_HOTKEYS: Record<string, { href: string; ownerOnly?: boolean }> = {
+  i: { href: '/invoices/new' },
+  p: { href: '/purchases/new' },
+  r: { href: '/payments/new' },
+  m: { href: '/payment-outs/new' },
+  e: { href: '/expenses/new', ownerOnly: true },
+  n: { href: '/parties/new' },
+  t: { href: '/items/new' },
+}
+
+function isTypingTarget(el: Element | null) {
+  const node = el as HTMLElement | null
+  if (!node) return false
+  const tag = node.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable
+}
+
+function readRecent(): { label: string; href: string }[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+    return Array.isArray(v)
+      ? v.filter((x) => x && typeof x.label === 'string' && typeof x.href === 'string')
+      : []
+  } catch {
+    return []
+  }
 }
 
 interface InvoiceResult {
@@ -36,25 +74,15 @@ interface FlatItem {
   icon: React.ReactNode
 }
 
-const ACTIONS: FlatItem[] = [
-  {
-    label: 'New invoice',
-    sub: 'Ctrl+N',
-    href: '/invoices/new',
-    icon: <FileText className="h-4 w-4 shrink-0" />,
-  },
-  {
-    label: 'New purchase',
-    sub: '⌘⇧P',
-    href: '/purchases/new',
-    icon: <ShoppingCart className="h-4 w-4 shrink-0" />,
-  },
-  {
-    label: 'New expense',
-    sub: '⌘⇧E',
-    href: '/expenses/new',
-    icon: <Receipt className="h-4 w-4 shrink-0" />,
-  },
+const ico = 'h-4 w-4 shrink-0'
+const ACTIONS: (FlatItem & { ownerOnly?: boolean })[] = [
+  { label: 'New invoice', sub: 'Ctrl+N · C I', href: '/invoices/new', icon: <FileText className={ico} /> },
+  { label: 'New purchase', sub: '⌘⇧P · C P', href: '/purchases/new', icon: <ShoppingCart className={ico} /> },
+  { label: 'Money in', sub: 'C R', href: '/payments/new', icon: <ArrowDownToLine className={ico} /> },
+  { label: 'Money out', sub: 'C M', href: '/payment-outs/new', icon: <ArrowUpFromLine className={ico} /> },
+  { label: 'New expense', sub: '⌘⇧E · C E', href: '/expenses/new', icon: <Receipt className={ico} />, ownerOnly: true },
+  { label: 'New party', sub: 'C N', href: '/parties/new', icon: <Users className={ico} /> },
+  { label: 'New item', sub: 'C T', href: '/items/new', icon: <Package className={ico} /> },
 ]
 
 function useDebounce<T>(value: T, delay: number): T {
@@ -66,8 +94,26 @@ function useDebounce<T>(value: T, delay: number): T {
   return debounced
 }
 
-export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
+export function CommandPalette({ role }: { role: 'OWNER' | 'STAFF' }) {
   const router = useRouter()
+  const pathname = usePathname()
+  const isOwner = role === 'OWNER'
+  const actions = ACTIONS.filter((a) => !a.ownerOnly || isOwner)
+  const navItems = useMemo(() => {
+    const seen = new Set<string>()
+    const list: { label: string; href: string }[] = []
+    const add = (label: string, href: string) => {
+      if (seen.has(href)) return
+      seen.add(href)
+      list.push({ label, href })
+    }
+    for (const g of NAV_GROUPS)
+      for (const i of g.items) if (!i.ownerOnly || isOwner) add(i.label, i.href)
+    if (isOwner) for (const g of REPORT_GROUPS) for (const r of g.items) add(r.label, r.href)
+    return list
+  }, [isOwner])
+  const [recent, setRecent] = useState<{ label: string; href: string }[]>([])
+  const chordAt = useRef(0)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
@@ -76,6 +122,18 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
   const [items, setItems] = useState<ItemResult[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const debouncedQuery = useDebounce(query, 150)
+
+  // Remember the last few app pages visited (only pages with a known name)
+  useEffect(() => {
+    const match = navItems.find((n) => n.href === pathname)
+    if (!match) return
+    const next = [match, ...readRecent().filter((r) => r.href !== match.href)].slice(0, RECENT_MAX)
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+    } catch {
+      // storage unavailable: no recent list
+    }
+  }, [pathname, navItems])
 
   // Open / close keybinding
   useEffect(() => {
@@ -104,6 +162,21 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
         setOpen(false)
         return
       }
+      // "C" then a letter opens a create form. Plain keys only, never while typing.
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(document.activeElement) || document.querySelector('[role="dialog"]')) {
+        chordAt.current = 0
+      } else if (e.key === 'c') {
+        chordAt.current = Date.now()
+        return
+      } else if (chordAt.current && Date.now() - chordAt.current < 1000) {
+        const target = CREATE_HOTKEYS[e.key.toLowerCase()]
+        chordAt.current = 0
+        if (target && (!target.ownerOnly || isOwner)) {
+          e.preventDefault()
+          router.push(target.href)
+          return
+        }
+      }
       // '/' focuses the search bar on the current page
       if (e.key === '/' && !open) {
         const tag = (document.activeElement as HTMLElement)?.tagName
@@ -121,16 +194,17 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('open-command-palette', onOpen)
     }
-  }, [open, router])
+  }, [open, router, isOwner])
 
   // Focus input when opened
   useEffect(() => {
     if (open) {
       setQuery('')
       setActiveIdx(0)
+      setRecent(readRecent().filter((r) => r.href !== pathname))
       setTimeout(() => inputRef.current?.focus(), 0)
     }
-  }, [open])
+  }, [open, pathname])
 
   // Fetch search results
   useEffect(() => {
@@ -153,6 +227,12 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
     })
   }, [debouncedQuery, open])
 
+  const recentItems: FlatItem[] = recent.map((r) => ({
+    label: r.label,
+    href: r.href,
+    icon: <Clock className="h-4 w-4 shrink-0" />,
+  }))
+
   // Build flattened list of all items for keyboard nav
   const flatItems: FlatItem[] = query
     ? [
@@ -174,6 +254,7 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
           href: `/items/${it.id}`,
           icon: <Package className="h-4 w-4 shrink-0" />,
         })),
+        ...actions.filter((a) => a.label.toLowerCase().includes(query.toLowerCase())),
         ...navItems
           .filter((n) => n.label.toLowerCase().includes(query.toLowerCase()))
           .map((n) => ({
@@ -183,7 +264,8 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
           })),
       ]
     : [
-        ...ACTIONS,
+        ...recentItems,
+        ...actions,
         ...navItems.map((n) => ({
           label: n.label,
           href: n.href,
@@ -248,12 +330,24 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
         <div className="max-h-[60vh] overflow-y-auto">
           {!query ? (
             <>
+              {recentItems.length > 0 && (
+                <Section label="Recent">
+                  {recentItems.map((item, i) => (
+                    <Row
+                      key={item.href}
+                      item={item}
+                      active={activeIdx === i}
+                      onClick={() => navigate(item.href)}
+                    />
+                  ))}
+                </Section>
+              )}
               <Section label="Actions">
-                {ACTIONS.map((item, i) => (
+                {actions.map((item, i) => (
                   <Row
                     key={item.href}
                     item={item}
-                    active={activeIdx === i}
+                    active={activeIdx === recentItems.length + i}
                     onClick={() => navigate(item.href)}
                   />
                 ))}
@@ -263,7 +357,7 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
                   <Row
                     key={n.href}
                     item={{ label: n.label, href: n.href, icon: <Search className="h-4 w-4 shrink-0" /> }}
-                    active={activeIdx === ACTIONS.length + i}
+                    active={activeIdx === recentItems.length + actions.length + i}
                     onClick={() => navigate(n.href)}
                   />
                 ))}
