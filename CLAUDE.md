@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GST billing, inventory and finance app for small Indian businesses (Vyapar-style). One owner per business, many businesses per login. Next.js 15.3 App Router + Server Actions, Prisma 7 (`@prisma/adapter-pg`) on PostgreSQL, Auth.js v5 (JWT sessions), Zod 4, Tailwind v4, `decimal.js`, `@react-pdf/renderer`, Serwist PWA.
 
-`REBUILD_SPEC.md` is the original contract the app was built from. Read its §13 "Hard-won invariants" before touching money, stock, payments or tenancy. The app has since grown past it: estimates, credit/debit notes, loans, POS, GSTR-3B, P&L/balance sheet, e-invoice JSON and offline mode now exist even though the spec lists some as out of scope. The spec also says Next 16; the installed version is **15.3.4**. `UX-RESEARCH-PLAN.md` and `MOBILE-STRATEGY.md` are planning docs.
+`REBUILD_SPEC.md` is the original contract the app was built from. Read its §13 "Hard-won invariants" before touching money, stock, payments or tenancy. The app has since grown past it: estimates, credit/debit notes, loans, POS, GSTR-3B, P&L/balance sheet, e-invoice JSON, offline mode, the double-entry general ledger, vouchers, fixed assets and sale/purchase orders now exist even though the spec lists some as out of scope. The spec also says Next 16; the installed version is **15.3.4**. `UX-RESEARCH-PLAN.md` and `MOBILE-STRATEGY.md` are planning docs. `prompts/` holds the 2026-11-02 research/audit prompts and their report; it is historical, and most of what the report flags has since been fixed or built.
 
 ## Running
 
@@ -47,7 +47,7 @@ All npm scripts set `NODE_OPTIONS=--no-experimental-webstorage`; keep that if yo
 
 - Unit tests live next to the code (`lib/**/*.test.ts`). Integration tests in `tests/` call the **real Server Actions against real Postgres** at `DATABASE_URL`, so the DB container must be running.
 - Integration files start with `import 'dotenv/config'` and mock only `next/cache`, `next/navigation` (`redirect` throws `NEXT_REDIRECT`, which a `run()` helper swallows) and `@/lib/tenant` (`requireBusiness` returns a fixture business). They then dynamic-import `@/lib/db` and the actions. Copy this pattern from an existing file.
-- Fixtures: create businesses in `beforeAll`, `business.deleteMany` (cascades) in `afterAll`. `fileParallelism: false` because the files share one DB.
+- Fixtures: create businesses in `beforeAll`, `business.deleteMany` (cascades) in `afterAll`. `fileParallelism: false` because the files share one DB. `testTimeout` is 30 s (`vitest.config.mts`) to allow for real DB round-trips.
 
 ## Architecture
 
