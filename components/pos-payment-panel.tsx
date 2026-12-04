@@ -192,7 +192,7 @@ export function PosPaymentPanel({
               <button
                 onClick={addUPI}
                 disabled={!upiConfirmed}
-                className="flex-1 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                className="flex-1 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg disabled:opacity-40"
               >
                 Add UPI
               </button>
@@ -213,7 +213,7 @@ export function PosPaymentPanel({
         <button
           onClick={onComplete}
           disabled={!canComplete}
-          className="w-full rounded-lg bg-brand px-4 py-3 text-sm font-semibold text-white disabled:opacity-40 hover:bg-brand/90 transition-colors"
+          className="w-full rounded-lg bg-brand px-4 py-3 text-sm font-semibold text-brand-fg disabled:opacity-40 hover:bg-brand/90 transition-colors"
         >
           {isProcessing ? 'Processing…' : 'Complete Sale ✓'}
         </button>

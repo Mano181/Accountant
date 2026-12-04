@@ -1,17 +1,3 @@
-export const STATUS_TONE = {
-  PAID: 'positive',
-  PARTIAL: 'warning',
-  UNPAID: 'danger',
-  CANCELLED: 'neutral',
-} as const
-
-export const STATUS_LABEL = {
-  PAID: 'Paid',
-  PARTIAL: 'Part paid',
-  UNPAID: 'Unpaid',
-  CANCELLED: 'Cancelled',
-} as const
-
 export const PAYMENT_MODE_LABEL = {
   CASH: 'Cash',
   UPI: 'UPI',

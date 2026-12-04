@@ -3,7 +3,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
 import { formatINR, money } from '@/lib/gst'
-import { STATUS_TONE, STATUS_LABEL, PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
+import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { recordPurchasePaymentAction, deletePurchaseAction } from '../actions'
 import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
@@ -14,9 +14,8 @@ import {
   Table,
   Th,
   Td,
-  Badge,
   LinkButton,
-  FormError,
+  FormError, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
@@ -73,7 +72,7 @@ export default async function PurchaseDetailPage(
             <CardHeader
               title="Purchase bill"
               description={`${purchase.party.name} · ${purchase.date.toLocaleDateString('en-IN')} · ${purchase.isInterState ? 'IGST' : 'CGST + SGST'}`}
-              action={<Badge tone={STATUS_TONE[purchase.status]}>{STATUS_LABEL[purchase.status]}</Badge>}
+              action={<StatusBadge status={purchase.status} />}
             />
             <div className="p-4 grid gap-4">
               {/* Lines table */}

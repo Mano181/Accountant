@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
+import { Dialog, DialogClose, Button } from './ui'
 
 const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: 'Ctrl/⌘ + K', what: 'Search everything and jump anywhere' },
@@ -14,7 +15,7 @@ const SHORTCUTS: { keys: string; what: string }[] = [
 
 /** Press "?" outside a text field to see the keyboard shortcuts. */
 export function ShortcutsSheet() {
-  const ref = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -22,22 +23,24 @@ export function ShortcutsSheet() {
       const tag = (document.activeElement as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       e.preventDefault()
-      const d = ref.current
-      if (d && !d.open) d.showModal()
+      setOpen(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   return (
-    <dialog
-      ref={ref}
-      aria-label="Keyboard shortcuts"
-      className="w-full max-w-sm rounded-lg border border-line bg-surface p-6 shadow-xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
-      onClick={(e) => { if (e.target === ref.current) ref.current?.close() }}
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Keyboard shortcuts"
+      footer={
+        <DialogClose asChild>
+          <Button type="button" variant="secondary" size="sm" className="w-full">Close</Button>
+        </DialogClose>
+      }
     >
-      <h2 className="mb-3 text-sm font-semibold">Keyboard shortcuts</h2>
-      <dl className="grid gap-2 text-sm">
+      <dl className="mt-3 grid gap-2 text-sm">
         {SHORTCUTS.map((s) => (
           <div key={s.keys} className="flex items-center justify-between gap-4">
             <dt className="text-muted">{s.what}</dt>
@@ -45,13 +48,6 @@ export function ShortcutsSheet() {
           </div>
         ))}
       </dl>
-      <button
-        type="button"
-        onClick={() => ref.current?.close()}
-        className="mt-4 h-9 w-full rounded-md border border-line text-sm text-ink hover:bg-canvas"
-      >
-        Close
-      </button>
-    </dialog>
+    </Dialog>
   )
 }

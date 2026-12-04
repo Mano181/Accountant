@@ -7,7 +7,7 @@ export default function NotFound() {
       <p className="text-sm text-muted">This page doesn&apos;t exist, or it belongs to another business.</p>
       <Link
         href="/dashboard"
-        className="inline-flex h-11 items-center rounded-md bg-brand px-4 text-sm font-medium text-white sm:h-9"
+        className="inline-flex h-11 items-center rounded-md bg-brand px-4 text-sm font-medium text-brand-fg sm:h-9"
       >
         Go to dashboard
       </Link>

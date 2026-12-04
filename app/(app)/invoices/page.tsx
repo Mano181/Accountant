@@ -4,8 +4,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
-import { STATUS_TONE, STATUS_LABEL } from '@/lib/invoice-display'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, Input, Button, PaginationBar, SortableHeader } from '@/components/ui'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, Input, Button, PaginationBar, SortableHeader, StatusBadge } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { InvoiceStatus } from '@prisma/client'
 import type { Metadata } from 'next'
@@ -169,9 +168,7 @@ export default async function InvoicesPage(
                             {due > 0 ? `₹${formatINR(due)}` : '—'}
                           </Td>
                           <Td>
-                            <Badge tone={STATUS_TONE[inv.status]}>
-                              {STATUS_LABEL[inv.status]}
-                            </Badge>
+                            <StatusBadge status={inv.status} />
                           </Td>
                         </tr>
                       )
@@ -193,7 +190,7 @@ export default async function InvoicesPage(
                       <div className="mt-1 flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold">₹{formatINR(inv.total)}</span>
                         {due > 0 && <span className="text-xs text-danger">₹{formatINR(due)} due</span>}
-                        <Badge tone={STATUS_TONE[inv.status]}>{STATUS_LABEL[inv.status]}</Badge>
+                        <StatusBadge status={inv.status} />
                       </div>
                     </Link>
                   )

@@ -8,8 +8,7 @@ import { todayIST, istMonthRange } from '@/lib/dates'
 import { whatsappLink } from '@/lib/whatsapp'
 import { accountBalances } from '@/lib/accounts'
 import { profitAndLoss } from '@/lib/reports'
-import { STATUS_LABEL, STATUS_TONE } from '@/lib/invoice-display'
-import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, EmptyState } from '@/components/ui'
+import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, EmptyState, StatusBadge } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Dashboard — Accountant' }
@@ -250,7 +249,7 @@ export default async function DashboardPage() {
                       rx={3}
                       className="fill-brand"
                     />
-                    <text x={x + barWidth / 2} y={125} textAnchor="middle" className="fill-muted text-[9px]">{d.label}</text>
+                    <text x={x + barWidth / 2} y={125} textAnchor="middle" className="fill-muted text-xs">{d.label}</text>
                     <text x={x + barWidth / 2} y={106 - barH} textAnchor="middle" className="fill-ink text-[8px]">{short(d.value)}</text>
                   </g>
                 )
@@ -298,7 +297,7 @@ export default async function DashboardPage() {
                           <Td>{inv.party?.name ?? 'Walk-in Customer'}</Td>
                           <Td>{inv.date.toLocaleDateString('en-IN')}</Td>
                           <Td numeric>₹{formatINR(inv.total)}</Td>
-                          <Td><Badge tone={STATUS_TONE[inv.status]}>{STATUS_LABEL[inv.status]}</Badge></Td>
+                          <Td><StatusBadge status={inv.status} /></Td>
                         </tr>
                       ))}
                     </tbody>

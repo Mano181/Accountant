@@ -69,7 +69,7 @@ export default async function PrintBarcodePage(
               <a
                 key={n}
                 href={`?copies=${n}${showPrice ? '&price=1' : ''}`}
-                className={`rounded px-2 py-1 text-xs ${copies === n ? 'bg-brand text-white' : 'border border-line hover:bg-canvas'}`}
+                className={`rounded px-2 py-1 text-xs ${copies === n ? 'bg-brand text-brand-fg' : 'border border-line hover:bg-canvas'}`}
               >
                 {n}
               </a>
@@ -77,7 +77,7 @@ export default async function PrintBarcodePage(
           </div>
           <a
             href={`?copies=${copies}${showPrice ? '' : '&price=1'}`}
-            className={`rounded px-2 py-1 text-xs border ${showPrice ? 'bg-brand text-white border-brand' : 'border-line hover:bg-canvas'}`}
+            className={`rounded px-2 py-1 text-xs border ${showPrice ? 'bg-brand text-brand-fg border-brand' : 'border-line hover:bg-canvas'}`}
           >
             {showPrice ? 'Price: on' : 'Price: off'}
           </a>

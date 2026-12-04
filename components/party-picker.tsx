@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { quickCreatePartyAction } from '@/app/(app)/parties/actions'
-import { Button, Input } from './ui'
+import { Button, Dialog, Input } from './ui'
 
 export interface PickerParty {
   id: string
@@ -147,17 +147,23 @@ export function PartyPicker({ id, name = 'partyId', parties, value, onChange, no
           </li>
         </ul>
       )}
-      {adding && (
-        <div className="absolute z-30 mt-1 grid w-full gap-3 rounded-md border border-line bg-surface p-3 shadow-lg" role="dialog" aria-label="Add new party">
+      <Dialog
+        open={adding}
+        onOpenChange={(o) => { setAdding(o); if (!o) setError('') }}
+        title="Add new party"
+        footer={
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { setAdding(false); setError('') }}>Cancel</Button>
+            <Button type="button" size="sm" onClick={save} disabled={saving || !newName.trim()}>{saving ? 'Saving…' : 'Save and use'}</Button>
+          </>
+        }
+      >
+        <div className="mt-3 grid gap-3">
           <Input aria-label="Name" placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
           <Input aria-label="Phone (optional)" placeholder="Phone (optional)" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
           {error && <p className="text-xs text-danger" role="alert">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => { setAdding(false); setError('') }}>Cancel</Button>
-            <Button type="button" size="sm" onClick={save} disabled={saving || !newName.trim()}>{saving ? 'Saving…' : 'Save and use'}</Button>
-          </div>
         </div>
-      )}
+      </Dialog>
     </div>
   )
 }

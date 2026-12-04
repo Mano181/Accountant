@@ -4,9 +4,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
-import { ORDER_STATUS_LABEL, ORDER_STATUS_TONE } from '@/lib/orders'
+import { statusInfo } from '@/lib/status'
 import { SearchBar } from '@/components/search-bar'
-import { PageHeader, Card, Table, Th, Td, Badge, LinkButton, EmptyState, PaginationBar } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import type { OrderStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
@@ -53,7 +53,7 @@ export default async function PurchaseOrdersPage(
         <SearchBar
           dateRange
           placeholder="Search by number or supplier…"
-          statusOptions={STATUSES.map((s) => ({ value: s, label: ORDER_STATUS_LABEL[s] }))}
+          statusOptions={STATUSES.map((s) => ({ value: s, label: statusInfo('order', s).label }))}
         />
       </Suspense>
       <Card>
@@ -76,7 +76,7 @@ export default async function PurchaseOrdersPage(
                   <Td>{o.party.name}</Td>
                   <Td>{o.expectedDate ? o.expectedDate.toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—'}</Td>
                   <Td numeric>{rupee(o.total)}</Td>
-                  <Td><Badge tone={ORDER_STATUS_TONE[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></Td>
+                  <Td><StatusBadge status={o.status} kind="order" /></Td>
                 </tr>
               ))}
             </tbody>

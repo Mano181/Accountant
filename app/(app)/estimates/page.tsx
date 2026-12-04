@@ -2,26 +2,12 @@ import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { EstimateStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Estimates — Accountant' }
-
-const STATUS_TONE = {
-  DRAFT: 'neutral',
-  SENT: 'brand',
-  ACCEPTED: 'positive',
-  EXPIRED: 'neutral',
-} as const
-
-const STATUS_LABEL = {
-  DRAFT: 'Draft',
-  SENT: 'Sent',
-  ACCEPTED: 'Accepted',
-  EXPIRED: 'Expired',
-} as const
 
 const PAGE_SIZE = 50
 
@@ -114,7 +100,7 @@ export default async function EstimatesPage(
                       <Td>{est.validUntil ? est.validUntil.toLocaleDateString('en-IN') : '—'}</Td>
                       <Td numeric>₹{formatINR(est.total)}</Td>
                       <Td>
-                        <Badge tone={STATUS_TONE[est.status]}>{STATUS_LABEL[est.status]}</Badge>
+                        <StatusBadge status={est.status} kind="estimate" />
                       </Td>
                     </tr>
                   ))}
@@ -135,7 +121,7 @@ export default async function EstimatesPage(
                     {est.validUntil && (
                       <span className="text-xs text-muted">valid till {est.validUntil.toLocaleDateString('en-IN')}</span>
                     )}
-                    <Badge tone={STATUS_TONE[est.status]}>{STATUS_LABEL[est.status]}</Badge>
+                    <StatusBadge status={est.status} kind="estimate" />
                   </div>
                 </Link>
               ))}

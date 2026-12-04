@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { Dialog } from './ui'
 import { Search, FileText, ShoppingCart, Receipt, Users, Package } from 'lucide-react'
 
 interface NavItem {
@@ -211,17 +212,16 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
     }
   }
 
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-16"
-      onClick={() => setOpen(false)}
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Search"
+      titleHidden
+      align="top"
+      className="max-w-lg overflow-hidden p-0"
     >
-      <div
-        className="max-w-lg w-full mx-4 bg-surface border border-line rounded-xl shadow-xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div>
         {/* Search input row */}
         <div className="flex items-center border-b border-line">
           <Search className="ml-4 h-4 w-4 shrink-0 text-muted" />
@@ -234,7 +234,7 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
             }}
             onKeyDown={onKeyDown}
             placeholder="Search invoices, parties, items…"
-            className="flex-1 border-none bg-transparent px-3 py-3 text-sm outline-none"
+            className="flex-1 border-none bg-transparent px-3 py-3 text-base outline-none sm:text-sm"
           />
           <button
             onClick={() => setOpen(false)}
@@ -329,7 +329,7 @@ export function CommandPalette({ navItems }: { navItems: NavItem[] }) {
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }
 

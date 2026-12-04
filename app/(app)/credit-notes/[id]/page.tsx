@@ -5,14 +5,11 @@ import { formatINR } from '@/lib/gst'
 import { deleteCreditNoteAction } from '../actions'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton,
+  PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Credit Note — Accountant' }
-
-const STATUS_TONE = { ISSUED: 'warning', PARTIAL: 'warning', APPLIED: 'positive' } as const
-const STATUS_LABEL = { ISSUED: 'Issued', PARTIAL: 'Partial', APPLIED: 'Applied' } as const
 
 export default async function CreditNoteDetailPage(
   props: { params: Promise<{ id: string }> },
@@ -48,7 +45,7 @@ export default async function CreditNoteDetailPage(
             <CardHeader
               title={creditNote.isGst ? 'GST credit note' : 'Credit note (non-GST)'}
               description={creditNote.reason ? `Reason: ${creditNote.reason}` : undefined}
-              action={<Badge tone={STATUS_TONE[creditNote.status]}>{STATUS_LABEL[creditNote.status]}</Badge>}
+              action={<StatusBadge status={creditNote.status} kind="note" />}
             />
             <div className="p-4 grid gap-4">
               <div className="grid grid-cols-2 gap-3 text-sm">

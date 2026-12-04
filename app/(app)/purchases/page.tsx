@@ -6,8 +6,7 @@ import { dateRangeFilter } from '@/lib/csv'
 import { listSort, dateOrder } from '@/lib/list-sort'
 import { totalPayable } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
-import { STATUS_LABEL, STATUS_TONE } from '@/lib/invoice-display'
-import { PageHeader, Card, Table, Th, Td, Badge, LinkButton, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, SortableHeader, StatusBadge } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { InvoiceStatus } from '@prisma/client'
 import type { Metadata } from 'next'
@@ -124,7 +123,7 @@ export default async function PurchasesPage(
                         <Td>{p.party.name}</Td>
                         <Td numeric>₹{formatINR(p.total)}</Td>
                         <Td numeric className={owed.greaterThan(0) ? 'text-danger' : ''}>₹{formatINR(owed)}</Td>
-                        <Td><Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge></Td>
+                        <Td><StatusBadge status={p.status} /></Td>
                       </tr>
                     )
                   })}
@@ -145,7 +144,7 @@ export default async function PurchasesPage(
                     <div className="mt-1 flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-semibold">₹{formatINR(p.total)}</span>
                       {owed.greaterThan(0) && <span className="text-xs text-danger">₹{formatINR(owed)} owed</span>}
-                      <Badge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge>
+                      <StatusBadge status={p.status} />
                     </div>
                   </Link>
                 )

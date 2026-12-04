@@ -58,10 +58,10 @@ export default async function PrintLabelsPage(props: {
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted">Copies each:</span>
             {[1, 2, 4, 6].map((n) => (
-              <a key={n} href={link(n, showPrice)} className={`rounded px-2 py-1 text-xs ${copies === n ? 'bg-brand text-white' : 'border border-line hover:bg-canvas'}`}>{n}</a>
+              <a key={n} href={link(n, showPrice)} className={`rounded px-2 py-1 text-xs ${copies === n ? 'bg-brand text-brand-fg' : 'border border-line hover:bg-canvas'}`}>{n}</a>
             ))}
           </div>
-          <a href={link(copies, !showPrice)} className={`rounded border px-2 py-1 text-xs ${showPrice ? 'border-brand bg-brand text-white' : 'border-line hover:bg-canvas'}`}>
+          <a href={link(copies, !showPrice)} className={`rounded border px-2 py-1 text-xs ${showPrice ? 'border-brand bg-brand text-brand-fg' : 'border-line hover:bg-canvas'}`}>
             {showPrice ? 'Price: on' : 'Price: off'}
           </a>
           <PrintButton />

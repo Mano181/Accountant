@@ -5,11 +5,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { ORDER_STATUS_LABEL, ORDER_STATUS_TONE } from '@/lib/orders'
-import { STATUS_TONE, STATUS_LABEL } from '@/lib/invoice-display'
 import { whatsappLink } from '@/lib/whatsapp'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, FormError, Button } from '@/components/ui'
+import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, Button, StatusBadge } from '@/components/ui'
 import { cancelPurchaseOrderAction, deletePurchaseOrderAction, reopenPurchaseOrderAction } from '../actions'
 import type { Metadata } from 'next'
 
@@ -66,7 +64,7 @@ export default async function PurchaseOrderDetailPage(props: { params: Promise<{
             <CardHeader
               title="Purchase order"
               description={order.expectedDate ? `Expected by ${order.expectedDate.toLocaleDateString('en-IN', { timeZone: 'UTC' })}` : undefined}
-              action={<Badge tone={ORDER_STATUS_TONE[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>}
+              action={<StatusBadge status={order.status} kind="order" />}
             />
             <div className="grid gap-4 p-4">
               <Table>
@@ -123,7 +121,7 @@ export default async function PurchaseOrderDetailPage(props: { params: Promise<{
                       <Td><Link href={`/purchases/${inv.id}`} className="font-medium text-brand hover:underline">{inv.billNo}</Link></Td>
                       <Td>{inv.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}</Td>
                       <Td numeric>{rupee(inv.total)}</Td>
-                      <Td><Badge tone={STATUS_TONE[inv.status]}>{STATUS_LABEL[inv.status]}</Badge></Td>
+                      <Td><StatusBadge status={inv.status} /></Td>
                     </tr>
                   ))}
                 </tbody>

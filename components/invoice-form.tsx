@@ -532,7 +532,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                     placeholder={stockTitle ?? 'Search items or type description…'}
                   />
                 </div>
-                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Qty</span>
+                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span>
                 <Input
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
@@ -549,7 +549,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   }}
                 />
                 </label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Unit</span>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span>
                 <Select
                   className="!w-full shrink-0 md:!w-20"
                   value={line.unit}
@@ -558,7 +558,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select>
                 </label>
-                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Rate</span>
+                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span>
                 {line.rateMode === 'rate' ? (
                   <Input
                     className="!w-full shrink-0 text-right md:!w-24"
@@ -585,7 +585,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   />
                 )}
                 </label>
-                <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Disc %</span>
+                <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Disc %</span>
                 <Input
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
@@ -603,7 +603,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   }}
                 />
                 </label>
-                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">GST</span>
+                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">GST</span>
                 <Select
                   className="!w-full shrink-0 md:!w-20"
                   value={line.gstRatePct}
@@ -620,7 +620,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
                 </Select>
                 </label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">HSN</span>
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">HSN</span>
                 <Input
                   className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
@@ -630,7 +630,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                 </label>
                 <div className="flex basis-full items-center justify-between md:contents">
                   <span className="text-sm money md:w-24 md:shrink-0 md:self-center md:text-right">
-                    <span className="mr-1 text-[11px] text-muted md:hidden">Amount</span>
+                    <span className="mr-1 text-xs text-muted md:hidden">Amount</span>
                     {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
                   </span>
                   {lines.length > 1 ? (

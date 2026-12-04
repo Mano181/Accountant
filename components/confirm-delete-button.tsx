@@ -1,7 +1,7 @@
 'use client'
 
-import { useRef } from 'react'
-import { Button } from './ui'
+import { useState } from 'react'
+import { Button, Dialog, DialogClose } from './ui'
 
 interface ConfirmDeleteButtonProps {
   action: (formData: FormData) => Promise<void> | void
@@ -28,46 +28,34 @@ export function ConfirmDeleteButton({
   cancelLabel = 'Keep',
   disabled,
 }: ConfirmDeleteButtonProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const formRef = useRef<HTMLFormElement>(null)
+  const [open, setOpen] = useState(false)
 
   return (
-    <>
-      <Button
-        type="button"
-        variant={triggerVariant}
-        size={triggerSize}
-        disabled={disabled}
-        onClick={() => dialogRef.current?.showModal()}
-      >
-        {triggerLabel}
-      </Button>
-
-      <dialog
-        ref={dialogRef}
-        className="rounded-lg border border-line bg-surface p-6 shadow-xl w-full max-w-sm backdrop:bg-black/40 backdrop:backdrop-blur-sm"
-      >
-        <h2 className="text-sm font-semibold mb-1">{title}</h2>
-        <p className="text-xs text-muted mb-5">{description}</p>
-        <div className="flex gap-3 justify-end">
-          <form method="dialog">
-            <Button type="submit" variant="secondary" size="sm">{cancelLabel}</Button>
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button type="button" variant={triggerVariant} size={triggerSize} disabled={disabled}>
+          {triggerLabel}
+        </Button>
+      }
+      title={title}
+      description={description}
+      footer={
+        <>
+          <DialogClose asChild>
+            <Button type="button" variant="secondary" size="sm">{cancelLabel}</Button>
+          </DialogClose>
+          <form action={action}>
+            {Object.entries(hiddenFields).map(([k, v]) => (
+              <input key={k} type="hidden" name={k} value={v} />
+            ))}
+            <Button type="submit" variant="danger" size="sm">
+              {confirmLabel}
+            </Button>
           </form>
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            onClick={() => formRef.current?.requestSubmit()}
-          >
-            {confirmLabel}
-          </Button>
-        </div>
-        <form ref={formRef} action={action} className="hidden">
-          {Object.entries(hiddenFields).map(([k, v]) => (
-            <input key={k} type="hidden" name={k} value={v} />
-          ))}
-        </form>
-      </dialog>
-    </>
+        </>
+      }
+    />
   )
 }

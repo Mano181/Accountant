@@ -3,8 +3,8 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
 import { hsnSummary, formatINR, amountInWords, money } from '@/lib/gst'
+import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { stateLabel } from '@/lib/states'
-import { STATUS_TONE, STATUS_LABEL, PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { recordPaymentAction } from '../actions'
 import { deleteInvoiceAction } from '../actions'
 import { PaymentForm } from '@/components/payment-form'
@@ -19,9 +19,8 @@ import {
   Table,
   Th,
   Td,
-  Badge,
   LinkButton,
-  FormError,
+  FormError, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
@@ -114,7 +113,7 @@ export default async function InvoiceDetailPage(
                   ? `Place of supply ${stateLabel(invoice.placeOfSupplyState)} · ${invoice.isInterState ? 'IGST' : 'CGST + SGST'}`
                   : 'No GST charged.'
               }
-              action={<Badge tone={STATUS_TONE[invoice.status]}>{STATUS_LABEL[invoice.status]}</Badge>}
+              action={<StatusBadge status={invoice.status} />}
             />
             <div className="p-4 grid gap-4">
               {/* Details */}

@@ -7,7 +7,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         href="/"
         className="mb-8 flex items-center gap-2 text-3xl font-bold tracking-tight"
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-base font-bold text-white">A</span>
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-base font-bold text-brand-fg">A</span>
         Accountant
       </Link>
       <div className="w-full max-w-sm">{children}</div>

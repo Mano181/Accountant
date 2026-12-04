@@ -5,25 +5,11 @@ import { formatINR } from '@/lib/gst'
 import { deleteEstimateAction, convertEstimateToInvoiceAction, convertEstimateToSaleOrderAction } from '../actions'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader, Card, CardHeader, Table, Th, Td, Badge, LinkButton, FormError,
+  PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Estimate — Accountant' }
-
-const STATUS_TONE = {
-  DRAFT: 'neutral',
-  SENT: 'brand',
-  ACCEPTED: 'positive',
-  EXPIRED: 'neutral',
-} as const
-
-const STATUS_LABEL = {
-  DRAFT: 'Draft',
-  SENT: 'Sent',
-  ACCEPTED: 'Accepted',
-  EXPIRED: 'Expired',
-} as const
 
 export default async function EstimateDetailPage(
   props: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> },
@@ -65,7 +51,7 @@ export default async function EstimateDetailPage(
             <CardHeader
               title={estimate.isGst ? 'GST estimate' : 'Estimate (non-GST)'}
               description={estimate.validUntil ? `Valid until ${estimate.validUntil.toLocaleDateString('en-IN')}` : undefined}
-              action={<Badge tone={STATUS_TONE[estimate.status]}>{STATUS_LABEL[estimate.status]}</Badge>}
+              action={<StatusBadge status={estimate.status} kind="estimate" />}
             />
             <div className="p-4 grid gap-4">
               <div className="grid grid-cols-2 gap-3 text-sm">
@@ -164,7 +150,7 @@ export default async function EstimateDetailPage(
                 <input type="hidden" name="estimateId" value={id} />
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors bg-brand text-white hover:bg-brand/90 h-9 px-3"
+                  className="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors bg-brand text-brand-fg hover:bg-brand/90 h-9 px-3"
                 >
                   Convert to invoice
                 </button>

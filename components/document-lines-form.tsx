@@ -269,7 +269,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                     placeholder="Search items or type description…"
                   />
                 </div>
-                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Qty</span><Input
+                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span><Input
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
@@ -277,14 +277,14 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                   value={line.qty}
                   onChange={(e) => updateLine(line.key, { qty: e.target.value })}
                 /></label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Unit</span><Select
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span><Select
                   className="!w-full shrink-0 md:!w-20"
                   value={line.unit}
                   onChange={(e) => updateLine(line.key, { unit: e.target.value })}
                 >
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select></label>
-                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Rate</span><Input
+                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span><Input
                   className="!w-full shrink-0 text-right md:!w-24"
                   type="number"
                   step="0.01"
@@ -294,7 +294,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                   onChange={(e) => updateLine(line.key, { rate: e.target.value })}
                 /></label>
                 {hasDiscount && (
-                  <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">Disc %</span><Input
+                  <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Disc %</span><Input
                     className="!w-full shrink-0 text-center md:!w-16"
                     type="number"
                     step="0.01"
@@ -304,7 +304,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                     onChange={(e) => updateLine(line.key, { discountPct: e.target.value })}
                   /></label>
                 )}
-                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">GST</span><Select
+                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">GST</span><Select
                   className="!w-full shrink-0 md:!w-20"
                   value={line.gstRatePct}
                   disabled={!isGst}
@@ -312,7 +312,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                 >
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
                 </Select></label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-[11px] text-muted md:hidden">HSN</span><Input
+                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">HSN</span><Input
                   className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
                   value={line.hsnCode}
@@ -320,7 +320,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                 /></label>
                 <div className="flex basis-full items-center justify-between md:contents">
                   <span className="text-sm money md:w-24 md:shrink-0 md:self-center md:text-right">
-                    <span className="mr-1 text-[11px] text-muted md:hidden">Amount</span>
+                    <span className="mr-1 text-xs text-muted md:hidden">Amount</span>
                     {lineTotals ? `₹${formatINR(lineTotals.lineTotal)}` : '—'}
                   </span>
                   {lines.length > 1 ? (

@@ -2,15 +2,13 @@ import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import { SearchBar } from '@/components/search-bar'
 import { CreditNoteStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Sales returns — Accountant' }
 
-const STATUS_TONE = { ISSUED: 'warning', PARTIAL: 'warning', APPLIED: 'positive' } as const
-const STATUS_LABEL = { ISSUED: 'Issued', PARTIAL: 'Partial', APPLIED: 'Applied' } as const
 const PAGE_SIZE = 50
 
 const STATUS_OPTIONS = [
@@ -98,7 +96,7 @@ export default async function CreditNotesPage(
                   <Td className="max-w-xs truncate">{cn.reason ?? '—'}</Td>
                   <Td numeric>₹{formatINR(cn.total)}</Td>
                   <Td>
-                    <Badge tone={STATUS_TONE[cn.status]}>{STATUS_LABEL[cn.status]}</Badge>
+                    <StatusBadge status={cn.status} kind="note" />
                   </Td>
                 </tr>
               ))}

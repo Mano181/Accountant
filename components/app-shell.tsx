@@ -230,7 +230,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
               {NAV_GROUPS_FOR_ROLE.map((group, gi) => (
                 <div key={gi}>
                   {group.label && (
-                    <p className="mb-1 px-3 text-[11px] font-medium tracking-wide text-muted">
+                    <p className="mb-1 px-3 text-xs font-medium tracking-wide text-muted">
                       {group.label}
                     </p>
                   )}
@@ -295,7 +295,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                 onClick={() => { setCreateOpen((o) => !o); setMoreOpen(false) }}
                 className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs"
               >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-white">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-brand-fg">
                   <Plus className="h-5 w-5" aria-hidden />
                 </span>
                 New

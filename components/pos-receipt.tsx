@@ -103,7 +103,7 @@ export function PosReceipt({ data, onNewSale }: Props) {
           </button>
           <button
             onClick={onNewSale}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand/90"
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg hover:bg-brand/90"
           >
             <ShoppingCart className="h-4 w-4" /> New Sale
           </button>

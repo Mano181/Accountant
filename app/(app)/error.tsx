@@ -24,7 +24,7 @@ export default function AppError({
       <div className="flex gap-2">
         <button
           onClick={reset}
-          className="h-11 rounded-md bg-brand px-4 text-sm font-medium text-white sm:h-9"
+          className="h-11 rounded-md bg-brand px-4 text-sm font-medium text-brand-fg sm:h-9"
         >
           Try again
         </button>

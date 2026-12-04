@@ -81,15 +81,3 @@ export async function recalcPurchaseOrder(tx: Tx, orderId: string): Promise<void
   }
 }
 
-export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  OPEN: 'Open',
-  PARTIAL: 'Partly billed',
-  CLOSED: 'Completed',
-  CANCELLED: 'Cancelled',
-}
-export const ORDER_STATUS_TONE: Record<OrderStatus, 'warning' | 'brand' | 'positive' | 'neutral'> = {
-  OPEN: 'warning',
-  PARTIAL: 'brand',
-  CLOSED: 'positive',
-  CANCELLED: 'neutral',
-}
