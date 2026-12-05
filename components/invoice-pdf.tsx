@@ -139,6 +139,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
         <View style={[styles.row, styles.border, { marginBottom: 6 }]}>
           <View style={[styles.headerLeft, { padding: 6 }]}>
             {business.logoSrc && (
+              // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
               <Image src={business.logoSrc} style={{ height: 36, objectFit: 'contain', alignSelf: 'flex-start', marginBottom: 4 }} />
             )}
             <Text style={[styles.bold, { fontSize: 12 }]}>{business.name}</Text>
@@ -329,6 +330,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
             </View>
             {upiQr && (
               <View style={{ alignItems: 'center' }}>
+                {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop */}
                 <Image src={upiQr} style={{ width: 64, height: 64 }} />
                 <Text style={[styles.muted, { fontSize: 7, marginTop: 2 }]}>Scan to pay <Rs />{formatINR(balanceDue)}</Text>
               </View>

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { quickCreateItemAction } from '@/app/(app)/items/actions'
 import { GST_RATES, UNITS } from '@/lib/states'
-import { Button, Dialog, Field, Input, Select } from './ui'
+import { Button, Dialog, Field, Input, Select, inputStyles } from './ui'
 import { useIsOwner } from './role-context'
 
 export interface CatalogItem {
@@ -156,7 +156,7 @@ export function ItemSearchInput({
           onKeyDown={handleKeyDown}
           placeholder={placeholder ?? 'Search items or type description…'}
           autoComplete="off"
-          className="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand focus:border-brand placeholder:text-muted"
+          className={inputStyles}
         />
         {itemId && (
           <button

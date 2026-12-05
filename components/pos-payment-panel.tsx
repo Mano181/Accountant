@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Banknote, Smartphone, X, ChevronLeft } from 'lucide-react'
 import { formatINR } from '@/lib/gst'
+import { Button, Input } from './ui'
 import type { Tender, InvoiceTotals } from './pos-terminal'
 
 interface Props {
@@ -62,9 +63,9 @@ export function PosPaymentPanel({
     <div className="flex h-full flex-col">
       {/* Header */}
       <div className="border-b border-line px-4 py-3">
-        <button onClick={onBack} className="flex items-center gap-1 text-sm text-muted hover:text-ink">
-          <ChevronLeft className="h-4 w-4" /> Back to cart
-        </button>
+        <Button variant="ghost" size="sm" onClick={onBack} icon={<ChevronLeft className="h-4 w-4" />}>
+          Back to cart
+        </Button>
       </div>
 
       <div className="flex-1 overflow-auto px-4 py-4 space-y-4">
@@ -86,9 +87,9 @@ export function PosPaymentPanel({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-semibold">{formatINR(t.amount)}</span>
-                  <button onClick={() => onRemoveTender(i)} aria-label="Remove this payment" className="flex h-9 w-9 items-center justify-center text-muted hover:text-danger">
+                  <Button variant="ghost" size="icon" onClick={() => onRemoveTender(i)} aria-label="Remove this payment" className="hover:text-danger">
                     <X className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -103,14 +104,14 @@ export function PosPaymentPanel({
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={() => { setMode('CASH'); setCashAmount(String(remaining.toFixed(2))) }}
-              className="flex flex-col items-center gap-2 rounded-xl border-2 border-line p-4 hover:border-brand hover:bg-brand/5 transition-colors"
+              className="flex flex-col items-center gap-2 rounded-xl border-2 border-line p-4 hover:border-brand hover:bg-brand-tint transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <Banknote className="h-8 w-8 text-positive" />
               <span className="font-semibold">Cash</span>
             </button>
             <button
               onClick={() => setMode('UPI')}
-              className="flex flex-col items-center gap-2 rounded-xl border-2 border-line p-4 hover:border-brand hover:bg-brand/5 transition-colors"
+              className="flex flex-col items-center gap-2 rounded-xl border-2 border-line p-4 hover:border-brand hover:bg-brand-tint transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <Smartphone className="h-8 w-8 text-brand" />
               <span className="font-semibold">UPI</span>
@@ -120,15 +121,16 @@ export function PosPaymentPanel({
 
         {/* Cash input */}
         {mode === 'CASH' && (
-          <div className="space-y-3 rounded-xl border-2 border-positive/40 bg-positive/5 p-4">
+          <div className="space-y-3 rounded-xl border-2 border-positive/40 bg-positive-tint p-4">
             <div className="font-semibold flex items-center gap-2">
               <Banknote className="h-4 w-4 text-positive" /> Cash
             </div>
             <div>
-              <label className="text-xs text-muted">Amount tendered</label>
+              <label htmlFor="pos-cash-amount" className="text-xs text-muted">Amount tendered</label>
               <div className="relative mt-1">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted">₹</span>
-                <input
+                <Input
+                  id="pos-cash-amount"
                   type="number"
                   value={cashAmount}
                   onChange={(e) => setCashAmount(e.target.value)}
@@ -136,7 +138,7 @@ export function PosPaymentPanel({
                   step={1}
                   autoFocus
                   onKeyDown={(e) => e.key === 'Enter' && addCash()}
-                  className="h-10 w-full rounded-lg border border-line pl-7 pr-3 text-right text-base font-semibold focus:border-positive focus:outline-none focus:ring-1 focus:ring-positive"
+                  className="h-10 pl-7 pr-3 text-right font-semibold"
                 />
               </div>
             </div>
@@ -146,34 +148,35 @@ export function PosPaymentPanel({
               </div>
             )}
             <div className="flex gap-2">
-              <button onClick={() => setMode(null)} className="flex-1 rounded-lg border border-line px-3 py-2 text-sm hover:bg-canvas">
+              <Button variant="secondary" onClick={() => setMode(null)} className="flex-1">
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={addCash}
                 disabled={!cashAmount || parseFloat(cashAmount) < remaining}
-                className="flex-1 rounded-lg bg-positive px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                className="flex-1 bg-positive text-positive-fg hover:bg-positive hover:opacity-90"
               >
                 Add Cash
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {/* UPI input */}
         {mode === 'UPI' && (
-          <div className="space-y-3 rounded-xl border-2 border-brand/40 bg-brand/5 p-4">
+          <div className="space-y-3 rounded-xl border-2 border-brand/40 bg-brand-tint p-4">
             <div className="font-semibold flex items-center gap-2">
               <Smartphone className="h-4 w-4 text-brand" /> UPI — {formatINR(remaining)}
             </div>
             <div>
-              <label className="text-xs text-muted">Reference / UTR (optional)</label>
-              <input
+              <label htmlFor="pos-upi-ref" className="text-xs text-muted">Reference / UTR (optional)</label>
+              <Input
+                id="pos-upi-ref"
                 type="text"
                 value={upiRef}
                 onChange={(e) => setUpiRef(e.target.value)}
                 placeholder="e.g. 123456789012"
-                className="mt-1 h-9 w-full rounded-lg border border-line px-3 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                className="mt-1"
               />
             </div>
             <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -186,16 +189,12 @@ export function PosPaymentPanel({
               <span className="text-sm font-medium">Payment confirmed on customer&apos;s device</span>
             </label>
             <div className="flex gap-2">
-              <button onClick={() => setMode(null)} className="flex-1 rounded-lg border border-line px-3 py-2 text-sm hover:bg-canvas">
+              <Button variant="secondary" onClick={() => setMode(null)} className="flex-1">
                 Cancel
-              </button>
-              <button
-                onClick={addUPI}
-                disabled={!upiConfirmed}
-                className="flex-1 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg disabled:opacity-40"
-              >
+              </Button>
+              <Button onClick={addUPI} disabled={!upiConfirmed} className="flex-1">
                 Add UPI
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -203,20 +202,16 @@ export function PosPaymentPanel({
 
       {/* Error */}
       {error && (
-        <div className="mx-4 mb-2 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+        <div className="mx-4 mb-2 rounded-lg bg-danger-tint px-3 py-2 text-sm text-danger">
           {error}
         </div>
       )}
 
       {/* Complete button */}
       <div className="border-t border-line p-3">
-        <button
-          onClick={onComplete}
-          disabled={!canComplete}
-          className="w-full rounded-lg bg-brand px-4 py-3 text-sm font-semibold text-brand-fg disabled:opacity-40 hover:bg-brand/90 transition-colors"
-        >
+        <Button onClick={onComplete} disabled={!canComplete} size="lg" className="w-full">
           {isProcessing ? 'Processing…' : 'Complete Sale ✓'}
-        </button>
+        </Button>
       </div>
     </div>
   )

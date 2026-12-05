@@ -1,4 +1,5 @@
-import { LinkButton } from './button'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Button, LinkButton } from './button'
 
 interface PaginationBarProps {
   page: number
@@ -31,26 +32,22 @@ export function PaginationBar({ page, pageSize, total, basePath, extraParams }: 
       <span className="money">
         {from}–{to} of {total}
       </span>
-      <div className="flex gap-2">
+      <nav aria-label="Pagination" className="flex gap-2">
         {prev ? (
           <LinkButton href={pageHref(prev)} variant="secondary" size="sm">
-            ← Prev
+            <ChevronLeft className="h-4 w-4" /> Prev
           </LinkButton>
         ) : (
-          <span className="inline-flex h-11 items-center rounded-md border border-line px-3 text-sm opacity-40 cursor-not-allowed sm:h-8">
-            ← Prev
-          </span>
+          <Button variant="secondary" size="sm" disabled aria-disabled="true"><ChevronLeft className="h-4 w-4" /> Prev</Button>
         )}
         {next ? (
           <LinkButton href={pageHref(next)} variant="secondary" size="sm">
-            Next →
+            Next <ChevronRight className="h-4 w-4" />
           </LinkButton>
         ) : (
-          <span className="inline-flex h-11 items-center rounded-md border border-line px-3 text-sm opacity-40 cursor-not-allowed sm:h-8">
-            Next →
-          </span>
+          <Button variant="secondary" size="sm" disabled aria-disabled="true">Next <ChevronRight className="h-4 w-4" /></Button>
         )}
-      </div>
+      </nav>
     </div>
   )
 }

@@ -43,7 +43,7 @@ export default function RootLayout({
     >
       <head>
         {/* Apply theme/density before first paint to prevent flash */}
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var d=localStorage.getItem('theme')==='dark',c=localStorage.getItem('density')==='compact';if(d)document.documentElement.classList.add('dark');if(c)document.documentElement.classList.add('compact');}catch(e){}})()` }} />
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var d=localStorage.getItem('theme')==='dark',c=localStorage.getItem('density')==='compact';if(d)document.documentElement.classList.add('dark');if(localStorage.getItem('theme')){var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].setAttribute('content',d?'#1a1d24':'#ffffff');}if(c)document.documentElement.classList.add('compact');}catch(e){}})()` }} />
       </head>
       <body className="font-sans min-h-full flex flex-col">{children}</body>
     </html>

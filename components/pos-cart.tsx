@@ -130,7 +130,7 @@ function CartRow({
     line.rate * line.qty * (1 - line.discountPct / 100)
 
   return (
-    <tr className={line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning/5' : ''}>
+    <tr className={line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning-tint' : ''}>
       <td className="px-3 py-2">
         <div className="font-medium leading-tight">{line.name}</div>
         {line.qty > line.stockQty && line.stockQty > 0 && (
@@ -142,7 +142,7 @@ function CartRow({
           <button
             onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))}
             aria-label={`Decrease quantity of ${line.name}`}
-            className="flex h-7 w-7 items-center justify-center rounded border border-line hover:bg-canvas"
+            className="flex h-7 w-7 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
           >
             <Minus className="h-3 w-3" />
           </button>
@@ -160,7 +160,7 @@ function CartRow({
           <button
             onClick={() => onQtyChange(line.key, line.qty + 1)}
             aria-label={`Increase quantity of ${line.name}`}
-            className="flex h-7 w-7 items-center justify-center rounded border border-line hover:bg-canvas"
+            className="flex h-7 w-7 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
           >
             <Plus className="h-3 w-3" />
           </button>
@@ -199,8 +199,8 @@ function CartRow({
       <td className="px-1 py-2">
         <button
           onClick={() => onRemove(line.key)}
-            aria-label={`Remove ${line.name} from the bill`}
-          className="flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-danger/10 hover:text-danger"
+          aria-label={`Remove ${line.name} from the bill`}
+          className="flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-danger-tint hover:text-danger focus-visible:outline-2 focus-visible:outline-brand"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -221,7 +221,7 @@ function CartCard({
   const lineTotal = line.rate * line.qty * (1 - line.discountPct / 100)
 
   return (
-    <div className={`flex items-center gap-3 px-3 py-3 ${line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning/5' : ''}`}>
+    <div className={`flex items-center gap-3 px-3 py-3 ${line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning-tint' : ''}`}>
       <div className="flex-1 min-w-0">
         <div className="font-medium text-sm leading-tight truncate">{line.name}</div>
         <div className="text-xs text-muted mt-0.5 money">
@@ -236,7 +236,7 @@ function CartCard({
         <button
           onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))}
             aria-label={`Decrease quantity of ${line.name}`}
-          className="flex h-11 w-11 items-center justify-center rounded border border-line hover:bg-canvas"
+          className="flex h-11 w-11 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -244,7 +244,7 @@ function CartCard({
         <button
           onClick={() => onQtyChange(line.key, line.qty + 1)}
             aria-label={`Increase quantity of ${line.name}`}
-          className="flex h-11 w-11 items-center justify-center rounded border border-line hover:bg-canvas"
+          className="flex h-11 w-11 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -255,7 +255,7 @@ function CartCard({
       <button
         onClick={() => onRemove(line.key)}
             aria-label={`Remove ${line.name} from the bill`}
-        className="flex h-11 w-11 items-center justify-center rounded text-muted hover:bg-danger/10 hover:text-danger"
+        className="flex h-11 w-11 items-center justify-center rounded text-muted hover:bg-danger-tint hover:text-danger focus-visible:outline-2 focus-visible:outline-brand"
       >
         <Trash2 className="h-4 w-4" />
       </button>

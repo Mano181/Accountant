@@ -18,6 +18,7 @@ export function ThemeToggle() {
     const next = !dark
     setDark(next)
     document.documentElement.classList.toggle('dark', next)
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', next ? '#1a1d24' : '#ffffff'))
     try { localStorage.setItem('theme', next ? 'dark' : 'light') } catch {}
   }
 
@@ -35,6 +36,7 @@ export function ThemeToggle() {
       <button
         onClick={toggleCompact}
         title={compact ? 'Comfortable density' : 'Compact density'}
+        aria-label={compact ? 'Comfortable density' : 'Compact density'}
         className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink"
       >
         {compact ? <AlignJustify className="h-4 w-4" /> : <AlignCenter className="h-4 w-4" />}
@@ -42,6 +44,7 @@ export function ThemeToggle() {
       <button
         onClick={toggleDark}
         title={dark ? 'Light mode' : 'Dark mode'}
+        aria-label={dark ? 'Light mode' : 'Dark mode'}
         className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink"
       >
         {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}

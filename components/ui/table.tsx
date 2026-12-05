@@ -1,5 +1,6 @@
 import * as React from 'react'
 import Link from 'next/link'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export function Table({
@@ -72,10 +73,14 @@ export function SortableHeader({ label, column, sort, dir, basePath, extraParams
   const nextDir = active && dir !== 'desc' ? 'desc' : 'asc'
   const params = new URLSearchParams({ ...(extraParams ?? {}), sort: column, dir: nextDir })
   return (
-    <Th numeric={numeric}>
+    <Th numeric={numeric} aria-sort={active ? (dir === 'desc' ? 'descending' : 'ascending') : 'none'}>
       <Link href={`${basePath}?${params}`} className={cn('inline-flex items-center gap-1 hover:text-ink', active && 'text-ink')}>
         {label}
-        <span className="text-xs">{active ? (dir === 'desc' ? '↓' : '↑') : '↕'}</span>
+        {active ? (
+          dir === 'desc' ? <ArrowDown className="h-3 w-3" aria-hidden /> : <ArrowUp className="h-3 w-3" aria-hidden />
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-60" aria-hidden />
+        )}
       </Link>
     </Th>
   )

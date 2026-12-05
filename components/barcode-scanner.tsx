@@ -92,7 +92,7 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
     <div className="fixed inset-0 z-50 flex flex-col bg-black">
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-sm font-medium text-white">Scan barcode</span>
-        <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white">
+        <button onClick={onClose} aria-label="Close scanner" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white">
           <X className="h-5 w-5" />
         </button>
       </div>

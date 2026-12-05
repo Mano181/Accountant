@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { getOfflineDb } from '@/lib/offline-db'
 import { syncDrafts } from '@/lib/offline-sync'
 
@@ -8,7 +8,7 @@ export function SyncIndicator() {
   const [count, setCount] = useState(0)
   const [syncing, setSyncing] = useState(false)
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     try {
       const db = getOfflineDb()
       const n = await db.drafts.where('status').anyOf(['pending', 'syncing', 'failed']).count()
@@ -16,7 +16,7 @@ export function SyncIndicator() {
     } catch {
       // IndexedDB unavailable (SSR guard / private browsing)
     }
-  }
+  }, [])
 
   useEffect(() => {
     refresh()

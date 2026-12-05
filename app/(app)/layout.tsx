@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {children}
         </AppShell>
       </RoleProvider>
-      <Toaster position="bottom-center" richColors />
+      <Toaster position="bottom-center" richColors mobileOffset={{ bottom: 72 }} />
       <SearchParamToast />
     </>
   )

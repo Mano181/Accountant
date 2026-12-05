@@ -80,10 +80,10 @@ export default async function PrintLabelsPage(props: {
         <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
           {labels.flatMap((l) =>
             Array.from({ length: copies }).map((_, i) => (
-              <div key={`${l.id}-${i}`} className="flex flex-col items-center rounded border border-dashed border-line bg-white p-2" style={{ pageBreakInside: 'avoid' }}>
+              <div key={`${l.id}-${i}`} className="flex flex-col items-center rounded border border-dashed border-line bg-surface p-2 text-ink print:bg-white print:text-black" style={{ pageBreakInside: 'avoid' }}>
                 <p className="max-w-full truncate text-center text-xs font-semibold leading-tight">{l.name}</p>
-                <div className="my-1 overflow-hidden" dangerouslySetInnerHTML={{ __html: l.svg }} />
-                <p className="font-mono text-[10px] tracking-widest text-muted">{l.barcode}</p>
+                <div className="my-1 overflow-hidden rounded-sm bg-white" dangerouslySetInnerHTML={{ __html: l.svg }} />
+                <p className="font-mono text-[10px] tracking-widest text-muted print:text-black">{l.barcode}</p>
                 {showPrice && <p className="money text-xs font-semibold">₹{l.price}</p>}
               </div>
             )),

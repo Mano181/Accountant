@@ -93,18 +93,17 @@ export default async function PrintBarcodePage(
         {Array.from({ length: copies }).map((_, i) => (
           <div
             key={i}
-            className="flex flex-col items-center rounded border border-dashed border-line bg-white p-2"
+            className="flex flex-col items-center rounded border border-dashed border-line bg-surface p-2 text-ink print:bg-white print:text-black"
             style={{ pageBreakInside: 'avoid' }}
           >
             <p className="max-w-full truncate text-center text-xs font-semibold leading-tight">
               {item.name}
             </p>
-            {/* eslint-disable-next-line react/no-danger */}
             <div
-              className="my-1 overflow-hidden"
+              className="my-1 overflow-hidden rounded-sm bg-white"
               dangerouslySetInnerHTML={{ __html: barcodeSvg }}
             />
-            <p className="font-mono text-[10px] tracking-widest text-muted">
+            <p className="font-mono text-[10px] tracking-widest text-muted print:text-black">
               {item.barcode}
             </p>
             {showPrice && (

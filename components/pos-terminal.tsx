@@ -5,6 +5,7 @@ import Decimal from 'decimal.js'
 import { computeInvoice, isInterState } from '@/lib/gst'
 import { completePOSSaleAction } from '@/app/(pos)/pos/actions'
 import { PartyPicker } from './party-picker'
+import { Button } from './ui'
 import { toast } from 'sonner'
 import { PosItemSearch, type POSItem } from './pos-item-search'
 import { PosCart } from './pos-cart'
@@ -370,7 +371,7 @@ export function PosTerminal({ business, customers }: Props) {
       <div className="flex border-b border-line bg-surface md:hidden">
         <button
           onClick={() => setMobileTab('items')}
-          className={`flex-1 min-h-[44px] py-3 text-sm font-medium transition-colors ${
+          className={`flex-1 min-h-[44px] py-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
             mobileTab === 'items' ? 'border-b-2 border-brand text-brand' : 'text-muted'
           }`}
         >
@@ -378,7 +379,7 @@ export function PosTerminal({ business, customers }: Props) {
         </button>
         <button
           onClick={() => setMobileTab('cart')}
-          className={`flex-1 min-h-[44px] py-3 text-sm font-medium transition-colors ${
+          className={`flex-1 min-h-[44px] py-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand ${
             mobileTab === 'cart' ? 'border-b-2 border-brand text-brand' : 'text-muted'
           }`}
         >
@@ -406,28 +407,18 @@ export function PosTerminal({ business, customers }: Props) {
             type="checkbox"
             checked={isGst}
             onChange={(e) => setIsGst(e.target.checked)}
-            className="h-4 w-4 accent-brand"
+            className="h-4 w-4 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           />
           <span className="font-medium">GST bill</span>
           <span className="text-muted">{isGst ? 'Tax invoice with GST' : 'Plain bill, no GST'}</span>
         </label>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={holdBill}
-            disabled={state.lines.length === 0}
-            className="min-h-[44px] flex-1 rounded-md border border-line px-3 text-sm font-medium disabled:opacity-50"
-          >
+          <Button type="button" variant="secondary" onClick={holdBill} disabled={state.lines.length === 0} className="flex-1">
             Hold this bill
-          </button>
-          <button
-            type="button"
-            onClick={() => setHeldOpen((o) => !o)}
-            aria-expanded={heldOpen}
-            className="min-h-[44px] flex-1 rounded-md border border-line px-3 text-sm font-medium"
-          >
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => setHeldOpen((o) => !o)} aria-expanded={heldOpen} className="flex-1">
             Held bills ({held.length})
-          </button>
+          </Button>
         </div>
         {heldOpen && (
           <ul className="grid gap-1 rounded-md border border-line p-2" aria-label="Held bills">
@@ -438,23 +429,27 @@ export function PosTerminal({ business, customers }: Props) {
                   {h.label} <span className="text-xs text-muted">· {h.lines.length} item{h.lines.length === 1 ? '' : 's'}</span>
                 </span>
                 <span className="flex shrink-0 gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => resumeBill(h)}
                     disabled={state.lines.length > 0}
                     title={state.lines.length > 0 ? 'Hold or clear the current bill first' : undefined}
-                    className="text-brand disabled:opacity-40"
+                    className="text-brand hover:text-brand"
                   >
                     Resume
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => saveHeld(held.filter((x) => x.id !== h.id))}
-                    className="text-danger"
+                    className="text-danger hover:text-danger"
                     aria-label={`Discard held bill ${h.label}`}
                   >
                     Discard
-                  </button>
+                  </Button>
                 </span>
               </li>
             ))}

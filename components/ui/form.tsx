@@ -43,19 +43,30 @@ interface FieldProps {
 }
 
 export function Field({ label, htmlFor, error, hint, required, className, children }: FieldProps) {
+  const autoId = React.useId()
+  const child = React.isValidElement<Record<string, unknown>>(children) ? children : null
+  const id = htmlFor ?? (child?.props.id as string | undefined) ?? autoId
+  const noteId = error || hint ? `${id}-note` : undefined
+  const control = child
+    ? React.cloneElement(child, {
+        id,
+        ...(noteId && !child.props['aria-describedby'] ? { 'aria-describedby': noteId } : {}),
+        ...(error && child.props['aria-invalid'] === undefined ? { 'aria-invalid': true } : {}),
+      })
+    : children
   return (
     <div className={cn('grid gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-sm font-medium">
+      <label htmlFor={id} className="text-sm font-medium">
         {label}
         {required && <span className="text-danger"> *</span>}
       </label>
-      {children}
+      {control}
       {error ? (
-        <p role="alert" className="text-xs text-danger">
+        <p id={noteId} role="alert" className="text-xs text-danger">
           {error}
         </p>
       ) : hint ? (
-        <p className="text-xs text-muted">{hint}</p>
+        <p id={noteId} className="text-xs text-muted">{hint}</p>
       ) : null}
     </div>
   )

@@ -3,6 +3,8 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { Search, ScanBarcode } from 'lucide-react'
 import { BarcodeScanner } from './barcode-scanner'
+import { Button, inputStyles } from './ui'
+import { cn } from '@/lib/utils'
 
 export interface POSItem {
   id: string
@@ -126,20 +128,21 @@ export function PosItemSearch({ onItemPick }: Props) {
             onFocus={() => results.length > 0 && setOpen(true)}
             onBlur={() => setTimeout(() => setOpen(false), 150)}
             placeholder="Search items by name or barcode…"
-            className="h-12 w-full rounded-lg border border-line bg-surface pl-10 pr-4 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
+            className={cn(inputStyles, 'h-12 pl-10 pr-4 sm:h-12 sm:text-sm')}
             autoComplete="off"
           />
         </div>
         {scanSupported && (
-          <button
+          <Button
             type="button"
+            variant="secondary"
             onClick={() => setScanning(true)}
             title="Scan barcode"
             aria-label="Scan barcode"
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:bg-canvas"
+            className="h-12 w-12 shrink-0 px-0 sm:h-12"
           >
             <ScanBarcode className="h-5 w-5" />
-          </button>
+          </Button>
         )}
       </div>
 
@@ -150,7 +153,7 @@ export function PosItemSearch({ onItemPick }: Props) {
               key={item.id}
               onMouseDown={() => pick(item)}
               className={`flex cursor-pointer items-center justify-between px-4 py-3 text-sm ${
-                idx === activeIdx ? 'bg-brand/10' : 'hover:bg-canvas'
+                idx === activeIdx ? 'bg-brand-tint' : 'hover:bg-canvas'
               }`}
             >
               <div>
