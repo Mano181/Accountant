@@ -115,6 +115,8 @@ export async function recordPaymentAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const invoiceCheck = await prisma.invoice.findFirst({
     where: { id: d.invoiceId, businessId: business.id },
@@ -167,6 +169,8 @@ export async function receivePartyPaymentAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const party = await prisma.party.findFirst({
     where: { id: d.partyId, businessId: business.id },

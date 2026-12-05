@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db'
 import { accountForMode } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
+import { periodLockError } from '@/lib/period'
 import { partyPaymentSchema, discountSchema, supplierCheque } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
@@ -34,6 +35,8 @@ export async function createPurchasePaymentAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const party = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id } })
   if (!party) return actionError('Party not found.')
