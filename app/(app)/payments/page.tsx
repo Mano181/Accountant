@@ -4,7 +4,7 @@ import { dateRangeFilter } from '@/lib/csv'
 import { listSort, dateOrder } from '@/lib/list-sort'
 import { formatINR, money } from '@/lib/gst'
 import { PageHeader, Card, Table, Th, Td, LinkButton, Badge, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Money in — Accountant' }
@@ -71,7 +71,7 @@ export default async function PaymentsPage(
         action={<LinkButton href="/payments/new">Record payment</LinkButton>}
       />
 
-      <SearchBar dateRange placeholder="Search by customer or reference…" />
+      <ListToolbar dateRange placeholder="Search by customer or reference…" count={count} />
 
       <Card>
         {payments.length === 0 ? (

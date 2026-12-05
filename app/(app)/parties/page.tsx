@@ -20,7 +20,7 @@ import {
   PaginationBar,
   SortableHeader,
 } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Parties — Accountant' }
@@ -85,7 +85,7 @@ export default async function PartiesPage(
       />
 
       <Suspense>
-        <SearchBar
+        <ListToolbar
           allLabel="All parties"
           placeholder="Search by name, GSTIN, or phone…"
           statusOptions={[
@@ -93,8 +93,7 @@ export default async function PartiesPage(
             { value: 'SUPPLIER', label: 'Supplier' },
             { value: 'BOTH', label: 'Both' },
             { value: 'DUES', label: 'With dues' },
-          ]}
-        />
+          ]} count={total} />
       </Suspense>
 
       <Card>

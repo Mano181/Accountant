@@ -6,8 +6,9 @@ import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { whatsappLink } from '@/lib/whatsapp'
+import { DetailHeader } from '@/components/detail-header'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, Button, StatusBadge } from '@/components/ui'
+import { Card, CardHeader, Table, Th, Td, LinkButton, FormError, Button, StatusBadge } from '@/components/ui'
 import { cancelPurchaseOrderAction, deletePurchaseOrderAction, reopenPurchaseOrderAction } from '../actions'
 import type { Metadata } from 'next'
 
@@ -44,17 +45,20 @@ export default async function PurchaseOrderDetailPage(props: { params: Promise<{
 
   return (
     <div className="grid gap-6">
-      <PageHeader
+      <DetailHeader
         title={order.number}
-        description={`${order.party.name} · ${order.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}`}
-        action={
-          <div className="flex flex-wrap gap-2">
-            <LinkButton href="/purchase-orders" variant="secondary">Back</LinkButton>
-            <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank" variant="secondary">WhatsApp</LinkButton>
-            {active && <LinkButton href={`/purchase-orders/${id}/edit`} variant="secondary">Edit</LinkButton>}
-            {active && <LinkButton href={`/purchases/new?order=${id}`}>Record bill</LinkButton>}
-          </div>
+        badge={<StatusBadge status={order.status} kind="order" />}
+        summary={`${order.party.name} · ${order.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })} · ${rupee(order.total)}`}
+        primary={
+          active
+            ? <LinkButton href={`/purchases/new?order=${id}`}>Record bill</LinkButton>
+            : <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank">Share on WhatsApp</LinkButton>
         }
+        secondary={active ? <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank" variant="secondary">WhatsApp</LinkButton> : undefined}
+        more={[
+          { href: '/purchase-orders', label: 'Back to purchase orders' },
+          ...(active ? [{ href: `/purchase-orders/${id}/edit`, label: 'Edit' }] : []),
+        ]}
       />
       {error && ERRORS[error] && <FormError message={ERRORS[error]} />}
 

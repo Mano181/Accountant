@@ -5,7 +5,9 @@ import { prisma } from '@/lib/db'
 import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
 import { statusInfo } from '@/lib/status'
-import { SearchBar } from '@/components/search-bar'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { ListToolbar } from '@/components/list-toolbar'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import type { OrderStatus } from '@prisma/client'
 import type { Metadata } from 'next'
@@ -50,11 +52,10 @@ export default async function PurchaseOrdersPage(
         action={<LinkButton href="/purchase-orders/new">New order</LinkButton>}
       />
       <Suspense>
-        <SearchBar
+        <ListToolbar
           dateRange
           placeholder="Search by number or supplier…"
-          statusOptions={STATUSES.map((s) => ({ value: s, label: statusInfo('order', s).label }))}
-        />
+          statusOptions={STATUSES.map((s) => ({ value: s, label: statusInfo('order', s).label }))} count={total} />
       </Suspense>
       <Card>
         {orders.length === 0 ? (
@@ -66,18 +67,27 @@ export default async function PurchaseOrdersPage(
         ) : (
           <Table>
             <thead>
-              <tr><Th>Number</Th><Th>Date</Th><Th>Supplier</Th><Th>Expected by</Th><Th numeric>Total</Th><Th>Status</Th></tr>
+              <tr><Th>Number</Th><Th>Date</Th><Th>Supplier</Th><Th>Expected by</Th><Th numeric>Total</Th><Th>Status</Th><Th><span className="sr-only">Actions</span></Th></tr>
             </thead>
             <tbody>
               {orders.map((o) => (
-                <tr key={o.id} className="hover:bg-canvas">
+                <ClickableRow key={o.id} href={`/purchase-orders/${o.id}`}>
                   <Td><Link href={`/purchase-orders/${o.id}`} className="font-medium text-brand hover:underline">{o.number}</Link></Td>
                   <Td>{o.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}</Td>
                   <Td>{o.party.name}</Td>
                   <Td>{o.expectedDate ? o.expectedDate.toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—'}</Td>
                   <Td numeric>{rupee(o.total)}</Td>
                   <Td><StatusBadge status={o.status} kind="order" /></Td>
-                </tr>
+                <Td>
+                <RowActions
+                  label={`Actions for ${o.number}`}
+                  actions={[
+                    { label: 'Open', href: `/purchase-orders/${o.id}` },
+                    ...(o.status === 'OPEN' || o.status === 'PARTIAL' ? [{ label: 'Edit', href: `/purchase-orders/${o.id}/edit` }, { label: 'Record bill', href: `/purchases/new?order=${o.id}` }] : []),
+                  ]}
+                />
+              </Td>
+            </ClickableRow>
               ))}
             </tbody>
           </Table>

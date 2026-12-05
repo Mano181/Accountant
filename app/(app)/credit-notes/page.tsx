@@ -3,7 +3,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { ListToolbar } from '@/components/list-toolbar'
 import { CreditNoteStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
@@ -62,7 +64,7 @@ export default async function CreditNotesPage(
         action={<LinkButton href="/credit-notes/new">New credit note</LinkButton>}
       />
 
-      <SearchBar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} />
+      <ListToolbar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
         {creditNotes.length === 0 ? (
@@ -81,11 +83,11 @@ export default async function CreditNotesPage(
                 <Th>Reason</Th>
                 <Th numeric>Total</Th>
                 <Th>Status</Th>
-              </tr>
+              <Th><span className="sr-only">Actions</span></Th></tr>
             </thead>
             <tbody>
               {creditNotes.map((cn) => (
-                <tr key={cn.id} className="hover:bg-canvas">
+                <ClickableRow key={cn.id} href={`/credit-notes/${cn.id}`}>
                   <Td>
                     <Link href={`/credit-notes/${cn.id}`} className="font-medium text-brand hover:underline">
                       {cn.number}
@@ -98,7 +100,16 @@ export default async function CreditNotesPage(
                   <Td>
                     <StatusBadge status={cn.status} kind="note" />
                   </Td>
-                </tr>
+                <Td>
+                <RowActions
+                  label={`Actions for ${cn.number}`}
+                  actions={[
+                    { label: 'Open', href: `/credit-notes/${cn.id}` },
+                    { label: 'Edit', href: `/credit-notes/${cn.id}/edit` },
+                  ]}
+                />
+              </Td>
+            </ClickableRow>
               ))}
             </tbody>
           </Table>

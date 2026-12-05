@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { PageHeader, Card } from '@/components/ui'
+import { PageHeader, Card, Input, Button } from '@/components/ui'
 import { REPORT_GROUPS } from '@/components/nav-config'
 import type { Metadata } from 'next'
 
@@ -8,6 +8,7 @@ export const metadata: Metadata = { title: 'Reports — Accountant' }
 
 export default async function ReportsPage() {
   await requireOwnerBusiness()
+  const currentMonth = new Date().toISOString().slice(0, 7)
 
   return (
     <div className="grid gap-6">
@@ -31,6 +32,19 @@ export default async function ReportsPage() {
               </Link>
             ))}
           </div>
+          {group.label === 'GST' && (
+            <Card className="mt-3 p-4">
+              <p className="mb-2 text-sm font-medium">
+                Download GSTR-1 for a month (non-GST bills are left out of the file)
+              </p>
+              <form action="/api/reports/gstr1" method="GET" className="flex flex-wrap items-end gap-3">
+                <Input type="month" name="month" aria-label="Month" required defaultValue={currentMonth} className="w-44" />
+                <Button type="submit" variant="secondary" size="sm">
+                  Download CSV
+                </Button>
+              </form>
+            </Card>
+          )}
         </section>
       ))}
     </div>

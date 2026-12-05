@@ -3,7 +3,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { ListToolbar } from '@/components/list-toolbar'
 import { DebitNoteStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
@@ -62,7 +64,7 @@ export default async function DebitNotesPage(
         action={<LinkButton href="/debit-notes/new">New debit note</LinkButton>}
       />
 
-      <SearchBar placeholder="Search by number or supplier…" statusOptions={STATUS_OPTIONS} />
+      <ListToolbar placeholder="Search by number or supplier…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
         {debitNotes.length === 0 ? (
@@ -81,11 +83,11 @@ export default async function DebitNotesPage(
                 <Th>Reason</Th>
                 <Th numeric>Total</Th>
                 <Th>Status</Th>
-              </tr>
+              <Th><span className="sr-only">Actions</span></Th></tr>
             </thead>
             <tbody>
               {debitNotes.map((dn) => (
-                <tr key={dn.id} className="hover:bg-canvas">
+                <ClickableRow key={dn.id} href={`/debit-notes/${dn.id}`}>
                   <Td>
                     <Link href={`/debit-notes/${dn.id}`} className="font-medium text-brand hover:underline">
                       {dn.number}
@@ -98,7 +100,16 @@ export default async function DebitNotesPage(
                   <Td>
                     <StatusBadge status={dn.status} kind="note" />
                   </Td>
-                </tr>
+                <Td>
+                <RowActions
+                  label={`Actions for ${dn.number}`}
+                  actions={[
+                    { label: 'Open', href: `/debit-notes/${dn.id}` },
+                    { label: 'Edit', href: `/debit-notes/${dn.id}/edit` },
+                  ]}
+                />
+              </Td>
+            </ClickableRow>
               ))}
             </tbody>
           </Table>

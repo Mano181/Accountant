@@ -34,6 +34,7 @@ const MESSAGES: Record<string, string> = {
   'party-deleted': 'Party deleted.',
   'item-deleted': 'Item deleted.',
   'invoices-marked-paid': 'Selected invoices marked as paid.',
+  'purchases-marked-paid': 'Selected bills marked as paid.',
   'staff-reset': 'Password reset. They must change it when they sign in.',
   'staff-removed': 'Staff member removed.',
   'opening-saved': 'Opening balance saved.',

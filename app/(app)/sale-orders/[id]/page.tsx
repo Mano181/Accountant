@@ -6,8 +6,9 @@ import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { whatsappLink } from '@/lib/whatsapp'
+import { DetailHeader } from '@/components/detail-header'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, Button, StatusBadge } from '@/components/ui'
+import { Card, CardHeader, Table, Th, Td, LinkButton, FormError, Button, StatusBadge } from '@/components/ui'
 import { cancelSaleOrderAction, deleteSaleOrderAction, reopenSaleOrderAction } from '../actions'
 import type { Metadata } from 'next'
 
@@ -42,17 +43,20 @@ export default async function SaleOrderDetailPage(props: { params: Promise<{ id:
 
   return (
     <div className="grid gap-6">
-      <PageHeader
+      <DetailHeader
         title={order.number}
-        description={`${order.party.name} · ${order.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })}`}
-        action={
-          <div className="flex flex-wrap gap-2">
-            <LinkButton href="/sale-orders" variant="secondary">Back</LinkButton>
-            <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank" variant="secondary">WhatsApp</LinkButton>
-            {active && <LinkButton href={`/sale-orders/${id}/edit`} variant="secondary">Edit</LinkButton>}
-            {active && <LinkButton href={`/invoices/new?order=${id}`}>Create invoice</LinkButton>}
-          </div>
+        badge={<StatusBadge status={order.status} kind="order" />}
+        summary={`${order.party.name} · ${order.date.toLocaleDateString('en-IN', { timeZone: 'UTC' })} · ${`₹${formatINR(order.total)}`}`}
+        primary={
+          active
+            ? <LinkButton href={`/invoices/new?order=${id}`}>Create invoice</LinkButton>
+            : <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank">Share on WhatsApp</LinkButton>
         }
+        secondary={active ? <LinkButton href={whatsappLink(order.party.phone, message)} target="_blank" variant="secondary">WhatsApp</LinkButton> : undefined}
+        more={[
+          { href: '/sale-orders', label: 'Back to sale orders' },
+          ...(active ? [{ href: `/sale-orders/${id}/edit`, label: 'Edit' }] : []),
+        ]}
       />
       {error && ERRORS[error] && <FormError message={ERRORS[error]} />}
 

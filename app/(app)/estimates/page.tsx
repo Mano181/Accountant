@@ -3,7 +3,9 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { ListToolbar } from '@/components/list-toolbar'
 import { EstimateStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
@@ -63,7 +65,7 @@ export default async function EstimatesPage(
         action={<LinkButton href="/estimates/new">New estimate</LinkButton>}
       />
 
-      <SearchBar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} />
+      <ListToolbar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
         {estimates.length === 0 ? (
@@ -85,11 +87,11 @@ export default async function EstimatesPage(
                     <Th>Valid until</Th>
                     <Th numeric>Total</Th>
                     <Th>Status</Th>
-                  </tr>
+                  <Th><span className="sr-only">Actions</span></Th></tr>
                 </thead>
                 <tbody>
                   {estimates.map((est) => (
-                    <tr key={est.id} className="hover:bg-canvas">
+                    <ClickableRow key={est.id} href={`/estimates/${est.id}`}>
                       <Td>
                         <Link href={`/estimates/${est.id}`} className="font-medium text-brand hover:underline">
                           {est.number}
@@ -102,7 +104,17 @@ export default async function EstimatesPage(
                       <Td>
                         <StatusBadge status={est.status} kind="estimate" />
                       </Td>
-                    </tr>
+                    <Td>
+                <RowActions
+                  label={`Actions for ${est.number}`}
+                  actions={[
+                    { label: 'Open', href: `/estimates/${est.id}` },
+                    { label: 'Edit', href: `/estimates/${est.id}/edit` },
+{ label: 'Duplicate', href: `/estimates/new?from=${est.id}` },
+                  ]}
+                />
+              </Td>
+            </ClickableRow>
                   ))}
                 </tbody>
               </Table>

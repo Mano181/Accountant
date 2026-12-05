@@ -3,9 +3,10 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { deleteEstimateAction, convertEstimateToSaleOrderAction } from '../actions'
+import { DetailHeader } from '@/components/detail-header'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, StatusBadge
+  Card, CardHeader, Table, Th, Td, LinkButton, FormError, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -29,16 +30,20 @@ export default async function EstimateDetailPage(
 
   return (
     <div className="grid gap-6">
-      <PageHeader
+      <DetailHeader
         title={estimate.number}
-        description={`${estimate.party.name} · ${estimate.date.toLocaleDateString('en-IN')}`}
-        action={
-          <div className="flex gap-2">
-            <LinkButton href="/estimates" variant="secondary">Back</LinkButton>
-            <LinkButton href={`/estimates/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
-            <LinkButton href={`/estimates/${id}/edit`} variant="secondary">Edit</LinkButton>
-          </div>
+        badge={<StatusBadge status={estimate.status} kind="estimate" />}
+        summary={`${estimate.party.name} · ${estimate.date.toLocaleDateString('en-IN')} · ₹${formatINR(estimate.total)}`}
+        primary={
+          estimate.status !== 'ACCEPTED'
+            ? <LinkButton href={`/invoices/new?estimate=${id}`}>Convert to invoice</LinkButton>
+            : undefined
         }
+        more={[
+          { href: '/estimates', label: 'Back to estimates' },
+          { href: `/estimates/${id}/edit`, label: 'Edit' },
+          { href: `/estimates/new?from=${id}`, label: 'Duplicate' },
+        ]}
       />
 
       {error === 'already-converted' && (

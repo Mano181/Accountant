@@ -3,9 +3,10 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { deleteDebitNoteAction } from '../actions'
+import { DetailHeader } from '@/components/detail-header'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, StatusBadge
+  Card, CardHeader, Table, Th, Td, LinkButton, StatusBadge
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -28,15 +29,12 @@ export default async function DebitNoteDetailPage(
 
   return (
     <div className="grid gap-6">
-      <PageHeader
+      <DetailHeader
         title={debitNote.number}
-        description={`${debitNote.party.name} · ${debitNote.date.toLocaleDateString('en-IN')}`}
-        action={
-          <div className="flex gap-2">
-            <LinkButton href={`/debit-notes/${id}/edit`} variant="secondary">Edit</LinkButton>
-            <LinkButton href="/debit-notes" variant="secondary">Back</LinkButton>
-          </div>
-        }
+        badge={<StatusBadge status={debitNote.status} kind="note" />}
+        summary={`${debitNote.party.name} · ${debitNote.date.toLocaleDateString('en-IN')} · ₹${formatINR(debitNote.total)}`}
+        primary={<LinkButton href={`/debit-notes/${id}/edit`}>Edit</LinkButton>}
+        more={[{ href: '/debit-notes', label: 'Back to debit notes' }]}
       />
 
       <div className="grid gap-6 lg:grid-cols-3">

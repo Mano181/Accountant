@@ -7,7 +7,7 @@ import { EXPENSE_CATEGORIES } from '@/lib/schemas/expense'
 import { formatINR, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Expenses — Accountant' }
@@ -72,7 +72,7 @@ export default async function ExpensesPage(
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
-          <SearchBar dateRange allLabel="All categories" statusOptions={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c }))} placeholder="Search by category or note…" />
+          <ListToolbar dateRange allLabel="All categories" statusAsSelect statusOptions={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c }))} placeholder="Search by category or note…" count={total} />
         </div>
         <LinkButton
           href={`/api/expenses/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}

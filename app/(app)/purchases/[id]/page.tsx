@@ -1,14 +1,14 @@
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
-import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
 import { formatINR, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { recordPurchasePaymentAction, deletePurchaseAction } from '../actions'
+import { DetailHeader } from '@/components/detail-header'
+import { loadPurchaseDetail } from '@/lib/detail-loaders'
 import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
-  PageHeader,
   Card,
   CardHeader,
   Table,
@@ -30,32 +30,37 @@ export default async function PurchaseDetailPage(
   const { business } = await requireBusiness()
   const accounts = await accountOptions(business.id)
 
-  const purchase = await prisma.purchase.findFirst({
-    where: { id, businessId: business.id },
-    include: {
-      party: true,
-      lines: { orderBy: { id: 'asc' } },
-      allocations: { include: { payment: true }, orderBy: { payment: { createdAt: 'desc' } } },
-    },
-  })
+  const purchase = await loadPurchaseDetail(business.id, id)
   if (!purchase) notFound()
 
   const due = money(purchase.total).minus(money(purchase.amountPaid))
   const today = todayISTString()
+  const payable = due.greaterThan(0) && purchase.status !== 'CANCELLED'
 
   return (
     <div className="grid gap-6">
-      <PageHeader
+      <DetailHeader
         title={`Bill ${purchase.billNo}`}
-        action={
-          <div className="flex gap-2">
-            <LinkButton href="/purchases" variant="secondary">Back</LinkButton>
-            <LinkButton href={`/purchases/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
+        badge={<StatusBadge status={purchase.status} />}
+        summary={
+          <>
+            {purchase.party.name} · {purchase.date.toLocaleDateString('en-IN')}
             {purchase.status !== 'CANCELLED' && (
-              <LinkButton href={`/purchases/${id}/edit`} variant="secondary">Edit</LinkButton>
+              <>
+                {' · '}
+                {payable
+                  ? <span className="font-medium text-danger">₹{formatINR(due)} owed</span>
+                  : 'Paid in full'}
+              </>
             )}
-          </div>
+          </>
         }
+        primary={payable ? <LinkButton href="#record-payment">Record payment</LinkButton> : undefined}
+        more={[
+          { href: '/purchases', label: 'Back to purchases' },
+          ...(purchase.status !== 'CANCELLED' ? [{ href: `/purchases/${id}/edit`, label: 'Edit' }] : []),
+          { href: `/purchases/new?from=${id}`, label: 'Duplicate' },
+        ]}
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -159,7 +164,7 @@ export default async function PurchaseDetailPage(
         {/* Right column */}
         <div className="grid gap-4 content-start">
           {/* Record payment */}
-          <Card>
+          <Card id="record-payment" className="scroll-mt-20">
             <CardHeader
               title="Record a payment"
               description={due.greaterThan(0) ? `₹${formatINR(due)} still due.` : 'This bill is settled.'}
@@ -173,6 +178,7 @@ export default async function PurchaseDetailPage(
                   dueAmount={due.toFixed(2)}
                   today={today}
                   idField="purchaseId"
+                  amountLabel="Amount paid"
                 />
               ) : (
                 <p className="text-sm text-muted">Nothing left to pay.</p>

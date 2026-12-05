@@ -7,7 +7,12 @@ import { listSort, dateOrder } from '@/lib/list-sort'
 import { totalPayable } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, SortableHeader, StatusBadge } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { BulkForm, BulkRowCheckbox, BulkSelectAll, BulkBar } from '@/components/bulk-select'
+import { DocumentPreview } from '@/components/document-preview'
+import { bulkMarkPurchasesPaidAction } from './actions'
+import { ListToolbar } from '@/components/list-toolbar'
 import { InvoiceStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 
@@ -16,9 +21,9 @@ export const metadata: Metadata = { title: 'Purchases — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function PurchasesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string; preview?: string }> }
 ) {
-  const { page: pageStr, q, status, from, to, sort, dir } = await props.searchParams
+  const { page: pageStr, q, status, from, to, sort, dir, preview } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
@@ -52,6 +57,8 @@ export default async function PurchasesPage(
   ])
 
   const total = totalOwed
+  const isOpen = (st: string) => st === 'UNPAID' || st === 'PARTIAL'
+  const eligibleIds = purchases.filter((p) => isOpen(p.status)).map((p) => p.id)
 
   const sortExtra: Record<string, string> = { ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }
 
@@ -66,7 +73,7 @@ export default async function PurchasesPage(
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
           <Suspense>
-            <SearchBar
+            <ListToolbar
               dateRange
               placeholder="Search by bill number or supplier…"
               statusOptions={[
@@ -74,8 +81,7 @@ export default async function PurchasesPage(
                 { value: 'PARTIAL', label: 'Partial' },
                 { value: 'PAID', label: 'Paid' },
                 { value: 'CANCELLED', label: 'Cancelled' },
-              ]}
-            />
+              ]} count={count} />
           </Suspense>
         </div>
         <LinkButton
@@ -87,6 +93,7 @@ export default async function PurchasesPage(
         </LinkButton>
       </div>
 
+      <BulkForm action={bulkMarkPurchasesPaidAction} eligibleIds={eligibleIds}>
       <Card>
         {purchases.length === 0 ? (
           <EmptyState
@@ -98,22 +105,28 @@ export default async function PurchasesPage(
           <>
             {/* Desktop table */}
             <div className="hidden md:block">
+              <BulkBar label="Mark as paid (cash)" hint="Records a cash payment for each checked bill" />
               <Table>
                 <thead>
                   <tr>
+                    <Th><BulkSelectAll /></Th>
                     <Th>Bill no.</Th>
                     <SortableHeader label="Date" column="date" sort={sorted.col} dir={sorted.dir} basePath="/purchases" extraParams={sortExtra} />
                     <Th>Supplier</Th>
                     <SortableHeader label="Total" column="total" sort={sorted.col} dir={sorted.dir} basePath="/purchases" extraParams={sortExtra} numeric />
                     <Th numeric>Owed</Th>
                     <Th>Status</Th>
+                    <Th><span className="sr-only">Actions</span></Th>
                   </tr>
                 </thead>
                 <tbody>
                   {purchases.map((p) => {
                     const owed = money(p.total).minus(money(p.amountPaid))
                     return (
-                      <tr key={p.id} className="hover:bg-canvas">
+                      <ClickableRow key={p.id} href={`/purchases/${p.id}`} previewId={p.id}>
+                        <Td>
+                          {isOpen(p.status) ? <BulkRowCheckbox id={p.id} label={`Select bill ${p.billNo}`} /> : null}
+                        </Td>
                         <Td>
                           <Link href={`/purchases/${p.id}`} className="font-medium text-brand hover:underline">
                             {p.billNo}
@@ -124,7 +137,18 @@ export default async function PurchasesPage(
                         <Td numeric>₹{formatINR(p.total)}</Td>
                         <Td numeric className={owed.greaterThan(0) ? 'text-danger' : ''}>₹{formatINR(owed)}</Td>
                         <Td><StatusBadge status={p.status} /></Td>
-                      </tr>
+                        <Td>
+                          <RowActions
+                            label={`Actions for bill ${p.billNo}`}
+                            actions={[
+                              { label: 'Open', href: `/purchases/${p.id}` },
+                              ...(p.status !== 'CANCELLED' ? [{ label: 'Edit', href: `/purchases/${p.id}/edit` }] : []),
+                              { label: 'Duplicate', href: `/purchases/new?from=${p.id}` },
+                              ...(isOpen(p.status) ? [{ label: 'Record payment', href: `/purchases/${p.id}#record-payment` }] : []),
+                            ]}
+                          />
+                        </Td>
+                      </ClickableRow>
                     )
                   })}
                 </tbody>
@@ -154,6 +178,8 @@ export default async function PurchasesPage(
         )}
         <PaginationBar page={page} pageSize={PAGE_SIZE} total={count} basePath="/purchases" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }), ...(sort && { sort }), ...(dir && { dir }) }} />
       </Card>
+      </BulkForm>
+      {preview && <DocumentPreview kind="purchase" businessId={business.id} id={preview} />}
     </div>
   )
 }

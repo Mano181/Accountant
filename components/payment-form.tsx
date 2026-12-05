@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
@@ -26,6 +27,7 @@ export function PaymentForm({
   amountLabel = 'Amount received',
   accounts,
 }: PaymentFormProps) {
+  const router = useRouter()
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
   const [showDetails, setShowDetails] = useState(false)
@@ -40,8 +42,9 @@ export function PaymentForm({
   useEffect(() => {
     if (state.status === 'success' && state.message) {
       toast.success(state.message)
+      router.refresh() // the due amount and status on the page behind are now stale
     }
-  }, [state])
+  }, [state, router])
 
   return (
     <form action={formAction} className="grid gap-4">

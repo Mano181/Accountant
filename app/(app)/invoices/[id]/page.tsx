@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
-import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
 import { hsnSummary, formatINR, amountInWords, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
@@ -11,10 +10,10 @@ import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { InvoicePrintButton } from '@/components/invoice-print-button'
 import { ThenAction } from '@/components/then-action'
-import { whatsappLink } from '@/lib/whatsapp'
-import { InvoiceMoreMenu } from '@/components/invoice-more-menu'
+import { invoiceWhatsappUrl } from '@/lib/whatsapp'
+import { loadInvoiceDetail } from '@/lib/detail-loaders'
+import { DetailHeader } from '@/components/detail-header'
 import {
-  PageHeader,
   Card,
   CardHeader,
   Table,
@@ -36,29 +35,14 @@ export default async function InvoiceDetailPage(
   const { business } = await requireBusiness()
   const accounts = await accountOptions(business.id)
 
-  const invoice = await prisma.invoice.findFirst({
-    where: { id, businessId: business.id },
-    include: {
-      party: true,
-      lines: { orderBy: { id: 'asc' } },
-      allocations: { include: { payment: true }, orderBy: { payment: { createdAt: 'desc' } } },
-    },
-  })
+  const invoice = await loadInvoiceDetail(business.id, id)
   if (!invoice) notFound()
 
   const due = money(invoice.total).minus(money(invoice.amountPaid))
   const today = todayISTString()
+  const payable = due.greaterThan(0) && invoice.status !== 'CANCELLED'
 
-  const whatsappUrl = whatsappLink(
-    invoice.party?.phone,
-    `Invoice ${invoice.number} for ₹${formatINR(invoice.total)} from ${business.name}` +
-      (invoice.party?.name ? ` to ${invoice.party.name}` : '') +
-      (money(invoice.total).minus(money(invoice.amountPaid)).greaterThan(0)
-        ? `. Balance due: ₹${formatINR(money(invoice.total).minus(money(invoice.amountPaid)))}`
-        : '. Paid, thank you') +
-      (invoice.dueDate ? `. Due date: ${invoice.dueDate.toLocaleDateString('en-IN')}` : '') +
-      '.',
-  )
+  const whatsappUrl = invoiceWhatsappUrl(invoice, business.name)
   const hsn = invoice.isGst ? hsnSummary(invoice.lines.map((l) => ({
     hsnCode: l.hsnCode,
     gstRatePct: l.gstRatePct,
@@ -71,33 +55,45 @@ export default async function InvoiceDetailPage(
   return (
     <div className="grid gap-6">
       <ThenAction invoiceId={id} whatsappUrl={whatsappUrl} />
-      <PageHeader
+      <DetailHeader
         title={invoice.number}
-        description={`${invoice.party?.name ?? 'Walk-in Customer'} · ${invoice.date.toLocaleDateString('en-IN')}`}
-        action={
-          <div className="flex flex-wrap gap-2">
-            <LinkButton href="/invoices" variant="secondary">Back</LinkButton>
+        badge={<StatusBadge status={invoice.status} />}
+        summary={
+          <>
+            {invoice.party?.name ?? 'Walk-in Customer'} · {invoice.date.toLocaleDateString('en-IN')}
             {invoice.status !== 'CANCELLED' && (
-              <LinkButton href={`/invoices/${id}/edit`} variant="secondary">Edit</LinkButton>
+              <>
+                {' · '}
+                {payable
+                  ? <span className="font-medium text-danger">₹{formatINR(due)} due</span>
+                  : 'Paid in full'}
+              </>
             )}
+          </>
+        }
+        primary={
+          payable ? (
+            <LinkButton href="#record-payment">Record payment</LinkButton>
+          ) : (
+            <LinkButton href={whatsappUrl} target="_blank">Share on WhatsApp</LinkButton>
+          )
+        }
+        secondary={
+          <>
             <InvoicePrintButton invoiceId={id} />
-            <LinkButton
-              href={`/api/invoices/${id}/pdf`}
-              target="_blank"
-              prefetch={false}
-            >
+            <LinkButton href={`/api/invoices/${id}/pdf`} target="_blank" prefetch={false} variant="secondary">
               Download PDF
             </LinkButton>
-            <LinkButton href={whatsappUrl} target="_blank" variant="secondary">
-              WhatsApp
-            </LinkButton>
-            <LinkButton href="/invoices/new" variant="secondary">New invoice</LinkButton>
-            <LinkButton href={`/invoices/new?from=${id}`} variant="secondary">Duplicate</LinkButton>
-            {invoice.isGst && (
-              <InvoiceMoreMenu items={[{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }]} />
-            )}
-          </div>
+          </>
         }
+        more={[
+          { href: '/invoices', label: 'Back to invoices' },
+          ...(invoice.status !== 'CANCELLED' ? [{ href: `/invoices/${id}/edit`, label: 'Edit' }] : []),
+          ...(payable ? [{ href: whatsappUrl, label: 'WhatsApp', target: '_blank' }] : []),
+          { href: '/invoices/new', label: 'New invoice' },
+          { href: `/invoices/new?from=${id}`, label: 'Duplicate' },
+          ...(invoice.isGst ? [{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }] : []),
+        ]}
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -273,7 +269,7 @@ export default async function InvoiceDetailPage(
         {/* Right column */}
         <div className="grid gap-4 content-start">
           {/* Record payment */}
-          <Card>
+          <Card id="record-payment" className="scroll-mt-20">
             <CardHeader
               title="Record a payment"
               description={

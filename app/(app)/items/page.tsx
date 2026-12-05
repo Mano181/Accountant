@@ -5,7 +5,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar, SortableHeader } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
 import { itemCategories } from '@/lib/item-categories'
 import { formatINR } from '@/lib/gst'
 import { listSort } from '@/lib/list-sort'
@@ -102,7 +102,7 @@ export default async function ItemsPage(
       />
 
       <Suspense>
-        <SearchBar placeholder="Search by name or HSN…" />
+        <ListToolbar placeholder="Search by name or HSN…" count={total} />
       </Suspense>
 
       {categories.length > 0 && (

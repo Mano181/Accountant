@@ -241,6 +241,50 @@ export async function recordPurchasePaymentAction(
   return { status: 'success', message: 'Payment recorded.' }
 }
 
+/** Pay several bills in full, in cash, from the purchases list (the supplier twin of `bulkMarkPaidAction`). */
+export async function bulkMarkPurchasesPaidAction(formData: FormData) {
+  const { business, userId } = await requireBusiness()
+  const ids = (formData.getAll('ids') as string[]).filter(Boolean)
+  if (!ids.length) redirect('/purchases')
+
+  const today = todayIST()
+  let paid = 0
+
+  for (const id of ids) {
+    await prisma.$transaction(async (tx) => {
+      // Read the due amount inside the transaction so a concurrent payment can't be double-counted
+      const bill = await tx.purchase.findFirst({
+        where: { id, businessId: business.id, status: { in: ['UNPAID', 'PARTIAL'] } },
+        select: { total: true, amountPaid: true },
+      })
+      if (!bill) return
+      const remaining = money(bill.total).minus(money(bill.amountPaid))
+      if (remaining.lessThanOrEqualTo(0)) return
+      const result = await recordPurchasePaymentTx(tx, id, {
+        businessId: business.id,
+        date: today,
+        amount: remaining.toFixed(2),
+        mode: 'CASH',
+      })
+      if (result) paid++
+    })
+  }
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'payment.bulk',
+    entity: 'Purchase',
+    summary: `Marked ${paid} supplier bill${paid === 1 ? '' : 's'} as paid in cash`,
+  })
+
+  revalidatePath('/purchases')
+  revalidatePath('/payables')
+  revalidatePath('/payment-outs')
+  revalidatePath('/dashboard')
+  redirect('/purchases?success=purchases-marked-paid')
+}
+
 /** Pay supplier — auto-allocate oldest-first, excess stays unallocated. */
 export async function paySupplierAction(
   _prev: ActionState,

@@ -4,8 +4,13 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, Input, Button, PaginationBar, SortableHeader, StatusBadge } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar, SortableHeader, StatusBadge } from '@/components/ui'
+import { ClickableRow } from '@/components/clickable-row'
+import { RowActions } from '@/components/row-actions'
+import { BulkForm, BulkRowCheckbox, BulkSelectAll, BulkBar } from '@/components/bulk-select'
+import { DocumentPreview } from '@/components/document-preview'
+import { invoiceWhatsappUrl } from '@/lib/whatsapp'
+import { ListToolbar } from '@/components/list-toolbar'
 import { InvoiceStatus } from '@prisma/client'
 import type { Metadata } from 'next'
 import { bulkMarkPaidAction } from './actions'
@@ -15,9 +20,9 @@ export const metadata: Metadata = { title: 'Invoices — Accountant' }
 const PAGE_SIZE = 50
 
 export default async function InvoicesPage(
-  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string }> }
+  props: { searchParams: Promise<{ page?: string; q?: string; from?: string; to?: string; status?: string; sort?: string; dir?: string; preview?: string }> }
 ) {
-  const { page: pageStr, q, status, sort, dir, from, to } = await props.searchParams
+  const { page: pageStr, q, status, sort, dir, from, to, preview } = await props.searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
   const { business } = await requireBusiness()
 
@@ -50,12 +55,13 @@ export default async function InvoicesPage(
       orderBy,
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
-      include: { party: { select: { name: true } } },
+      include: { party: { select: { name: true, phone: true } } },
     }),
     prisma.invoice.count({ where }),
   ])
 
-  const currentMonth = new Date().toISOString().slice(0, 7)
+  const isOpen = (st: string) => st === 'UNPAID' || st === 'PARTIAL'
+  const eligibleIds = invoices.filter((i) => isOpen(i.status)).map((i) => i.id)
 
   return (
     <div className="grid gap-6">
@@ -65,29 +71,10 @@ export default async function InvoicesPage(
         action={<LinkButton href="/invoices/new">New invoice</LinkButton>}
       />
 
-      {/* GSTR-1 export */}
-      <Card className="p-4">
-        <p className="mb-2 text-sm font-medium">
-          Download GSTR-1 for a month (non-GST bills are left out of the file)
-        </p>
-        <form action="/api/reports/gstr1" method="GET" className="flex flex-wrap items-end gap-3">
-          <Input
-            type="month"
-            name="month"
-            required
-            defaultValue={currentMonth}
-            className="w-44"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            Download CSV
-          </Button>
-        </form>
-      </Card>
-
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
           <Suspense>
-            <SearchBar
+            <ListToolbar
               dateRange
               placeholder="Search by number or customer…"
               statusOptions={[
@@ -95,8 +82,7 @@ export default async function InvoicesPage(
                 { value: 'PARTIAL', label: 'Partial' },
                 { value: 'PAID', label: 'Paid' },
                 { value: 'CANCELLED', label: 'Cancelled' },
-              ]}
-            />
+              ]} count={total} />
           </Suspense>
         </div>
         <LinkButton
@@ -108,7 +94,7 @@ export default async function InvoicesPage(
         </LinkButton>
       </div>
 
-      <form action={bulkMarkPaidAction}>
+      <BulkForm action={bulkMarkPaidAction} eligibleIds={eligibleIds}>
         <Card>
           {invoices.length === 0 ? (
             <EmptyState
@@ -120,14 +106,11 @@ export default async function InvoicesPage(
             <>
               {/* Desktop: bulk action bar + table */}
               <div className="hidden md:block">
-                <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-                  <Button type="submit" variant="secondary" size="sm">Mark selected as paid (cash)</Button>
-                  <span className="text-xs text-muted">Records a cash payment for each checked invoice</span>
-                </div>
+                <BulkBar label="Mark as paid (cash)" hint="Records a cash payment for each checked invoice" />
                 <Table>
                   <thead>
                     <tr>
-                      <Th />
+                      <Th><BulkSelectAll /></Th>
                       <Th>Number</Th>
                       <SortableHeader label="Date" column="date" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }} />
                       <Th>Customer</Th>
@@ -135,17 +118,16 @@ export default async function InvoicesPage(
                       <SortableHeader label="Total" column="total" sort={sortCol} dir={sortDir} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(from && { from }), ...(to && { to }) }} numeric />
                       <Th numeric>Due</Th>
                       <Th>Status</Th>
+                      <Th><span className="sr-only">Actions</span></Th>
                     </tr>
                   </thead>
                   <tbody>
                     {invoices.map((inv) => {
                       const due = Number(inv.total) - Number(inv.amountPaid)
                       return (
-                        <tr key={inv.id} className="hover:bg-canvas">
+                        <ClickableRow key={inv.id} href={`/invoices/${inv.id}`} previewId={inv.id}>
                           <Td>
-                            {(inv.status === 'UNPAID' || inv.status === 'PARTIAL') ? (
-                              <input type="checkbox" name="ids" value={inv.id} className="rounded border-line accent-brand" />
-                            ) : null}
+                            {isOpen(inv.status) ? <BulkRowCheckbox id={inv.id} label={`Select ${inv.number}`} /> : null}
                           </Td>
                           <Td>
                             <Link href={`/invoices/${inv.id}`} className="font-medium text-brand hover:underline">
@@ -170,7 +152,20 @@ export default async function InvoicesPage(
                           <Td>
                             <StatusBadge status={inv.status} />
                           </Td>
-                        </tr>
+                          <Td>
+                            <RowActions
+                              label={`Actions for ${inv.number}`}
+                              actions={[
+                                { label: 'Open', href: `/invoices/${inv.id}` },
+                                ...(inv.status !== 'CANCELLED' ? [{ label: 'Edit', href: `/invoices/${inv.id}/edit` }] : []),
+                                { label: 'Duplicate', href: `/invoices/new?from=${inv.id}` },
+                                ...(isOpen(inv.status) ? [{ label: 'Record payment', href: `/invoices/${inv.id}#record-payment` }] : []),
+                                { label: 'PDF', href: `/api/invoices/${inv.id}/pdf`, target: '_blank' },
+                                { label: 'WhatsApp', href: invoiceWhatsappUrl(inv, business.name), target: '_blank' },
+                              ]}
+                            />
+                          </Td>
+                        </ClickableRow>
                       )
                     })}
                   </tbody>
@@ -200,7 +195,8 @@ export default async function InvoicesPage(
           )}
           <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/invoices" extraParams={{ ...(q && { q }), ...(status && { status }), ...(sort && { sort }), ...(dir && { dir }), ...(from && { from }), ...(to && { to }) }} />
         </Card>
-      </form>
+      </BulkForm>
+      {preview && <DocumentPreview kind="invoice" businessId={business.id} id={preview} />}
     </div>
   )
 }
