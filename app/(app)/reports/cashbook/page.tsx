@@ -2,14 +2,15 @@ import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { accountLedger } from '@/lib/accounts'
 import { formatINR } from '@/lib/gst'
-import { istMonthRange } from '@/lib/dates'
-import { PageHeader, Card, Table, Th, Td, Input, Select, Button, Field, EmptyState } from '@/components/ui'
+import { todayIST } from '@/lib/dates'
+import { presetPeriod } from '@/lib/period-range'
+import { reportPeriod } from '@/lib/report-period'
+import { PeriodSelector } from '@/components/period-selector'
+import { PageHeader, Card, Table, Th, Td, Select, Button, Field, EmptyState } from '@/components/ui'
 import Decimal from 'decimal.js'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Cash book — Accountant' }
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export default async function CashBookPage(props: { searchParams: Promise<{ account?: string; from?: string; to?: string }> }) {
   const sp = await props.searchParams
@@ -18,11 +19,7 @@ export default async function CashBookPage(props: { searchParams: Promise<{ acco
   const accounts = await prisma.moneyAccount.findMany({ where: { businessId: business.id }, orderBy: [{ type: 'asc' }, { createdAt: 'asc' }] })
   const accountId = accounts.find((a) => a.id === sp.account)?.id ?? accounts[0]?.id
 
-  const month = istMonthRange()
-  const from = sp.from && DATE.test(sp.from) ? new Date(sp.from + 'T00:00:00Z') : month.start
-  // "To" is shown inclusive but queried exclusive
-  const toInclusive = sp.to && DATE.test(sp.to) ? new Date(sp.to + 'T00:00:00Z') : new Date(month.end.getTime() - 86_400_000)
-  const to = new Date(toInclusive.getTime() + 86_400_000)
+  const { period, today, fromDate: from, toExclusive: to } = await reportPeriod(sp, presetPeriod('this-month', todayIST()))
 
   const ledger = accountId ? await accountLedger(business.id, accountId, from, to) : null
 
@@ -40,16 +37,18 @@ export default async function CashBookPage(props: { searchParams: Promise<{ acco
       <PageHeader title="Cash book" description="Every rupee in and out of one account, with the balance after each entry." />
 
       <Card className="p-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="Account" htmlFor="account">
-            <Select id="account" name="account" defaultValue={accountId}>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </Select>
-          </Field>
-          <Field label="From" htmlFor="from"><Input id="from" name="from" type="date" defaultValue={from.toISOString().slice(0, 10)} /></Field>
-          <Field label="To" htmlFor="to"><Input id="to" name="to" type="date" defaultValue={toInclusive.toISOString().slice(0, 10)} /></Field>
-          <Button type="submit">Show</Button>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today}>
+          <form className="flex items-end gap-2">
+            <input type="hidden" name="from" value={period.from} />
+            <input type="hidden" name="to" value={period.to} />
+            <Field label="Account" htmlFor="account">
+              <Select id="account" name="account" defaultValue={accountId}>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </Select>
+            </Field>
+            <Button type="submit" variant="secondary">Show</Button>
+          </form>
+        </PeriodSelector>
       </Card>
 
       {!ledger ? (

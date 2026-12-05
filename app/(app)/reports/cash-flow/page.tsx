@@ -1,9 +1,13 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { cashFlow } from '@/lib/ledger-reports'
-import { indianFYStart, indianFYEnd, fyLabel } from '@/lib/reports'
 import { formatINR } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
-import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
+import { presetPeriod } from '@/lib/period-range'
+import { reportPeriod } from '@/lib/report-period'
+import { cashFlowTrend } from '@/lib/report-trends'
+import { PeriodSelector } from '@/components/period-selector'
+import { BarsChart } from '@/components/charts'
+import { PageHeader, Card, CardHeader, Table, Td } from '@/components/ui'
 import type { CashFlowLine } from '@/lib/ledger-reports'
 import type { Metadata } from 'next'
 
@@ -34,15 +38,13 @@ function Section({ title, lines }: { title: string; lines: CashFlowLine[] }) {
 }
 
 export default async function CashFlowPage(props: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  const { from: fromStr, to: toStr } = await props.searchParams
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
   const now = todayIST()
-  const valid = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null)
-  const from = valid(fromStr) ?? indianFYStart(now)
-  const to = valid(toStr) ?? indianFYEnd(now)
+  const { period, today, fromDate: from, toExclusive: to } = await reportPeriod(sp, presetPeriod('this-fy', now))
 
-  const cf = await cashFlow(business.id, from, to)
+  const [cf, trend] = await Promise.all([cashFlow(business.id, from, to), cashFlowTrend(business.id, period)])
   const shown = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
   return (
@@ -50,13 +52,20 @@ export default async function CashFlowPage(props: { searchParams: Promise<{ from
       <PageHeader title="Cash flow" description={`Where your cash and bank money came from and went, ${shown(from)} to ${shown(new Date(to.getTime() - 86_400_000))}.`} />
 
       <Card className="p-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="From" htmlFor="from"><Input id="from" name="from" type="date" defaultValue={from.toISOString().slice(0, 10)} /></Field>
-          <Field label="To (exclusive)" htmlFor="to"><Input id="to" name="to" type="date" defaultValue={to.toISOString().slice(0, 10)} /></Field>
-          <Button type="submit">Apply</Button>
-          <LinkButton href={`/reports/cash-flow?from=${indianFYStart(now).toISOString().slice(0, 10)}&to=${indianFYEnd(now).toISOString().slice(0, 10)}`} variant="secondary">{fyLabel(now)}</LinkButton>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today} />
       </Card>
+
+      {trend.length > 1 && (
+        <Card className="p-4">
+          <p className="mb-2 text-sm font-medium">Net cash change by month</p>
+          <BarsChart
+            rows={trend}
+            series={[{ key: 'net', name: 'Net change', color: 'var(--color-brand)' }]}
+            summary="Net change in cash and bank money for each month of the period."
+            height={200}
+          />
+        </Card>
+      )}
 
       <Card className="p-4">
         <div className="flex justify-between text-sm"><span className="text-muted">Cash and bank at the start</span><span className="money font-medium">₹{formatINR(cf.opening)}</span></div>

@@ -1,23 +1,23 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { computeGstr3b } from '@/lib/gstr3b'
 import { formatINR } from '@/lib/gst'
-import { istMonthRange } from '@/lib/dates'
+import { todayIST } from '@/lib/dates'
+import { presetPeriod } from '@/lib/period-range'
+import { reportMonth } from '@/lib/report-period'
+import { PeriodSelector } from '@/components/period-selector'
 import Decimal from 'decimal.js'
-import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, Input, Button, Field } from '@/components/ui'
+import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'GSTR-3B — Accountant' }
 
 export default async function Gstr3bPage(
-  props: { searchParams: Promise<{ month?: string }> },
+  props: { searchParams: Promise<{ from?: string; to?: string; month?: string }> },
 ) {
-  const { month: monthStr } = await props.searchParams
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
-  // The India month, not the UTC month (they differ in the first hours of a new month)
-  const { start: thisMonth } = istMonthRange()
-  const defaultMonth = `${thisMonth.getUTCFullYear()}-${String(thisMonth.getUTCMonth() + 1).padStart(2, '0')}`
-  const month = monthStr ?? defaultMonth
+  const { period, month, exact, today } = await reportMonth(sp, presetPeriod('this-month', todayIST()))
 
   const [yearStr, mStr] = month.split('-')
   const year = parseInt(yearStr, 10)
@@ -58,14 +58,13 @@ export default async function Gstr3bPage(
         }
       />
 
-      {/* Month picker */}
       <Card className="p-4">
-        <form className="flex items-end gap-3">
-          <Field label="Month" htmlFor="month">
-            <Input name="month" type="month" defaultValue={month} required />
-          </Field>
-          <Button type="submit">Apply</Button>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today} />
+        {!exact && (
+          <p role="status" className="mt-3 rounded-md bg-warning-tint px-3 py-2 text-sm text-warning">
+            GSTR-3B is filed one month at a time, so this shows {monthLabel}, the month of the From date.
+          </p>
+        )}
       </Card>
 
       {/* 3.1 Outward supplies */}

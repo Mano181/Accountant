@@ -2,10 +2,12 @@ import Link from 'next/link'
 import Decimal from 'decimal.js'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { periodTrialBalance } from '@/lib/ledger-reports'
-import { indianFYStart, indianFYEnd, fyLabel } from '@/lib/reports'
 import { formatINR } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
-import { PageHeader, Card, Table, Th, Td, LinkButton, Input, Button, Field } from '@/components/ui'
+import { presetPeriod } from '@/lib/period-range'
+import { reportPeriod } from '@/lib/report-period'
+import { PeriodSelector } from '@/components/period-selector'
+import { PageHeader, Card, Table, Th, Td, LinkButton } from '@/components/ui'
 import { PrintButton } from '@/components/print-button'
 import type { Metadata } from 'next'
 
@@ -24,15 +26,13 @@ const dr = (d: Decimal) => (d.greaterThan(0) ? `₹${formatINR(d)}` : '')
 const cr = (d: Decimal) => (d.isNegative() ? `₹${formatINR(d.negated())}` : '')
 
 export default async function TrialBalancePage(props: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  const { from: fromStr, to: toStr } = await props.searchParams
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
   const now = todayIST()
-  const valid = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null)
-  const from = valid(fromStr) ?? indianFYStart(now)
-  const to = valid(toStr) ?? indianFYEnd(now)
+  const { period, today, fromDate: from, toExclusive: to } = await reportPeriod(sp, presetPeriod('this-fy', now))
   const shown = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
-  const qs = new URLSearchParams({ from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }).toString()
+  const qs = new URLSearchParams({ from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }).toString() // the CSV route takes an exclusive end
 
   const rows = await periodTrialBalance(business.id, from, to)
   const sum = (pick: (r: (typeof rows)[number]) => Decimal) => rows.reduce((t, r) => t.plus(pick(r)), new Decimal(0))
@@ -57,13 +57,15 @@ export default async function TrialBalancePage(props: { searchParams: Promise<{ 
       />
 
       <Card className="p-4 print:hidden">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="From" htmlFor="from"><Input id="from" name="from" type="date" defaultValue={from.toISOString().slice(0, 10)} /></Field>
-          <Field label="To (exclusive)" htmlFor="to"><Input id="to" name="to" type="date" defaultValue={to.toISOString().slice(0, 10)} /></Field>
-          <Button type="submit">Apply</Button>
-          <LinkButton href={`/reports/trial-balance?from=${indianFYStart(now).toISOString().slice(0, 10)}&to=${indianFYEnd(now).toISOString().slice(0, 10)}`} variant="secondary">{fyLabel(now)}</LinkButton>
-          <LinkButton href={`/reports/trial-balance?from=1970-01-01&to=${indianFYEnd(now).toISOString().slice(0, 10)}`} variant="secondary">Since the beginning</LinkButton>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today}>
+          <LinkButton
+            href={`/reports/trial-balance?from=1970-01-01&to=${presetPeriod('this-fy', now).to}`}
+            variant="secondary"
+            size="sm"
+          >
+            Since the beginning
+          </LinkButton>
+        </PeriodSelector>
       </Card>
 
       {rows.length === 0 ? (

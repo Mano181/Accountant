@@ -3,7 +3,10 @@ import { requireOwnerBusiness } from '@/lib/roles'
 import { balanceSheet } from '@/lib/reports'
 import { formatINR } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
-import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
+import { presetPeriod } from '@/lib/period-range'
+import { reportAsOf } from '@/lib/report-period'
+import { PeriodSelector } from '@/components/period-selector'
+import { PageHeader, Card, CardHeader, Table, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
 import type Decimal from 'decimal.js'
 
@@ -22,18 +25,19 @@ function Row({ label, hint, value, show = true, muted = false }: { label: string
   )
 }
 
-export default async function BalanceSheetPage(props: { searchParams: Promise<{ asOf?: string }> }) {
-  const { asOf: asOfStr } = await props.searchParams
+export default async function BalanceSheetPage(props: { searchParams: Promise<{ from?: string; to?: string; asOf?: string }> }) {
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
-  // Default: through today (exclusive end = the start of tomorrow, India date)
+  // As of the end of `to` (inclusive for the user); the old ?asOf= date still works. Default: through today.
   const today = todayIST()
-  const defaultAsOf = new Date(today.getTime() + 86_400_000)
-  const asOf = asOfStr && /^\d{4}-\d{2}-\d{2}$/.test(asOfStr) ? new Date(asOfStr + 'T00:00:00Z') : defaultAsOf
+  const { period, today: todayString, asOfExclusive: asOf } = await reportAsOf(sp, {
+    from: presetPeriod('this-fy', today).from,
+    to: today.toISOString().slice(0, 10),
+  })
 
   const bs = await balanceSheet(business.id, asOf)
-  const shownDate = new Date(asOf.getTime() - 86_400_000)
-  const displayDate = shownDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const displayDate = new Date(asOf.getTime() - 86_400_000).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
   const total = (d: Decimal) => `₹${formatINR(d)}`
 
   return (
@@ -45,12 +49,7 @@ export default async function BalanceSheetPage(props: { searchParams: Promise<{ 
       />
 
       <Card className="p-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="As of date" htmlFor="asOf">
-            <Input id="asOf" name="asOf" type="date" defaultValue={shownDate.toISOString().slice(0, 10)} />
-          </Field>
-          <Button type="submit">Apply</Button>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={todayString} single />
       </Card>
 
       {/* Does it balance? */}

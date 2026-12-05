@@ -1,20 +1,20 @@
 import { requireOwnerBusiness } from '@/lib/roles'
-import { MONTH_PATTERN } from '@/lib/gstr1'
 import { B2CL_THRESHOLD, SECTION_KEYS, gstr1Return } from '@/lib/gstr1-return'
-import { istMonthRange } from '@/lib/dates'
+import { todayIST } from '@/lib/dates'
+import { presetPeriod } from '@/lib/period-range'
+import { reportMonth } from '@/lib/report-period'
+import { PeriodSelector } from '@/components/period-selector'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, Input, Button, Field, EmptyState } from '@/components/ui'
+import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, EmptyState } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'GSTR-1 — Accountant' }
 
-export default async function Gstr1Page(props: { searchParams: Promise<{ month?: string }> }) {
-  const { month: monthStr } = await props.searchParams
+export default async function Gstr1Page(props: { searchParams: Promise<{ from?: string; to?: string; month?: string }> }) {
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
-  const { start } = istMonthRange()
-  const defaultMonth = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`
-  const month = monthStr && MONTH_PATTERN.test(monthStr) ? monthStr : defaultMonth
+  const { period, month, exact, today } = await reportMonth(sp, presetPeriod('this-month', todayIST()))
 
   const ret = await gstr1Return(business.id, month)
   const [y, m] = month.split('-').map(Number)
@@ -34,12 +34,12 @@ export default async function Gstr1Page(props: { searchParams: Promise<{ month?:
       />
 
       <Card className="p-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="Month" htmlFor="month">
-            <Input id="month" name="month" type="month" defaultValue={month} />
-          </Field>
-          <Button type="submit">Apply</Button>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today} />
+        {!exact && (
+          <p role="status" className="mt-3 rounded-md bg-warning-tint px-3 py-2 text-sm text-warning">
+            GSTR-1 is filed one month at a time, so this shows {monthLabel}, the month of the From date.
+          </p>
+        )}
       </Card>
 
       <Card>

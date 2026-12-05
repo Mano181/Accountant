@@ -1,8 +1,13 @@
 import { requireOwnerBusiness } from '@/lib/roles'
-import { profitAndLoss, indianFYStart, indianFYEnd, fyLabel } from '@/lib/reports'
+import { profitAndLoss } from '@/lib/reports'
 import { formatINR, money } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
-import { PageHeader, Card, CardHeader, Table, Td, LinkButton, Input, Button, Field } from '@/components/ui'
+import { presetPeriod } from '@/lib/period-range'
+import { reportPeriod } from '@/lib/report-period'
+import { plTrend } from '@/lib/report-trends'
+import { PeriodSelector } from '@/components/period-selector'
+import { BarsChart } from '@/components/charts'
+import { PageHeader, Card, CardHeader, Table, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Profit & Loss — Accountant' }
@@ -10,17 +15,13 @@ export const metadata: Metadata = { title: 'Profit & Loss — Accountant' }
 export default async function PLPage(
   props: { searchParams: Promise<{ from?: string; to?: string }> },
 ) {
-  const { from: fromStr, to: toStr } = await props.searchParams
+  const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
   const now = todayIST()
-  const defaultFrom = indianFYStart(now)
-  const defaultTo = indianFYEnd(now)
+  const { period, today, fromDate: from, toExclusive: to } = await reportPeriod(sp, presetPeriod('this-fy', now))
 
-  const from = fromStr ? new Date(fromStr + 'T00:00:00Z') : defaultFrom
-  const to = toStr ? new Date(toStr + 'T00:00:00Z') : defaultTo
-
-  const pl = await profitAndLoss(business.id, from, to)
+  const [pl, trend] = await Promise.all([profitAndLoss(business.id, from, to), plTrend(business.id, period)])
 
   const fromLabel = from.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
   const toLabel = new Date(to.getTime() - 86400000).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -38,15 +39,23 @@ export default async function PLPage(
         }
       />
 
-      {/* Date range picker */}
       <Card className="p-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field label="From" htmlFor="from"><Input name="from" type="date" defaultValue={from.toISOString().slice(0, 10)} /></Field>
-          <Field label="To (exclusive)" htmlFor="to"><Input name="to" type="date" defaultValue={to.toISOString().slice(0, 10)} /></Field>
-          <Button type="submit">Apply</Button>
-          <LinkButton href={`/reports/pl?from=${defaultFrom.toISOString().slice(0, 10)}&to=${defaultTo.toISOString().slice(0, 10)}`} variant="secondary">{fyLabel(now)}</LinkButton>
-        </form>
+        <PeriodSelector from={period.from} to={period.to} today={today} />
       </Card>
+
+      {trend.length > 1 && (
+        <Card className="p-4">
+          <p className="mb-2 text-sm font-medium">Month by month</p>
+          <BarsChart
+            rows={trend}
+            series={[
+              { key: 'revenue', name: 'Net sales (ex-GST)', color: 'var(--color-brand)' },
+              { key: 'profit', name: 'Net profit', color: 'var(--color-positive)' },
+            ]}
+            summary={`Net sales and net profit for each month from ${fromLabel} to ${toLabel}.`}
+          />
+        </Card>
+      )}
 
       {/* Revenue */}
       <Card>
