@@ -1,6 +1,10 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import { quickCreateItemAction } from '@/app/(app)/items/actions'
+import { GST_RATES, UNITS } from '@/lib/states'
+import { Button, Dialog, Field, Input, Select } from './ui'
+import { useIsOwner } from './role-context'
 
 export interface CatalogItem {
   id: string
@@ -23,6 +27,10 @@ interface Props {
   onItemPick: (item: CatalogItem) => void
   onItemClear: () => void
   placeholder?: string
+  /** Which price a newly created item brings to the line: the sale price (default) or the cost. */
+  newItemPrice?: 'sale' | 'purchase'
+  /** Called with a newly created item so the form can add it to its catalogue for later rows. */
+  onItemCreated?: (item: CatalogItem) => void
 }
 
 export function ItemSearchInput({
@@ -33,10 +41,17 @@ export function ItemSearchInput({
   onItemPick,
   onItemClear,
   placeholder,
+  newItemPrice = 'sale',
+  onItemCreated,
 }: Props) {
+  const isOwner = useIsOwner()
   const [open, setOpen] = useState(false)
   const [activeIdx, setActiveIdx] = useState(-1)
   const ref = useRef<HTMLDivElement>(null)
+  const [creating, setCreating] = useState(false)
+  const [draft, setDraft] = useState({ name: '', salePrice: '', gstRatePct: '18', hsnCode: '', unit: 'PCS', openingStock: '', purchasePrice: '' })
+  const [createError, setCreateError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     function handleDown(e: MouseEvent) {
@@ -66,17 +81,58 @@ export function ItemSearchInput({
   }
 
   const visibleItems = filtered.slice(0, 20)
+  const typed = description.trim()
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine
+  // "+ Create item" is an explicit last row: it is only ever used when chosen, never on Tab or a bare Enter
+  const showCreate = typed.length > 0 && !itemId
+  const createIdx = visibleItems.length
+  const rowCount = visibleItems.length + (showCreate ? 1 : 0)
+
+  function openCreate() {
+    if (offline) return
+    setDraft({ name: typed, salePrice: '', gstRatePct: '18', hsnCode: '', unit: 'PCS', openingStock: '', purchasePrice: '' })
+    setCreateError('')
+    setCreating(true)
+    setOpen(false)
+    setActiveIdx(-1)
+  }
+
+  async function saveNewItem() {
+    setSaving(true)
+    setCreateError('')
+    const res = await quickCreateItemAction(draft)
+    setSaving(false)
+    if (!res.ok) { setCreateError(res.error); return }
+    const it = res.item
+    const catalog: CatalogItem = {
+      id: it.id,
+      name: it.name,
+      hsnCode: it.hsnCode,
+      unit: it.unit,
+      price: newItemPrice === 'purchase' ? it.purchasePrice : it.salePrice,
+      wholesalePrice: '',
+      gstRatePct: it.gstRatePct,
+      stockQty: it.stockQty,
+      barcode: '',
+    }
+    onItemCreated?.(catalog)
+    onItemPick(catalog)
+    setCreating(false)
+  }
 
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (!open || visibleItems.length === 0) return
+    if (!open || rowCount === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setActiveIdx((i) => Math.min(i + 1, visibleItems.length - 1))
+      setActiveIdx((i) => Math.min(i + 1, rowCount - 1))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setActiveIdx((i) => Math.max(i - 1, 0))
     } else if (e.key === 'Enter') {
-      if (activeIdx >= 0 && visibleItems[activeIdx]) {
+      if (showCreate && activeIdx === createIdx) {
+        e.preventDefault()
+        openCreate()
+      } else if (activeIdx >= 0 && visibleItems[activeIdx]) {
         e.preventDefault()
         onItemPick(visibleItems[activeIdx])
         setOpen(false)
@@ -93,6 +149,7 @@ export function ItemSearchInput({
       <div className="relative">
         <input
           type="text"
+          data-line-field="desc"
           value={description}
           onChange={handleChange}
           onFocus={() => description.length > 0 && setOpen(true)}
@@ -115,7 +172,7 @@ export function ItemSearchInput({
           </button>
         )}
       </div>
-      {open && visibleItems.length > 0 && (
+      {open && rowCount > 0 && (
         <div className="absolute z-50 left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
           {visibleItems.map((item, idx) => (
             <button
@@ -142,8 +199,72 @@ export function ItemSearchInput({
               )}
             </button>
           ))}
+          {showCreate && (
+            <button
+              type="button"
+              aria-disabled={offline}
+              className={`w-full border-t border-line px-3 py-2 text-left text-sm font-medium ${offline ? 'cursor-not-allowed text-muted' : 'text-brand'} ${activeIdx === createIdx ? 'bg-brand/10' : 'hover:bg-canvas'}`}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                openCreate()
+              }}
+            >
+              + Create item “{typed}”{offline ? ' (needs internet)' : ''}
+            </button>
+          )}
         </div>
       )}
+      <Dialog
+        open={creating}
+        onOpenChange={(o) => { setCreating(o); if (!o) setCreateError('') }}
+        title="Create item"
+        footer={
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setCreating(false)}>Cancel</Button>
+            <Button type="button" size="sm" onClick={saveNewItem} disabled={saving || !draft.name.trim()}>{saving ? 'Saving…' : 'Save and use'}</Button>
+          </>
+        }
+      >
+        <div
+          className="mt-3 grid gap-3"
+          // The dialog sits inside the line editor in the React tree: keep its keys from reaching the row handlers
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter' && !saving && draft.name.trim()) { e.preventDefault(); void saveNewItem() }
+          }}
+        >
+          <Field label="Item name" htmlFor="qi-name">
+            <Input id="qi-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoFocus />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Sale price" htmlFor="qi-price">
+              <Input id="qi-price" type="number" step="0.01" min="0" value={draft.salePrice} onChange={(e) => setDraft({ ...draft, salePrice: e.target.value })} />
+            </Field>
+            <Field label="GST %" htmlFor="qi-gst">
+              <Select id="qi-gst" value={draft.gstRatePct} onChange={(e) => setDraft({ ...draft, gstRatePct: e.target.value })}>
+                {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
+              </Select>
+            </Field>
+            <Field label="HSN / SAC" htmlFor="qi-hsn">
+              <Input id="qi-hsn" maxLength={8} inputMode="numeric" value={draft.hsnCode} onChange={(e) => setDraft({ ...draft, hsnCode: e.target.value })} />
+            </Field>
+            <Field label="Unit" htmlFor="qi-unit">
+              <Select id="qi-unit" value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })}>
+                {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+              </Select>
+            </Field>
+            <Field label="Opening stock" htmlFor="qi-stock" hint="Optional.">
+              <Input id="qi-stock" type="number" step="0.001" min="0" value={draft.openingStock} onChange={(e) => setDraft({ ...draft, openingStock: e.target.value })} />
+            </Field>
+            {isOwner && (
+              <Field label="Cost per unit" htmlFor="qi-cost" hint="Values the opening stock.">
+                <Input id="qi-cost" type="number" step="0.01" min="0" value={draft.purchasePrice} onChange={(e) => setDraft({ ...draft, purchasePrice: e.target.value })} />
+              </Field>
+            )}
+          </div>
+          {createError && <p className="text-xs text-danger" role="alert">{createError}</p>}
+        </div>
+      </Dialog>
     </div>
   )
 }

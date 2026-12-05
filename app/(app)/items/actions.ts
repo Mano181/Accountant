@@ -8,11 +8,62 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { itemSchema, itemUpdateSchema } from '@/lib/schemas/item'
+import type { Prisma } from '@prisma/client'
+import { itemSchema, itemUpdateSchema, type ItemInput } from '@/lib/schemas/item'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { todayIST } from '@/lib/dates'
 import { moveStock } from '@/lib/stock'
 import { MAX_IMPORT_BYTES, parseItemSheet, type ImportState, type SkippedRow } from '@/lib/item-import'
+
+/**
+ * Insert an item with its opening stock, inside the caller's transaction. Shared by the item form
+ * and the inline "create item" dialog so both value and post opening stock the same way.
+ * Opening stock is valued at the cost given (staff never enter one, so theirs starts at zero value).
+ */
+async function insertItemWithOpening(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  d: ItemInput,
+  role: string,
+) {
+  const cost = role !== 'STAFF' && d.purchasePrice != null ? new Decimal(d.purchasePrice) : null
+  const openingValue = cost ? cost.times(d.openingStock) : new Decimal(0)
+  const item = await tx.item.create({
+    data: {
+      businessId,
+      name: d.name,
+      hsnCode: d.hsnCode ?? null,
+      barcode: d.barcode ?? null,
+      unit: d.unit,
+      salePrice: String(d.salePrice),
+      wholesalePrice: d.wholesalePrice != null ? String(d.wholesalePrice) : null,
+      category: d.category ?? null,
+      purchasePrice: cost ? cost.toString() : null,
+      avgCost: cost ? cost.toString() : null,
+      stockValue: openingValue.toString(),
+      gstRatePct: String(d.gstRatePct),
+      stockQty: String(d.openingStock),
+      lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
+    },
+  })
+
+  if (d.openingStock > 0) {
+    const opening = await tx.stockLedger.create({
+      data: {
+        businessId,
+        itemId: item.id,
+        date: todayIST(),
+        qtyDelta: String(d.openingStock),
+        valueDelta: openingValue.toString(),
+        reason: 'OPENING',
+        refType: 'ITEM',
+        refId: item.id,
+      },
+    })
+    await postSource(tx, businessId, 'STOCK_MOVE', opening.id)
+  }
+  return item
+}
 
 export async function createItemAction(
   _prev: ActionState,
@@ -30,45 +81,7 @@ export async function createItemAction(
   }
 
   const d = parsed.data
-  // Opening stock is valued at the cost given (staff never enter one, so theirs starts at zero value)
-  const cost = role !== 'STAFF' && d.purchasePrice != null ? new Decimal(d.purchasePrice) : null
-  const openingValue = cost ? cost.times(d.openingStock) : new Decimal(0)
-  await prisma.$transaction(async (tx) => {
-    const item = await tx.item.create({
-      data: {
-        businessId: business.id,
-        name: d.name,
-        hsnCode: d.hsnCode ?? null,
-        barcode: d.barcode ?? null,
-        unit: d.unit,
-        salePrice: String(d.salePrice),
-        wholesalePrice: d.wholesalePrice != null ? String(d.wholesalePrice) : null,
-        category: d.category ?? null,
-        purchasePrice: cost ? cost.toString() : null,
-        avgCost: cost ? cost.toString() : null,
-        stockValue: openingValue.toString(),
-        gstRatePct: String(d.gstRatePct),
-        stockQty: String(d.openingStock),
-        lowStockAt: d.lowStockAt != null ? String(d.lowStockAt) : null,
-      },
-    })
-
-    if (d.openingStock > 0) {
-      const opening = await tx.stockLedger.create({
-        data: {
-          businessId: business.id,
-          itemId: item.id,
-          date: todayIST(),
-          qtyDelta: String(d.openingStock),
-          valueDelta: openingValue.toString(),
-          reason: 'OPENING',
-          refType: 'ITEM',
-          refId: item.id,
-        },
-      })
-      await postSource(tx, business.id, 'STOCK_MOVE', opening.id)
-    }
-  })
+  await prisma.$transaction((tx) => insertItemWithOpening(tx, business.id, d, role))
 
   await audit({
     businessId: business.id,
@@ -81,6 +94,83 @@ export async function createItemAction(
 
   revalidatePath('/items')
   redirect('/items')
+}
+
+/** The fields the line editors need from a freshly created item (same shape as a catalogue row). */
+export type QuickItemResult =
+  | {
+      ok: true
+      item: {
+        id: string
+        name: string
+        hsnCode: string
+        unit: string
+        salePrice: string
+        purchasePrice: string
+        gstRatePct: string
+        stockQty: string
+      }
+    }
+  | { ok: false; error: string }
+
+/**
+ * Create an item from inside a line editor (invoice, purchase, estimate...). Same schema and
+ * create path as the item form. Staff never set a cost, so their cost field is ignored.
+ */
+export async function quickCreateItemAction(input: {
+  name: string
+  salePrice?: string
+  gstRatePct?: string
+  hsnCode?: string
+  unit?: string
+  openingStock?: string
+  purchasePrice?: string
+}): Promise<QuickItemResult> {
+  const { business, userId, role } = await requireBusiness()
+
+  const parsed = itemSchema.safeParse({
+    name: input.name,
+    salePrice: input.salePrice || '0',
+    gstRatePct: input.gstRatePct || '0',
+    hsnCode: input.hsnCode ?? '',
+    unit: input.unit || 'PCS',
+    openingStock: input.openingStock || '0',
+    purchasePrice: role === 'STAFF' ? '' : (input.purchasePrice ?? ''),
+    barcode: '',
+    category: '',
+    wholesalePrice: '',
+    lowStockAt: '',
+  })
+  if (!parsed.success) {
+    return { ok: false, error: Object.values(fieldErrorsFrom(parsed.error))[0] ?? 'Check the details.' }
+  }
+  const d = parsed.data
+
+  const item = await prisma.$transaction((tx) => insertItemWithOpening(tx, business.id, d, role))
+
+  await audit({
+    businessId: business.id,
+    userId,
+    action: 'item.create',
+    entity: 'Item',
+    entityId: item.id,
+    summary: `Added item ${d.name}`,
+  })
+
+  revalidatePath('/items')
+  return {
+    ok: true,
+    item: {
+      id: item.id,
+      name: item.name,
+      hsnCode: item.hsnCode ?? '',
+      unit: item.unit,
+      salePrice: String(d.salePrice),
+      purchasePrice: item.purchasePrice ? item.purchasePrice.toString() : '',
+      gstRatePct: String(d.gstRatePct),
+      stockQty: String(d.openingStock),
+    },
+  }
 }
 
 export async function updateItemAction(

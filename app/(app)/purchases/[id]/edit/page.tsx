@@ -35,6 +35,7 @@ export default async function EditPurchasePage(props: { params: Promise<{ id: st
     <div>
       <PageHeader title={`Edit purchase ${purchase.billNo}`} />
       <PurchaseForm
+        businessId={business.id}
         action={action}
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, stateCode: s.stateCode }))}
         items={items.map((i) => ({

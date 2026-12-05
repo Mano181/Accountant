@@ -2,6 +2,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { partyOutstanding } from '@/lib/balances'
 import { formatINR } from '@/lib/gst'
+import { accountOptions } from '@/lib/accounts'
 import { createInvoiceAction } from '../actions'
 import { InvoiceForm } from '@/components/invoice-form'
 import { PageHeader } from '@/components/ui'
@@ -12,8 +13,8 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
-export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string }> }) {
-  const { from, order: orderId } = await props.searchParams
+export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string }> }) {
+  const { from, order: orderId, estimate: estimateId } = await props.searchParams
   const { business } = await requireBusiness()
 
   // ?order=<sale order id> bills what the order still has pending
@@ -25,12 +26,22 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
     : null
   if (orderId && (!order || order.status === 'CANCELLED' || order.status === 'CLOSED')) redirect(order ? `/sale-orders/${order.id}` : '/sale-orders')
 
+  // ?estimate=<estimate id> opens the estimate's lines for review; saving converts it
+  const estimate = estimateId
+    ? await prisma.estimate.findFirst({
+        where: { id: estimateId, businessId: business.id },
+        include: { lines: { orderBy: { id: 'asc' } }, party: { select: { stateCode: true } } },
+      })
+    : null
+  if (estimateId && !estimate) redirect('/estimates')
+  if (estimate?.status === 'ACCEPTED') redirect(`/estimates/${estimate.id}?error=already-converted`)
+
   // ?from=<invoice id> starts a new invoice from an existing one (lines, customer, notes); dates and payments start fresh
   const source = from
     ? await prisma.invoice.findFirst({ where: { id: from, businessId: business.id }, include: { lines: { orderBy: { id: 'asc' } } } })
     : null
 
-  const [customers, items, outstandingMap] = await Promise.all([
+  const [customers, items, outstandingMap, accounts] = await Promise.all([
     prisma.party.findMany({
       where: { businessId: business.id, type: { in: ['CUSTOMER', 'BOTH'] } },
       orderBy: { name: 'asc' },
@@ -40,6 +51,7 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
       orderBy: { name: 'asc' },
     }),
     partyOutstanding(business.id),
+    accountOptions(business.id),
   ])
 
   const partyOutstandingRecord: Record<string, string> = {}
@@ -65,11 +77,14 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
     <div>
       <PageHeader
         title="New invoice"
-        description={order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}
+        description={estimate ? `Converting estimate ${estimate.number}. Check the date and rates, then save to create the invoice.` : order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}
       />
       <InvoiceForm
-        saveAndNew={!order}
+        splitSave
+        saveAndNew={!order && !estimate}
         saleOrderId={order?.id}
+        estimateId={estimate?.id}
+        accounts={accounts}
         action={createInvoiceAction}
         parties={customers.map((p) => ({
           id: p.id,
@@ -117,6 +132,24 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
               discountPct: String(l.discountPct),
               gstRatePct: String(l.gstRatePct),
             })),
+        } : estimate ? {
+          partyId: estimate.partyId,
+          date: today,
+          dueDate,
+          placeOfSupplyState: estimate.party.stateCode ?? business.stateCode,
+          isGst: estimate.isGst,
+          ewayBillNo: '',
+          notes: estimate.notes ?? '',
+          lines: estimate.lines.map((l) => ({
+            itemId: l.itemId ?? '',
+            description: l.description,
+            hsnCode: l.hsnCode ?? '',
+            qty: String(l.qty),
+            unit: l.unit,
+            rate: String(l.rate),
+            discountPct: String(l.discountPct),
+            gstRatePct: String(l.gstRatePct),
+          })),
         } : source ? {
           partyId: source.partyId ?? '',
           date: today,

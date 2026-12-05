@@ -266,10 +266,11 @@ describe('1d stock', () => {
     const it5 = (await prisma.item.create({ data: { businessId: bizId, name: 'Quoted', unit: 'PCS', salePrice: '100', stockQty: '10' } })).id
     await run(() => est.createEstimateAction(idle, docForm(partyId, [line(it5, 2, 100)])))
     const e = await prisma.estimate.findFirstOrThrow({ where: { businessId: bizId }, orderBy: { createdAt: 'desc' } })
-    const f = new FormData(); f.set('estimateId', e.id)
-    await run(() => est.convertEstimateToInvoiceAction(f))
+    // Converting opens the invoice form prefilled; saving it carries the estimate id
+    await run(() => inv.createInvoiceAction(idle, docForm(partyId, [line(it5, 2, 100)], { estimateId: e.id })))
     expect(await stockOf(it5)).toBe(8)
-    await run(() => est.convertEstimateToInvoiceAction(f))
+    const second = await run(() => inv.createInvoiceAction(idle, docForm(partyId, [line(it5, 2, 100)], { estimateId: e.id })))
+    expect(second?.status).toBe('error')
     expect(await stockOf(it5)).toBe(8)
     const count = await prisma.invoice.count({ where: { businessId: bizId, lines: { some: { itemId: it5 } } } })
     expect(count).toBe(1)

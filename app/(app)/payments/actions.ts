@@ -132,7 +132,8 @@ export async function createPaymentAction(
 
   revalidatePath('/payments')
   revalidatePath('/receivables')
-  redirect(formData.get('saveAndNew') === '1' ? '/payments/new?success=payment-saved' : '/payments')
+  // Back to the customer's statement, where the new payment now shows against their dues
+  redirect(formData.get('saveAndNew') === '1' ? '/payments/new?success=payment-saved' : `/receivables/${d.partyId}?success=payment-saved`)
 }
 
 export async function deletePaymentAction(formData: FormData) {

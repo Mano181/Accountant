@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 
 /**
  * Attach the returned ref to a <form>. While the user has typed something and not
- * submitted, closing or reloading the tab asks for confirmation; Ctrl/Cmd+S submits.
+ * submitted, closing or reloading the tab asks for confirmation; Ctrl/Cmd+S or Ctrl/Cmd+Enter submits.
  */
 export function useFormGuard() {
   const ref = useRef<HTMLFormElement>(null)
@@ -21,7 +21,8 @@ export function useFormGuard() {
       e.returnValue = ''
     }
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      // Ctrl/Cmd+S and Ctrl/Cmd+Enter both submit (a plain save)
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 's' || e.key === 'Enter')) {
         e.preventDefault()
         form.requestSubmit()
       }

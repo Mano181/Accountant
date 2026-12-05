@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
-import { deleteEstimateAction, convertEstimateToInvoiceAction, convertEstimateToSaleOrderAction } from '../actions'
+import { deleteEstimateAction, convertEstimateToSaleOrderAction } from '../actions'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
   PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, FormError, StatusBadge
@@ -144,17 +144,9 @@ export default async function EstimateDetailPage(
             <Card className="p-4">
               <h3 className="mb-1 text-sm font-semibold">Convert to invoice</h3>
               <p className="mb-3 text-xs text-muted">
-                Creates a new invoice with today&apos;s date using all lines from this estimate. The estimate will be marked as Accepted.
+                Opens a new invoice with this estimate&apos;s lines and today&apos;s date so you can check it before saving. The estimate is marked as Accepted when you save.
               </p>
-              <form action={convertEstimateToInvoiceAction}>
-                <input type="hidden" name="estimateId" value={id} />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors bg-brand text-brand-fg hover:bg-brand/90 h-9 px-3"
-                >
-                  Convert to invoice
-                </button>
-              </form>
+              <LinkButton href={`/invoices/new?estimate=${id}`}>Convert to invoice</LinkButton>
             </Card>
           )}
 

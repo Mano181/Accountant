@@ -13,6 +13,10 @@ import { PartyPicker, type PickerParty } from './party-picker'
 import { BarcodeScanner } from './barcode-scanner'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 import { getOfflineDb } from '@/lib/offline-db'
+import { SplitSaveButton } from './split-save-button'
+import { PaymentNow } from './payment-now'
+import { DraftBanner, useFormDraft } from './draft-recovery'
+import { handleLineEntryKey, LineEntryHint } from './line-entry'
 
 interface ItemOption {
   id: string
@@ -47,8 +51,14 @@ export interface InvoiceDefaultValues {
 interface InvoiceFormProps {
   /** The sale order this invoice bills; the order's progress follows the invoice. */
   saleOrderId?: string
-  /** Show a "Save & new" button (create screens only). */
+  /** The estimate this invoice converts; it is marked accepted when the invoice is saved. */
+  estimateId?: string
+  /** Create screens only: split save button, "Received now" and draft recovery. */
+  splitSave?: boolean
+  /** Show "Save & new" among the save choices. */
   saveAndNew?: boolean
+  /** Money accounts, for "Received now" (account picker appears when there is more than one). */
+  accounts?: { id: string; name: string }[]
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   parties: PartyOption[]
   items: ItemOption[]
@@ -113,7 +123,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ saleOrderId, estimateId, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -146,10 +156,49 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
   const [isGst, setIsGst] = useState(defaultValues?.isGst ?? true)
   const [ewayBillNo, setEwayBillNo] = useState(defaultValues?.ewayBillNo ?? '')
 
+  // Draft recovery (new, blank invoices only): autosave to localStorage, offer to restore on reopen
+  type InvoiceDraft = {
+    partyId: string; placeOfSupply: string; isGst: boolean; ewayBillNo: string
+    date: string; dueDate: string; notes: string; lines: Omit<LineRow, 'key'>[]
+  }
+  const fieldValue = (name: string) => (formRef.current?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? ''
+  const draft = useFormDraft<InvoiceDraft>({
+    storageKey: `draft:${businessId}:invoice`,
+    enabled: Boolean(splitSave) && !defaultValues,
+    formRef,
+    collect: () => ({
+      partyId, placeOfSupply, isGst, ewayBillNo,
+      date: fieldValue('date'), dueDate: fieldValue('dueDate'), notes: fieldValue('notes'),
+      lines: lines.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'key')) as Omit<LineRow, 'key'>),
+    }),
+    isEmpty: (v) => !v.partyId && v.lines.every((l) => l.description.trim() === '' && l.rate === '') && !v.notes,
+    deps: [partyId, placeOfSupply, isGst, ewayBillNo, lines],
+  })
+  useEffect(() => { if (state.status === 'error') draft.resave() }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
+  function restoreDraft() {
+    const v = draft.pending
+    if (!v) return
+    setPartyId(v.partyId)
+    setPlaceOfSupply(v.placeOfSupply)
+    setIsGst(v.isGst)
+    setEwayBillNo(v.ewayBillNo)
+    setInvoiceDate(v.date || today)
+    setPriceLevel(parties.find((p) => p.id === v.partyId)?.priceLevel ?? 'RETAIL')
+    setLines(v.lines.length ? v.lines.map((l) => ({ ...l, key: nextKey++ })) : [blankRow()])
+    for (const [name, value] of [['date', v.date], ['dueDate', v.dueDate], ['notes', v.notes]] as const) {
+      const el = formRef.current?.elements.namedItem(name) as HTMLInputElement | null
+      if (el && value !== undefined) el.value = value
+    }
+    draft.restored()
+  }
+  const draftBanner = draft.pending ? <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} /> : null
+
   const interState = isInterState(businessStateCode, placeOfSupply)
 
+  // Items created from a line this session join the catalogue for the later rows
+  const [createdItems, setCreatedItems] = useState<CatalogItem[]>([])
   // Map items to CatalogItem shape (salePrice → price)
-  const catalogItems: CatalogItem[] = items.map((i) => ({
+  const catalogItems: CatalogItem[] = [...items.map((i) => ({
     id: i.id,
     name: i.name,
     hsnCode: i.hsnCode,
@@ -159,7 +208,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
     barcode: i.barcode ?? '',
-  }))
+  })), ...createdItems]
 
   // Wholesale customers get an item's wholesale price when it has one; everyone else the sale price
   type Level = 'RETAIL' | 'WHOLESALE'
@@ -210,6 +259,10 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
 
   function addLine() {
     setLines((prev) => [...prev, blankRow()])
+  }
+
+  function copyRow(from: LineRow, toKey: number) {
+    setLines((prev) => prev.map((l) => (l.key === toKey ? { ...from, key: l.key } : l)))
   }
 
   function handlePartyChange(id: string, picked?: PickerParty) {
@@ -330,6 +383,8 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
       <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
       <input type="hidden" name="isGst" value={isGst ? 'true' : 'false'} />
       {saleOrderId && <input type="hidden" name="saleOrderId" value={saleOrderId} />}
+      {estimateId && <input type="hidden" name="estimateId" value={estimateId} />}
+      {draftBanner}
 
       {/* Details card */}
       <Card className="p-5">
@@ -451,14 +506,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
         {scanning && <BarcodeScanner onScan={addScanned} onClose={() => setScanning(false)} />}
         <div
           className="overflow-x-auto"
-          onKeyDown={(e) => {
-            // Enter in a number/text box adds the next row instead of submitting the invoice;
-            // the item search handles its own Enter (picking a result) first.
-            if (e.key === 'Enter' && !e.defaultPrevented && (e.target as HTMLElement).tagName === 'INPUT') {
-              e.preventDefault()
-              addLine()
-            }
-          }}
+          onKeyDown={(e) => handleLineEntryKey(e, { lines, addLine, copyRow })}
         >
           {/* Column headers */}
           <div className="hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex md:min-w-[720px]">
@@ -511,7 +559,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[720px]">
+              <div key={line.key} data-line-row={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[720px]">
                 <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
@@ -529,11 +577,13 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                       })
                     }
                     onItemClear={() => updateLine(line.key, { itemId: '' })}
+                    onItemCreated={(it) => setCreatedItems((c) => [...c, it])}
                     placeholder={stockTitle ?? 'Search items or type description…'}
                   />
                 </div>
                 <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span>
                 <Input
+                  data-line-field="qty"
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
@@ -561,6 +611,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                 <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span>
                 {line.rateMode === 'rate' ? (
                   <Input
+                    data-line-field="rate"
                     className="!w-full shrink-0 text-right md:!w-24"
                     type="number"
                     step="0.01"
@@ -571,6 +622,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
                   />
                 ) : (
                   <Input
+                    data-line-field="rate"
                     className="!w-full shrink-0 text-right md:!w-24"
                     type="number"
                     step="0.01"
@@ -656,6 +708,7 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
               <Plus className="h-4 w-4" /> Add row
             </Button>
           </div>
+          <LineEntryHint />
         </div>
       </Card>
 
@@ -711,20 +764,20 @@ export function InvoiceForm({ saleOrderId, saveAndNew, action, parties, items, b
             </div>
           </div>
 
-          <Button
-            type="submit"
-            className="mt-4 w-full"
-            disabled={pending || filledLines.length === 0}
-          >
-            {pending
-              ? 'Saving…'
-              : isGst
-              ? 'Create invoice'
-              : 'Create bill'}
-          </Button>
-          {saveAndNew && (
-            <Button type="submit" name="saveAndNew" value="1" variant="secondary" className="mt-2 w-full" disabled={pending || filledLines.length === 0}>
-              Save &amp; new
+          {splitSave && (
+            <PaymentNow kind="received" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.receivedAmount} />
+          )}
+          {splitSave ? (
+            <SplitSaveButton
+              storageKey="split-save:invoice"
+              options={[...(saveAndNew ? ['new' as const] : []), 'print', 'whatsapp']}
+              pending={pending}
+              disabled={filledLines.length === 0}
+              saveLabel={isGst ? 'Create invoice' : 'Create bill'}
+            />
+          ) : (
+            <Button type="submit" className="mt-4 w-full" disabled={pending || filledLines.length === 0}>
+              {pending ? 'Saving…' : isGst ? 'Create invoice' : 'Create bill'}
             </Button>
           )}
           {filledLines.length === 0 && (

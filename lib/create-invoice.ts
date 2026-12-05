@@ -10,12 +10,16 @@ import type { ActiveBusiness } from './tenant'
 import { audit } from './audit'
 import { nextDocumentNumber } from './numbering'
 import { periodLockError } from './period'
+import { PaymentError, recordInvoicePaymentTx } from './record-payment'
 
 /** The invoice date falls in a period the owner has locked. */
 export class PeriodLockedError extends Error {}
 
 /** The sale order an invoice names can't be used: it isn't this business's, is finished, or belongs to another customer. */
 export class OrderLinkError extends Error {}
+
+/** The estimate an invoice converts can't be used: it isn't this business's or was already converted. */
+export class EstimateLinkError extends Error {}
 
 export interface CreateInvoiceResult {
   invoiceId: string
@@ -30,8 +34,13 @@ export interface CreateInvoiceResult {
  * Negative stock is allowed (returned as a warning). A repeated `clientId` returns the
  * existing invoice, so offline-sync retries never create a duplicate or move stock twice.
  */
+type OptionalExtras = 'estimateId' | 'receivedNow' | 'receivedAmount' | 'receivedMode' | 'receivedReference' | 'receivedAccountId'
+
+/** Invoice input where the estimate link and "received now" fields may be left out (offline sync, POS, scripts). */
+export type InvoiceCoreInput = Omit<InvoiceInput, OptionalExtras> & Partial<Pick<InvoiceInput, OptionalExtras>>
+
 export async function createInvoiceCore(
-  d: InvoiceInput,
+  d: InvoiceCoreInput,
   business: ActiveBusiness,
   actor?: { userId: string },
 ): Promise<CreateInvoiceResult> {
@@ -53,7 +62,15 @@ export async function createInvoiceCore(
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
   const totals = computeInvoice(lines, interState)
 
+  // "Received now": validated up front so a bad amount writes nothing
+  const receivedAmount = d.receivedNow ? new Decimal(d.receivedAmount ?? totals.total.toString()) : null
+  if (receivedAmount) {
+    if (!receivedAmount.isFinite() || receivedAmount.lessThanOrEqualTo(0)) throw new PaymentError('Enter the amount received.')
+    if (receivedAmount.greaterThan(totals.total)) throw new PaymentError(`Amount received can't be more than the invoice total (₹${totals.total.toFixed(2)}).`)
+  }
+
   let invoiceId = ''
+  let paymentId: string | null = null
   const moves: StockMoveResult[] = []
 
   try {
@@ -64,6 +81,15 @@ export async function createInvoiceCore(
       if (order.status === 'CANCELLED') throw new OrderLinkError('That sale order is cancelled.')
       if (order.status === 'CLOSED') throw new OrderLinkError('That sale order is already fully billed.')
       if (order.partyId !== d.partyId) throw new OrderLinkError('That sale order belongs to a different customer.')
+    }
+
+    if (d.estimateId) {
+      // Claim the estimate inside the transaction, so a double submit can't convert it twice
+      const claimed = await tx.estimate.updateMany({
+        where: { id: d.estimateId, businessId: business.id, status: { not: 'ACCEPTED' } },
+        data: { status: 'ACCEPTED' },
+      })
+      if (claimed.count === 0) throw new EstimateLinkError('That estimate was already converted, or no longer exists.')
     }
 
     // FY-wise series (INV/26-27/0001); the GST and non-GST bills have separate counters
@@ -140,6 +166,17 @@ export async function createInvoiceCore(
     }
     await postSource(tx, business.id, 'INVOICE', invoice.id)
     if (d.saleOrderId) await recalcSaleOrder(tx, d.saleOrderId)
+    if (receivedAmount) {
+      const paid = await recordInvoicePaymentTx(tx, invoice.id, {
+        businessId: business.id,
+        date: d.date,
+        amount: receivedAmount.toFixed(2),
+        mode: d.receivedMode ?? 'CASH',
+        reference: d.receivedReference,
+        accountId: d.receivedAccountId,
+      })
+      paymentId = paid.paymentId
+    }
   })
   } catch (err) {
     // A concurrent retry with the same clientId lost the race on the unique index.
@@ -161,6 +198,27 @@ export async function createInvoiceCore(
     entityId: invoiceId,
     summary: `Created invoice (total ₹${totals.total.toFixed(2)})`,
   })
+
+  if (d.estimateId) {
+    await audit({
+      businessId: business.id,
+      userId: actor?.userId,
+      action: 'estimate.convert',
+      entity: 'Estimate',
+      entityId: d.estimateId,
+      summary: 'Converted an estimate to an invoice',
+    })
+  }
+  if (paymentId && receivedAmount) {
+    await audit({
+      businessId: business.id,
+      userId: actor?.userId,
+      action: 'payment.record',
+      entity: 'Invoice',
+      entityId: invoiceId,
+      summary: `Recorded payment of ₹${receivedAmount.toFixed(2)} (${d.receivedMode ?? 'CASH'}) with the invoice`,
+    })
+  }
 
   const warn = negativeStockWarning(moves)
   return {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useEffect } from 'react'
+import { useActionState, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
@@ -28,6 +28,14 @@ export function PaymentForm({
 }: PaymentFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
+  const [showDetails, setShowDetails] = useState(false)
+  const detailsOpen = showDetails || Boolean(errors?.date || errors?.mode || errors?.reference)
+  const [date, setDate] = useState(today)
+  const [mode, setMode] = useState('CASH')
+  const [accountId, setAccountId] = useState('')
+  const accountName =
+    accounts?.find((a) => a.id === accountId)?.name ?? (mode === 'CASH' ? 'Cash account' : 'Bank account')
+  const summary = `${date === today ? 'Today' : new Date(`${date}T00:00:00`).toLocaleDateString('en-IN')} · ${PAYMENT_MODE_LABEL[mode as keyof typeof PAYMENT_MODE_LABEL] ?? mode} · ${accountName}`
 
   useEffect(() => {
     if (state.status === 'success' && state.message) {
@@ -60,6 +68,24 @@ export function PaymentForm({
         />
       </Field>
 
+      {/* The usual answers (today, cash, automatic account) as one line; the fields stay in the form either way */}
+      {!detailsOpen && (
+        <div className="flex items-center justify-between gap-2 rounded-md bg-canvas px-3 py-2 text-sm">
+          <span>{summary}</span>
+          <button type="button" className="text-sm font-medium text-brand hover:underline" onClick={() => setShowDetails(true)}>
+            Change
+          </button>
+        </div>
+      )}
+      <div
+        className={detailsOpen ? 'grid gap-4' : 'hidden'}
+        onChange={(e) => {
+          const t = e.target as HTMLInputElement
+          if (t.name === 'date') setDate(t.value)
+          else if (t.name === 'mode') setMode(t.value)
+          else if (t.name === 'accountId') setAccountId(t.value)
+        }}
+      >
       <Field label="Date" htmlFor="date" error={errors?.date}>
         <Input
           id="date"
@@ -92,6 +118,7 @@ export function PaymentForm({
           maxLength={100}
         />
       </Field>
+      </div>
 
       {state.status === 'success' && state.message && (
         <p className="text-sm text-positive">{state.message}</p>

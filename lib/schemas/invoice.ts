@@ -56,6 +56,20 @@ export const invoiceSchema = z.object({
     .pipe(z.string().regex(/^\d{12}$/, 'An e-way bill number has 12 digits').optional()),
   /** The sale order this invoice is raised against; the order's progress follows the invoice. */
   saleOrderId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
+  /** The estimate this invoice converts; it is marked accepted in the same transaction. */
+  estimateId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
+  /**
+   * "Received now": a payment recorded together with the invoice. Optional, so offline-sync
+   * payloads without these fields are unchanged. The payment is dated the invoice date.
+   */
+  receivedNow: z
+    .enum(['1', 'true', ''])
+    .optional()
+    .transform((v) => v === '1' || v === 'true'),
+  receivedAmount: z.union([z.string(), z.number()]).optional().transform((v) => (v === undefined || v === '' ? undefined : Number(v))),
+  receivedMode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']).optional().catch(undefined),
+  receivedReference: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
+  receivedAccountId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
   /** Offline-draft UUID, so a retried sync returns the same invoice instead of a duplicate. */
   clientId: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   lines: z

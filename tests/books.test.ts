@@ -181,6 +181,15 @@ describe('the books balance', () => {
     const bs = await balanceSheet(bizId, new Date('2031-01-01T00:00:00Z'))
     expect(bs.retainedEarnings.toNumber()).toBeCloseTo(pl.netProfit.toNumber(), 2)
   })
+
+  it('an invoice with "received now" and a purchase with "paid now" keep the sheet balanced', async () => {
+    await run(() => inv.createInvoiceAction(idle, form({ partyId: custA, date: D(15), placeOfSupplyState: '33', isGst: 'true', lines: invoiceLines(2, 200), receivedNow: '1', receivedAmount: '300', receivedMode: 'UPI' })))
+    await run(() => inv.createInvoiceAction(idle, form({ partyId: '', date: D(15), placeOfSupplyState: '33', isGst: 'true', lines: invoiceLines(1, 200), receivedNow: '1', receivedMode: 'CASH' }))) // walk-in, paid in full
+    await run(() => pur.createPurchaseAction(idle, form({ partyId: suppS, billNo: 'S-PN', date: D(15), lines: purchaseLines(3, 100), paidNow: '1', paidAmount: '200', paidMode: 'BANK' })))
+    await expectBalanced('2030-03-15', 'after received-now and paid-now')
+    await expectBalanced('2031-01-01', 'at the end')
+    expect(await verifyLedger(bizId)).toEqual([])
+  })
 })
 
 describe('the ledger is sound and agrees with the documents behind it', () => {

@@ -49,6 +49,7 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
       <PageHeader title="New estimate" />
       <DocumentLinesForm
         kind="estimate"
+        splitSave
         action={createEstimateAction}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
         items={items.map((i) => ({

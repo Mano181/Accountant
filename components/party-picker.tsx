@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { quickCreatePartyAction } from '@/app/(app)/parties/actions'
-import { Button, Dialog, Input } from './ui'
+import { GST_STATES, STATE_CODES, isValidGstin } from '@/lib/states'
+import { Button, Dialog, Input, Select } from './ui'
 
 export interface PickerParty {
   id: string
@@ -46,6 +47,8 @@ export function PartyPicker({ id, name = 'partyId', parties, value, onChange, no
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [newPhone, setNewPhone] = useState('')
+  const [newGstin, setNewGstin] = useState('')
+  const [newState, setNewState] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -85,12 +88,17 @@ export function PartyPicker({ id, name = 'partyId', parties, value, onChange, no
   async function save() {
     setSaving(true)
     setError('')
-    const res = await quickCreatePartyAction({ name: newName, phone: newPhone, type: kind })
+    if (newGstin && newGstin.length === 15 && !isValidGstin(newGstin)) {
+      setSaving(false)
+      setError('This GSTIN does not pass the check-digit test. Please re-check it.')
+      return
+    }
+    const res = await quickCreatePartyAction({ name: newName, phone: newPhone, gstin: newGstin, stateCode: newState, type: kind })
     setSaving(false)
     if (!res.ok) { setError(res.error); return }
     setCreated((c) => [...c, res.party])
     onChange(res.party.id, res.party)
-    setAdding(false); setNewName(''); setNewPhone(''); setQuery(''); setOpen(false)
+    setAdding(false); setNewName(''); setNewPhone(''); setNewGstin(''); setNewState(''); setQuery(''); setOpen(false)
   }
 
   const offline = typeof navigator !== 'undefined' && !navigator.onLine
@@ -161,6 +169,25 @@ export function PartyPicker({ id, name = 'partyId', parties, value, onChange, no
         <div className="mt-3 grid gap-3">
           <Input aria-label="Name" placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
           <Input aria-label="Phone (optional)" placeholder="Phone (optional)" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+          <Input
+            aria-label="GSTIN (optional)"
+            placeholder="GSTIN (optional)"
+            maxLength={15}
+            className="uppercase"
+            value={newGstin}
+            onChange={(e) => {
+              const g = e.target.value.toUpperCase()
+              setNewGstin(g)
+              // The first two digits of a GSTIN are the state
+              if (g.length >= 2 && STATE_CODES.includes(g.slice(0, 2))) setNewState(g.slice(0, 2))
+            }}
+          />
+          <Select aria-label="State (optional)" value={newState} onChange={(e) => setNewState(e.target.value)}>
+            <option value="">State (optional)</option>
+            {GST_STATES.map((st) => (
+              <option key={st.code} value={st.code}>{st.code} - {st.name}</option>
+            ))}
+          </Select>
           {error && <p className="text-xs text-danger" role="alert">{error}</p>}
         </div>
       </Dialog>

@@ -5,16 +5,15 @@ import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { createInvoiceCore, PeriodLockedError } from '@/lib/create-invoice'
 import { audit } from '@/lib/audit'
 import { staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
-import type { InvoiceLineInput } from '@/lib/schemas/invoice'
 import { checkOwnership } from '@/lib/guards'
 import { estimateSchema } from '@/lib/schemas/estimate'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState } from '@/lib/gst'
 import { nextDocumentNumber } from '@/lib/numbering'
+import { saveIntent } from '@/lib/save-intent'
 
 export async function createEstimateAction(
   _prev: ActionState,
@@ -99,6 +98,7 @@ export async function createEstimateAction(
   })
 
   revalidatePath('/estimates')
+  if (saveIntent(formData) === 'new') redirect('/estimates/new?success=estimate-created')
   redirect(`/estimates/${estimateId}`)
 }
 
@@ -185,79 +185,6 @@ export async function updateEstimateAction(
   revalidatePath('/estimates')
   revalidatePath(`/estimates/${estimateId}`)
   redirect(`/estimates/${estimateId}`)
-}
-
-export async function convertEstimateToInvoiceAction(formData: FormData) {
-  const { business, userId } = await requireBusiness()
-  const estimateId = formData.get('estimateId') as string
-
-  const estimate = await prisma.estimate.findFirst({
-    where: { id: estimateId, businessId: business.id },
-    include: {
-      lines: { orderBy: { id: 'asc' } },
-      party: { select: { stateCode: true } },
-    },
-  })
-  if (!estimate) redirect('/estimates')
-  if (estimate.status === 'ACCEPTED') redirect(`/estimates/${estimateId}?error=already-converted`)
-
-  // Claim the estimate first, so a double click or a second tab can't convert it twice
-  const claimed = await prisma.estimate.updateMany({
-    where: { id: estimateId, businessId: business.id, status: { not: 'ACCEPTED' } },
-    data: { status: 'ACCEPTED' },
-  })
-  if (claimed.count === 0) redirect(`/estimates/${estimateId}?error=already-converted`)
-
-  let invoiceId = ''
-  try {
-    // Same path as a normal invoice: stock moves, numbering and tax are computed on the server
-    const result = await createInvoiceCore(
-      {
-        partyId: estimate.partyId,
-        date: todayIST(),
-        placeOfSupplyState: estimate.party.stateCode ?? business.stateCode,
-        isGst: estimate.isGst,
-        notes: estimate.notes ?? undefined,
-        clientId: undefined,
-        saleOrderId: undefined,
-        lines: estimate.lines.map((l) => ({
-          itemId: l.itemId ?? undefined,
-          description: l.description,
-          hsnCode: l.hsnCode ?? undefined,
-          qty: Number(l.qty),
-          unit: l.unit as InvoiceLineInput['unit'],
-          rate: Number(l.rate),
-          discountPct: Number(l.discountPct),
-          gstRatePct: Number(l.gstRatePct),
-        })),
-      },
-      business,
-      { userId },
-    )
-    invoiceId = result.invoiceId
-  } catch (err) {
-    // Release the claim so the estimate can be converted again once the problem is fixed
-    await prisma.estimate.updateMany({
-      where: { id: estimateId, businessId: business.id },
-      data: { status: estimate.status },
-    })
-    if (err instanceof PeriodLockedError) redirect(`/estimates/${estimateId}?error=period-locked`)
-    throw err
-  }
-
-  await audit({
-    businessId: business.id,
-    userId,
-    action: 'estimate.convert',
-    entity: 'Estimate',
-    entityId: estimateId,
-    summary: `Converted estimate ${estimate.number} to an invoice`,
-  })
-
-  revalidatePath('/estimates')
-  revalidatePath('/invoices')
-  revalidatePath('/items')
-  redirect(`/invoices/${invoiceId}?success=invoice-created`)
 }
 
 /** The customer accepted the estimate and wants it delivered later: it becomes a sale order. */

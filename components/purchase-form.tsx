@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useActionState } from 'react'
+import { useState, useActionState, useEffect } from 'react'
 import { useFormGuard } from '@/components/use-form-guard'
 import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
@@ -10,6 +10,10 @@ import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, He
 import { PartyPicker, type PickerParty } from './party-picker'
 import { BarcodeScanner } from './barcode-scanner'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
+import { SplitSaveButton } from './split-save-button'
+import { PaymentNow } from './payment-now'
+import { DraftBanner, useFormDraft } from './draft-recovery'
+import { handleLineEntryKey, LineEntryHint } from './line-entry'
 
 interface ItemOption {
   id: string
@@ -41,8 +45,13 @@ export interface PurchaseDefaultValues {
 interface PurchaseFormProps {
   /** The purchase order this bill is received against; the order's progress follows the bill. */
   purchaseOrderId?: string
-  /** Show a "Save & new" button (create screens only). */
+  /** Create screens only: split save button, "Paid now" and draft recovery. */
+  splitSave?: boolean
+  /** Show "Save & new" among the save choices. */
   saveAndNew?: boolean
+  businessId: string
+  /** Money accounts, for "Paid now" (account picker appears when there is more than one). */
+  accounts?: { id: string; name: string }[]
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>
   suppliers: SupplierOption[]
   items: ItemOption[]
@@ -77,7 +86,7 @@ function blankRow(): LineRow {
   }
 }
 
-export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
+export function PurchaseForm({ purchaseOrderId, splitSave, saveAndNew, businessId, accounts, action, suppliers, items, businessStateCode, today, defaultValues }: PurchaseFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -89,7 +98,8 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
     defaultValues?.lines.map((l) => ({ ...l, key: nextKey++ })) ?? [blankRow()]
   )
 
-  const catalogItems: CatalogItem[] = items.map((i) => ({
+  const [createdItems, setCreatedItems] = useState<CatalogItem[]>([])
+  const catalogItems: CatalogItem[] = [...items.map((i) => ({
     id: i.id,
     name: i.name,
     hsnCode: i.hsnCode,
@@ -98,7 +108,7 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
     barcode: i.barcode ?? '',
-  }))
+  })), ...createdItems]
 
   // Barcode scanning: add the scanned item, or bump its quantity if it is already on the bill
   const [scanning, setScanning] = useState(false)
@@ -154,6 +164,10 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
     setLines((prev) => [...prev, blankRow()])
   }
 
+  function copyRow(from: LineRow, toKey: number) {
+    setLines((prev) => prev.map((l) => (l.key === toKey ? { ...from, key: l.key } : l)))
+  }
+
   function pickItem(lineKey: number, item: CatalogItem) {
     updateLine(lineKey, {
       itemId: item.id,
@@ -175,8 +189,41 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
     gstRatePct: Number(l.gstRatePct),
   }))
 
+  // Draft recovery (new, blank bills only): autosave to localStorage, offer to restore on reopen
+  type PurchaseDraft = {
+    supplierId: string; reverseCharge: boolean; billNo: string; date: string; dueDate: string
+    notes: string; lines: Omit<LineRow, 'key'>[]
+  }
+  const fieldValue = (name: string) => (formRef.current?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? ''
+  const draft = useFormDraft<PurchaseDraft>({
+    storageKey: `draft:${businessId}:purchase`,
+    enabled: Boolean(splitSave) && !defaultValues,
+    formRef,
+    collect: () => ({
+      supplierId, reverseCharge,
+      billNo: fieldValue('billNo'), date: fieldValue('date'), dueDate: fieldValue('dueDate'), notes: fieldValue('notes'),
+      lines: lines.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'key')) as Omit<LineRow, 'key'>),
+    }),
+    isEmpty: (v) => !v.supplierId && !v.billNo && v.lines.every((l) => l.description.trim() === '' && l.rate === ''),
+    deps: [supplierId, reverseCharge, lines],
+  })
+  useEffect(() => { if (state.status === 'error') draft.resave() }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
+  function restoreDraft() {
+    const v = draft.pending
+    if (!v) return
+    setSupplierId(v.supplierId)
+    setReverseCharge(v.reverseCharge)
+    setLines(v.lines.length ? v.lines.map((l) => ({ ...l, key: nextKey++ })) : [blankRow()])
+    for (const [name, value] of [['billNo', v.billNo], ['date', v.date], ['dueDate', v.dueDate], ['notes', v.notes]] as const) {
+      const el = formRef.current?.elements.namedItem(name) as HTMLInputElement | null
+      if (el && value) el.value = value
+    }
+    draft.restored()
+  }
+
   return (
     <form ref={formRef} action={formAction} className="grid gap-5">
+      {draft.pending && <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} />}
       {purchaseOrderId && <input type="hidden" name="purchaseOrderId" value={purchaseOrderId} />}
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
@@ -252,7 +299,7 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
         />
         {scanMsg && <p className="px-4 py-1 text-xs text-muted" role="status">{scanMsg}</p>}
         {scanning && <BarcodeScanner onScan={addScanned} onClose={() => setScanning(false)} />}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" onKeyDown={(e) => handleLineEntryKey(e, { lines, addLine, copyRow })}>
           {/* Column headers */}
           <div className="hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex min-w-[640px]">
             <span className="min-w-[200px] flex-1">Description</span>
@@ -271,7 +318,7 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[640px]">
+              <div key={line.key} data-line-row={line.key} className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 md:min-w-[640px]">
                 <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
@@ -280,10 +327,13 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
                     onDescriptionChange={(desc) => updateLine(line.key, { description: desc })}
                     onItemPick={(item) => pickItem(line.key, item)}
                     onItemClear={() => updateLine(line.key, { itemId: '' })}
+                    newItemPrice="purchase"
+                    onItemCreated={(it) => setCreatedItems((c) => [...c, it])}
                     placeholder="Search items or type description…"
                   />
                 </div>
                 <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span><Input
+                  data-line-field="qty"
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
@@ -299,6 +349,7 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select></label>
                 <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span><Input
+                  data-line-field="rate"
                   className="!w-full shrink-0 text-right md:!w-24"
                   type="number"
                   step="0.01"
@@ -348,6 +399,7 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
               <Plus className="h-4 w-4" /> Add row
             </Button>
           </div>
+          <LineEntryHint />
         </div>
       </Card>
 
@@ -400,16 +452,20 @@ export function PurchaseForm({ purchaseOrderId, saveAndNew, action, suppliers, i
             </div>
           </div>
 
-          <Button
-            type="submit"
-            className="mt-4 w-full"
-            disabled={pending || filledLines.length === 0}
-          >
-            {pending ? 'Saving…' : 'Save purchase'}
-          </Button>
-          {saveAndNew && (
-            <Button type="submit" name="saveAndNew" value="1" variant="secondary" className="mt-2 w-full" disabled={pending || filledLines.length === 0}>
-              Save &amp; new
+          {splitSave && (
+            <PaymentNow kind="paid" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.paidAmount} />
+          )}
+          {splitSave ? (
+            <SplitSaveButton
+              storageKey="split-save:purchase"
+              options={saveAndNew ? ['new'] : []}
+              pending={pending}
+              disabled={filledLines.length === 0}
+              saveLabel="Save purchase"
+            />
+          ) : (
+            <Button type="submit" className="mt-4 w-full" disabled={pending || filledLines.length === 0}>
+              {pending ? 'Saving…' : 'Save purchase'}
             </Button>
           )}
           {filledLines.length === 0 && (

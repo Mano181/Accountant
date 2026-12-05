@@ -10,6 +10,7 @@ import { MAX_IMPORT_BYTES, type ImportState, type SkippedRow } from '@/lib/item-
 import { parsePartySheet } from '@/lib/party-import'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { partySchema } from '@/lib/schemas/party'
+import { STATE_CODES, stateCodeFromGstin } from '@/lib/states'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
 export async function createPartyAction(
@@ -163,22 +164,26 @@ export type QuickPartyResult =
   | { ok: true; party: { id: string; name: string; phone: string | null; gstin: string | null; stateCode: string | null } }
   | { ok: false; error: string }
 
-/** Create a party from inside another form (invoice, purchase, payment, POS) with just a name and phone. */
+/** Create a party from inside another form (invoice, purchase, payment, POS) with a name and phone, and optionally a GSTIN and state. */
 export async function quickCreatePartyAction(input: {
   name: string
   phone?: string
+  gstin?: string
+  stateCode?: string
   type: 'CUSTOMER' | 'SUPPLIER'
 }): Promise<QuickPartyResult> {
   const { business, userId } = await requireBusiness()
 
+  const gstinIn = (input.gstin ?? '').trim()
   // Blank strings for the fields the full party form always sends
   const parsed = partySchema.safeParse({
     type: input.type,
     name: input.name,
     phone: input.phone ?? '',
     email: '',
-    gstin: '',
-    stateCode: '',
+    // A GSTIN is checked exactly like the full party form does; its first two digits give the state
+    gstin: gstinIn,
+    stateCode: input.stateCode || (STATE_CODES.includes(stateCodeFromGstin(gstinIn)) ? stateCodeFromGstin(gstinIn) : ''),
     billingAddress: '',
   })
   if (!parsed.success) {
@@ -192,6 +197,8 @@ export async function quickCreatePartyAction(input: {
       type: d.type,
       name: d.name,
       phone: d.phone ?? null,
+      gstin: d.gstin ?? null,
+      stateCode: d.stateCode ?? null,
       openingBalance: '0',
     },
     select: { id: true, name: true, phone: true, gstin: true, stateCode: true },

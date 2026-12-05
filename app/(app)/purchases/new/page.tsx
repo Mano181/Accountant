@@ -1,5 +1,6 @@
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
+import { accountOptions } from '@/lib/accounts'
 import { createPurchaseAction } from '@/app/(app)/purchases/actions'
 import { PurchaseForm } from '@/components/purchase-form'
 import { PageHeader, Card, EmptyState, LinkButton } from '@/components/ui'
@@ -38,6 +39,7 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
   })
 
   const today = todayISTString()
+  const accounts = await accountOptions(business.id)
 
   return (
     <div className="grid gap-6">
@@ -57,6 +59,9 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
         </Card>
       ) : (
         <PurchaseForm
+          splitSave
+          businessId={business.id}
+          accounts={accounts}
           saveAndNew={!order}
           purchaseOrderId={order?.id}
           action={createPurchaseAction}

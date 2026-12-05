@@ -16,13 +16,13 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
-import { createInvoiceCore, PeriodLockedError, OrderLinkError } from '@/lib/create-invoice'
+import { createInvoiceCore, PeriodLockedError, OrderLinkError, EstimateLinkError } from '@/lib/create-invoice'
+import { saveIntent } from '@/lib/save-intent'
 import { recalcSaleOrder } from '@/lib/orders'
 import { audit } from '@/lib/audit'
 import { partyOutstanding } from '@/lib/balances'
 import { periodLockError } from '@/lib/period'
-
-class PaymentError extends Error {}
+import { PaymentError, recordInvoicePaymentTx } from '@/lib/record-payment'
 
 export async function createInvoiceAction(
   _prev: ActionState,
@@ -64,7 +64,7 @@ export async function createInvoiceAction(
   try {
     created = await createInvoiceCore(d, business, { userId })
   } catch (err) {
-    if (err instanceof PeriodLockedError || err instanceof OrderLinkError) return actionError(err.message)
+    if (err instanceof PeriodLockedError || err instanceof OrderLinkError || err instanceof EstimateLinkError || err instanceof PaymentError) return actionError(err.message)
     throw err
   }
   const { invoiceId, warnings } = created
@@ -72,6 +72,8 @@ export async function createInvoiceAction(
   revalidatePath('/invoices')
   revalidatePath('/items')
   revalidatePath('/dashboard')
+  if (d.estimateId) revalidatePath('/estimates')
+  if (d.receivedNow) { revalidatePath('/payments'); revalidatePath('/receivables') }
   // Warnings never block a bill; they are shown as a notice once it is saved
   const codes: string[] = []
   if (warnings.length) codes.push('negative-stock')
@@ -82,11 +84,18 @@ export async function createInvoiceAction(
       if (owed && owed.greaterThan(party.creditLimit.toString())) codes.push('over-credit-limit')
     }
   }
-  if (formData.get('saveAndNew') === '1') {
+  const intent = saveIntent(formData)
+  if (intent === 'new') {
     const qs = new URLSearchParams({ success: 'invoice-created', ...(codes.length ? { warning: codes.join(',') } : {}) })
     redirect(`/invoices/new?${qs}`)
   }
-  redirect(`/invoices/${invoiceId}${codes.length ? `?warning=${codes.join(',')}` : ''}`)
+  const qs = new URLSearchParams({
+    ...(codes.length ? { warning: codes.join(',') } : {}),
+    ...(intent === 'print' || intent === 'whatsapp' ? { then: intent } : {}),
+    // one param at a time is rewritten from the URL: a toast and a then-action must not race
+    ...(d.estimateId && intent === 'save' ? { success: 'invoice-created' } : {}),
+  })
+  redirect(`/invoices/${invoiceId}${qs.size ? `?${qs}` : ''}`)
 }
 
 /** Record payment from the invoice detail page. */
@@ -114,42 +123,16 @@ export async function recordPaymentAction(
   if (!invoiceCheck) return actionError('That invoice no longer exists.')
 
   try {
-    await prisma.$transaction(async (tx) => {
-      // Re-fetch inside transaction to avoid race condition
-      const invoice = await tx.invoice.findFirst({
-        where: { id: d.invoiceId, businessId: business.id },
-      })
-      if (!invoice) throw new PaymentError('That invoice no longer exists.')
-      if (invoice.status === 'CANCELLED') throw new PaymentError('This invoice is cancelled.')
-      const due = money(invoice.total).minus(money(invoice.amountPaid))
-      if (due.lessThanOrEqualTo(0)) throw new PaymentError('This invoice is already settled.')
-
-      // Allocation amount is capped at the due amount; excess stays unallocated
-      const allocAmt = Decimal.min(money(d.amount), due)
-
-      const payment = await tx.payment.create({
-        data: {
-          businessId: business.id,
-          partyId: invoice.partyId ?? null,
-          date: d.date,
-          amount: String(d.amount),
-          mode: d.mode,
-          ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
-          reference: d.reference ?? null,
-        },
-      })
-
-      await tx.paymentAllocation.create({
-        data: {
-          paymentId: payment.id,
-          invoiceId: d.invoiceId,
-          amount: allocAmt.toFixed(2),
-        },
-      })
-
-      await recalcInvoice(tx, d.invoiceId)
-      await postSource(tx, business.id, 'PAYMENT', payment.id)
-    })
+    await prisma.$transaction((tx) =>
+      recordInvoicePaymentTx(tx, d.invoiceId, {
+        businessId: business.id,
+        date: d.date,
+        amount: d.amount,
+        mode: d.mode,
+        reference: d.reference,
+        accountId: formData.get('accountId') as string | null,
+      }),
+    )
   } catch (err) {
     if (err instanceof PaymentError) return actionError(err.message)
     throw err

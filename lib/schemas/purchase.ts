@@ -45,6 +45,15 @@ export const purchaseSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** "Paid now": a payment to the supplier recorded together with the bill, dated the bill date. */
+  paidNow: z
+    .enum(['1', 'true', ''])
+    .optional()
+    .transform((v) => v === '1' || v === 'true'),
+  paidAmount: z.union([z.string(), z.number()]).optional().transform((v) => (v === undefined || v === '' ? undefined : Number(v))),
+  paidMode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']).optional().catch(undefined),
+  paidReference: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
+  paidAccountId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
   lines: z
     .string()
     .transform((v, ctx) => {

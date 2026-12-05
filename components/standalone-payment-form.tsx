@@ -25,13 +25,15 @@ interface Props {
   today: string
   variant?: 'payment-in' | 'payment-out'
   accounts?: { id: string; name: string }[]
+  /** Customer or supplier to start with (e.g. from the command palette). */
+  initialPartyId?: string
 }
 
-export function StandalonePaymentForm({ action, parties, today, variant = 'payment-in', accounts }: Props) {
+export function StandalonePaymentForm({ action, parties, today, variant = 'payment-in', accounts, initialPartyId }: Props) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
-  const [partyId, setPartyId] = useState('')
+  const [partyId, setPartyId] = useState(initialPartyId ?? '')
   const [docs, setDocs] = useState<OutstandingDoc[]>([])
   const [allocs, setAllocs] = useState<Record<string, AllocRow>>({})
   const [loading, setLoading] = useState(false)

@@ -10,6 +10,7 @@ import { deleteInvoiceAction } from '../actions'
 import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { InvoicePrintButton } from '@/components/invoice-print-button'
+import { ThenAction } from '@/components/then-action'
 import { whatsappLink } from '@/lib/whatsapp'
 import { InvoiceMoreMenu } from '@/components/invoice-more-menu'
 import {
@@ -69,6 +70,7 @@ export default async function InvoiceDetailPage(
 
   return (
     <div className="grid gap-6">
+      <ThenAction invoiceId={id} whatsappUrl={whatsappUrl} />
       <PageHeader
         title={invoice.number}
         description={`${invoice.party?.name ?? 'Walk-in Customer'} · ${invoice.date.toLocaleDateString('en-IN')}`}

@@ -19,6 +19,8 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcPurchase, recalcDebitNote } from '@/lib/recalc'
+import { saveIntent } from '@/lib/save-intent'
+import { recordPurchasePaymentTx } from '@/lib/record-payment'
 
 export async function createPurchaseAction(
   _prev: ActionState,
@@ -84,6 +86,13 @@ export async function createPurchaseAction(
     interState,
   )
 
+  // "Paid now": validated up front so a bad amount writes nothing
+  const paidAmount = d.paidNow ? new Decimal(d.paidAmount ?? totals.total.toString()) : null
+  if (paidAmount) {
+    if (!paidAmount.isFinite() || paidAmount.lessThanOrEqualTo(0)) return actionError('Enter the amount paid.', { paidAmount: 'Enter the amount paid' })
+    if (paidAmount.greaterThan(totals.total)) return actionError(`Amount paid can't be more than the bill total (₹${totals.total.toFixed(2)}).`, { paidAmount: 'More than the bill total' })
+  }
+
   let purchaseId = ''
 
   await prisma.$transaction(async (tx) => {
@@ -145,6 +154,16 @@ export async function createPurchaseAction(
     }
     await postSource(tx, business.id, 'PURCHASE', purchase.id)
     if (d.purchaseOrderId) await recalcPurchaseOrder(tx, d.purchaseOrderId)
+    if (paidAmount) {
+      await recordPurchasePaymentTx(tx, purchase.id, {
+        businessId: business.id,
+        date: d.date,
+        amount: paidAmount.toFixed(2),
+        mode: d.paidMode ?? 'CASH',
+        reference: d.paidReference,
+        accountId: d.paidAccountId,
+      })
+    }
   })
 
   await audit({
@@ -155,11 +174,23 @@ export async function createPurchaseAction(
     entityId: purchaseId,
     summary: `Recorded purchase bill ${d.billNo}`,
   })
+  if (paidAmount) {
+    await audit({
+      businessId: business.id,
+      userId,
+      action: 'payment.out',
+      entity: 'Purchase',
+      entityId: purchaseId,
+      summary: `Paid ₹${paidAmount.toFixed(2)} against a supplier bill (${d.paidMode ?? 'CASH'}) with the bill`,
+    })
+    revalidatePath('/payment-outs')
+    revalidatePath('/payables')
+  }
 
   revalidatePath('/purchases')
   revalidatePath('/items')
   revalidatePath('/dashboard')
-  if (formData.get('saveAndNew') === '1') redirect('/purchases/new?success=purchase-created')
+  if (saveIntent(formData) === 'new') redirect('/purchases/new?success=purchase-created')
   redirect(`/purchases/${purchaseId}`)
 }
 
@@ -187,41 +218,16 @@ export async function recordPurchasePaymentAction(
   })
   if (!purchaseCheck) return actionError('That purchase no longer exists.')
 
-  await prisma.$transaction(async (tx) => {
-    // Re-fetch inside transaction to avoid race condition
-    const purchase = await tx.purchase.findFirst({
-      where: { id: d.purchaseId, businessId: business.id },
-    })
-    if (!purchase) return
-    const due = money(purchase.total).minus(money(purchase.amountPaid))
-    if (due.lessThanOrEqualTo(0)) return
-
-    const allocAmt = Decimal.min(money(d.amount), due)
-
-    const payment = await tx.purchasePayment.create({
-      data: {
-        businessId: business.id,
-        partyId: purchase.partyId,
-        date: d.date,
-        amount: String(d.amount),
-        mode: d.mode,
-        accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
-        reference: d.reference ?? null,
-        ...supplierCheque(d.mode, d.reference),
-      },
-    })
-
-    await tx.purchasePaymentAllocation.create({
-      data: {
-        paymentId: payment.id,
-        purchaseId: d.purchaseId,
-        amount: allocAmt.toFixed(2),
-      },
-    })
-
-    await recalcPurchase(tx, d.purchaseId)
-    await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
-  })
+  await prisma.$transaction((tx) =>
+    recordPurchasePaymentTx(tx, d.purchaseId, {
+      businessId: business.id,
+      date: d.date,
+      amount: d.amount,
+      mode: d.mode,
+      reference: d.reference,
+      accountId: formData.get('accountId') as string | null,
+    }),
+  )
 
   await audit({
     businessId: business.id,

@@ -244,11 +244,19 @@ export function CommandPalette({ role }: { role: 'OWNER' | 'STAFF' }) {
           href: `/invoices/${inv.id}`,
           icon: <FileText className="h-4 w-4 shrink-0" />,
         })),
-        ...parties.map((p) => ({
-          label: p.name,
-          href: `/parties/${p.id}`,
-          icon: <Users className="h-4 w-4 shrink-0" />,
-        })),
+        // Each customer result is followed by its "Record payment" action
+        ...parties.flatMap((p) => [
+          {
+            label: p.name,
+            href: `/parties/${p.id}`,
+            icon: <Users className="h-4 w-4 shrink-0" />,
+          },
+          {
+            label: `Record payment for ${p.name}`,
+            href: `/payments/new?party=${p.id}`,
+            icon: <Users className="h-4 w-4 shrink-0" />,
+          },
+        ]),
         ...items.map((it) => ({
           label: it.name,
           href: `/items/${it.id}`,
@@ -387,16 +395,26 @@ export function CommandPalette({ role }: { role: 'OWNER' | 'STAFF' }) {
               {parties.length > 0 && (
                 <Section label="Customers / Parties">
                   {parties.map((p, i) => (
-                    <Row
-                      key={p.id}
-                      item={{
-                        label: p.name,
-                        href: `/parties/${p.id}`,
-                        icon: <Users className="h-4 w-4 shrink-0" />,
-                      }}
-                      active={activeIdx === invoices.length + i}
-                      onClick={() => navigate(`/parties/${p.id}`)}
-                    />
+                    <div key={p.id}>
+                      <Row
+                        item={{
+                          label: p.name,
+                          href: `/parties/${p.id}`,
+                          icon: <Users className="h-4 w-4 shrink-0" />,
+                        }}
+                        active={activeIdx === invoices.length + 2 * i}
+                        onClick={() => navigate(`/parties/${p.id}`)}
+                      />
+                      <Row
+                        item={{
+                          label: `Record payment for ${p.name}`,
+                          href: `/payments/new?party=${p.id}`,
+                          icon: <Users className="h-4 w-4 shrink-0" />,
+                        }}
+                        active={activeIdx === invoices.length + 2 * i + 1}
+                        onClick={() => navigate(`/payments/new?party=${p.id}`)}
+                      />
+                    </div>
                   ))}
                 </Section>
               )}
@@ -410,7 +428,7 @@ export function CommandPalette({ role }: { role: 'OWNER' | 'STAFF' }) {
                         href: `/items/${it.id}`,
                         icon: <Package className="h-4 w-4 shrink-0" />,
                       }}
-                      active={activeIdx === invoices.length + parties.length + i}
+                      active={activeIdx === invoices.length + 2 * parties.length + i}
                       onClick={() => navigate(`/items/${it.id}`)}
                     />
                   ))}

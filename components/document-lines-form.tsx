@@ -10,6 +10,8 @@ import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
 import { PartyPicker, type PickerParty } from './party-picker'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
+import { SplitSaveButton } from './split-save-button'
+import { handleLineEntryKey, LineEntryHint } from './line-entry'
 
 export type DocumentKind = 'estimate' | 'credit-note' | 'debit-note' | 'sale-order' | 'purchase-order'
 
@@ -48,6 +50,8 @@ interface DocumentLinesFormProps {
   businessStateCode: string
   today: string
   defaultValues?: DocumentDefaultValues
+  /** Create screens with a "Save & new" choice (estimates). */
+  splitSave?: boolean
 }
 
 interface LineRow {
@@ -86,7 +90,7 @@ const KIND_LABELS: Record<DocumentKind, { partyLabel: string; dateLabel: string;
   'purchase-order': { partyLabel: 'Supplier', dateLabel: 'Order date', extraLabel: 'Expected by', submitLabel: 'Create order', saveLabel: 'Save order' },
 }
 
-export function DocumentLinesForm({ kind, action, parties, items, businessStateCode, today, defaultValues }: DocumentLinesFormProps) {
+export function DocumentLinesForm({ kind, action, parties, items, businessStateCode, today, defaultValues, splitSave }: DocumentLinesFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -123,7 +127,8 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
     setLines((prev) => prev.filter((l) => l.key !== key))
   }
 
-  const catalogItems: CatalogItem[] = items.map((i) => ({
+  const [createdItems, setCreatedItems] = useState<CatalogItem[]>([])
+  const catalogItems: CatalogItem[] = [...items.map((i) => ({
     id: i.id,
     name: i.name,
     hsnCode: i.hsnCode,
@@ -131,7 +136,11 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
     price: i.salePrice,
     gstRatePct: i.gstRatePct,
     stockQty: '0',
-  }))
+  })), ...createdItems]
+
+  function copyRow(from: LineRow, toKey: number) {
+    setLines((prev) => prev.map((l) => (l.key === toKey ? { ...from, key: l.key } : l)))
+  }
 
   function pickItem(lineKey: number, item: CatalogItem) {
     updateLine(lineKey, {
@@ -237,7 +246,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
 
       <Card>
         <CardHeader title="Items" />
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" onKeyDown={(e) => handleLineEntryKey(e, { lines, addLine: () => setLines((p) => [...p, blankRow()]), copyRow })}>
           {/* Column headers */}
           <div className={`hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex ${hasDiscount ? 'min-w-[720px]' : 'min-w-[640px]'}`}>
             <span className="min-w-[200px] flex-1">Description</span>
@@ -257,7 +266,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
             const lineTotals = lineIdx >= 0 ? totals.lines[lineIdx] : null
 
             return (
-              <div key={line.key} className={`flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 ${hasDiscount ? 'md:min-w-[720px]' : 'md:min-w-[640px]'}`}>
+              <div key={line.key} data-line-row={line.key} className={`flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-line px-3 py-3 last:border-b-0 md:flex-nowrap md:py-1.5 ${hasDiscount ? 'md:min-w-[720px]' : 'md:min-w-[640px]'}`}>
                 <div className="min-w-0 basis-full md:min-w-[200px] md:flex-1 md:basis-auto">
                   <ItemSearchInput
                     items={catalogItems}
@@ -266,10 +275,12 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                     onDescriptionChange={(desc) => updateLine(line.key, { description: desc })}
                     onItemPick={(item) => pickItem(line.key, item)}
                     onItemClear={() => updateLine(line.key, { itemId: '' })}
+                    onItemCreated={(it) => setCreatedItems((c) => [...c, it])}
                     placeholder="Search items or type description…"
                   />
                 </div>
                 <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span><Input
+                  data-line-field="qty"
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
                   step="0.001"
@@ -285,6 +296,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select></label>
                 <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span><Input
+                  data-line-field="rate"
                   className="!w-full shrink-0 text-right md:!w-24"
                   type="number"
                   step="0.01"
@@ -346,6 +358,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
               <Plus className="h-4 w-4" /> Add row
             </Button>
           </div>
+          <LineEntryHint />
         </div>
       </Card>
 
@@ -393,9 +406,19 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
               <span>₹{formatINR(totals.total)}</span>
             </div>
           </div>
-          <Button type="submit" className="mt-4 w-full" disabled={pending || filledLines.length === 0}>
-            {pending ? 'Saving…' : defaultValues ? labels.saveLabel : labels.submitLabel}
-          </Button>
+          {splitSave ? (
+            <SplitSaveButton
+              storageKey={`split-save:${kind}`}
+              options={['new']}
+              pending={pending}
+              disabled={filledLines.length === 0}
+              saveLabel={labels.submitLabel}
+            />
+          ) : (
+            <Button type="submit" className="mt-4 w-full" disabled={pending || filledLines.length === 0}>
+              {pending ? 'Saving…' : defaultValues ? labels.saveLabel : labels.submitLabel}
+            </Button>
+          )}
           {filledLines.length === 0 && (
             <p className="mt-1 text-xs text-muted text-center">Add a description and rate to at least one row.</p>
           )}
