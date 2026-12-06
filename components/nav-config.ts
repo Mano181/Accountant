@@ -20,6 +20,7 @@ import {
   MonitorSmartphone,
   History,
   UserCog,
+  Printer,
   Wallet,
   BookOpen,
   Boxes,
@@ -126,6 +127,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Settings',
     items: [
       { label: 'Settings', href: '/settings/business', icon: Settings, ownerOnly: true },
+      { label: 'Invoice print', href: '/settings/invoice-print', icon: Printer, ownerOnly: true },
       { label: 'Team', href: '/settings/team', icon: UserCog, ownerOnly: true },
       { label: 'Activity', href: '/activity', icon: History, ownerOnly: true },
     ],

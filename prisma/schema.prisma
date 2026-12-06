@@ -60,6 +60,21 @@ model VerificationToken {
 
 // ---------- Tenancy ----------
 
+/// Logo and signature images for printed documents. Kept out of Business so the image bytes are
+/// not loaded with every request; served only through an authenticated route.
+model BusinessAsset {
+  id         String   @id @default(cuid())
+  businessId String
+  kind       String // LOGO | SIGNATURE
+  mime       String
+  data       Bytes
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, kind])
+}
+
 enum Role {
   OWNER
   STAFF
@@ -93,8 +108,18 @@ model Business {
   bankIfsc                String?
   upiId                   String? // makes a UPI QR for the amount due on the invoice PDF
   termsAndConditions      String?
+  // Invoice print settings (Settings -> Invoice print)
+  invoiceTheme            String    @default("CLASSIC") // CLASSIC | MODERN | COMPACT
+  invoicePaper            String    @default("A4") // A4 | A5
+  invoiceAccent           String    @default("#c8102e")
+  printShowHsn            Boolean   @default(true)
+  printShowDiscount       Boolean   @default(true)
+  printShowUnit           Boolean   @default(true)
+  printShowSignature      Boolean   @default(true)
+  printShowBank           Boolean   @default(true)
   createdAt               DateTime  @default(now())
 
+  assets           BusinessAsset[]
   memberships      Membership[]
   auditLogs        AuditLog[]
   documentCounters DocumentCounter[]

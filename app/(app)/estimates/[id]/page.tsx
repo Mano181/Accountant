@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { deleteEstimateAction, convertEstimateToSaleOrderAction } from '../actions'
 import { DetailHeader } from '@/components/detail-header'
+import { ShareDocumentButton } from '@/components/share-document-button'
+import { whatsappLink } from '@/lib/whatsapp'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import {
   Card, CardHeader, Table, Th, Td, LinkButton, FormError, StatusBadge
@@ -28,6 +30,8 @@ export default async function EstimateDetailPage(
   })
   if (!estimate) notFound()
 
+  const whatsappText = `Estimate ${estimate.number} for ₹${formatINR(estimate.total)} from ${business.name}`
+
   return (
     <div className="grid gap-6">
       <DetailHeader
@@ -38,6 +42,21 @@ export default async function EstimateDetailPage(
           estimate.status !== 'ACCEPTED'
             ? <LinkButton href={`/invoices/new?estimate=${id}`}>Convert to invoice</LinkButton>
             : undefined
+        }
+        secondary={
+          <>
+            <ShareDocumentButton
+              variant="secondary"
+              pdfUrl={`/api/estimates/${id}/pdf`}
+              filename={`${estimate.number.replace(/\//g, '-')}.pdf`}
+              title={`Estimate ${estimate.number}`}
+              text={whatsappText}
+              whatsappUrl={whatsappLink(estimate.party.phone, whatsappText)}
+            />
+            <LinkButton href={`/api/estimates/${id}/pdf`} target="_blank" prefetch={false} variant="secondary">
+              Download PDF
+            </LinkButton>
+          </>
         }
         more={[
           { href: '/estimates', label: 'Back to estimates' },

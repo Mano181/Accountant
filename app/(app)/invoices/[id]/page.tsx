@@ -10,6 +10,7 @@ import { PaymentForm } from '@/components/payment-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { InvoicePrintButton } from '@/components/invoice-print-button'
 import { ThenAction } from '@/components/then-action'
+import { ShareDocumentButton } from '@/components/share-document-button'
 import { invoiceWhatsappUrl } from '@/lib/whatsapp'
 import { loadInvoiceDetail } from '@/lib/detail-loaders'
 import { DetailHeader } from '@/components/detail-header'
@@ -43,6 +44,12 @@ export default async function InvoiceDetailPage(
   const payable = due.greaterThan(0) && invoice.status !== 'CANCELLED'
 
   const whatsappUrl = invoiceWhatsappUrl(invoice, business.name)
+  const share = {
+    pdfUrl: `/api/invoices/${id}/pdf`,
+    filename: `${invoice.number.replace(/\//g, '-')}.pdf`,
+    title: `Invoice ${invoice.number}`,
+    text: `Invoice ${invoice.number} for ₹${formatINR(invoice.total)} from ${business.name}`,
+  }
   const hsn = invoice.isGst ? hsnSummary(invoice.lines.map((l) => ({
     hsnCode: l.hsnCode,
     gstRatePct: l.gstRatePct,
@@ -54,7 +61,7 @@ export default async function InvoiceDetailPage(
 
   return (
     <div className="grid gap-6">
-      <ThenAction invoiceId={id} whatsappUrl={whatsappUrl} />
+      <ThenAction invoiceId={id} whatsappUrl={whatsappUrl} share={share} />
       <DetailHeader
         title={invoice.number}
         badge={<StatusBadge status={invoice.status} />}
@@ -75,11 +82,12 @@ export default async function InvoiceDetailPage(
           payable ? (
             <LinkButton href="#record-payment">Record payment</LinkButton>
           ) : (
-            <LinkButton href={whatsappUrl} target="_blank">Share on WhatsApp</LinkButton>
+            <ShareDocumentButton {...share} whatsappUrl={whatsappUrl} />
           )
         }
         secondary={
           <>
+            {payable && <ShareDocumentButton {...share} whatsappUrl={whatsappUrl} variant="secondary" />}
             <InvoicePrintButton invoiceId={id} />
             <LinkButton href={`/api/invoices/${id}/pdf`} target="_blank" prefetch={false} variant="secondary">
               Download PDF
@@ -89,7 +97,8 @@ export default async function InvoiceDetailPage(
         more={[
           { href: '/invoices', label: 'Back to invoices' },
           ...(invoice.status !== 'CANCELLED' ? [{ href: `/invoices/${id}/edit`, label: 'Edit' }] : []),
-          ...(payable ? [{ href: whatsappUrl, label: 'WhatsApp', target: '_blank' }] : []),
+          ...(invoice.status !== 'CANCELLED' ? [{ href: whatsappUrl, label: 'WhatsApp (text only)', target: '_blank' }] : []),
+          { href: `/invoices/${id}/receipt`, label: 'Print on thermal' },
           { href: '/invoices/new', label: 'New invoice' },
           { href: `/invoices/new?from=${id}`, label: 'Duplicate' },
           ...(invoice.isGst ? [{ href: `/api/invoices/${id}/einvoice`, label: 'E-Invoice JSON' }] : []),

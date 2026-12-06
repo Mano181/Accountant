@@ -9,10 +9,12 @@ import type { POSReceiptData } from './pos-terminal'
 
 interface Props {
   data: POSReceiptData
-  onNewSale: () => void
+  /** Without it (an invoice reprinted from its page) there is no "New Sale" button. */
+  onNewSale?: () => void
+  heading?: string
 }
 
-export function PosReceipt({ data, onNewSale }: Props) {
+export function PosReceipt({ data, onNewSale, heading }: Props) {
   const { business, invoice } = data
   const [printer, setPrinter] = useState<BluetoothPrinter | null>(null)
   const [btStatus, setBtStatus] = useState<'idle' | 'connecting' | 'printing' | 'done' | 'error'>('idle')
@@ -68,7 +70,7 @@ export function PosReceipt({ data, onNewSale }: Props) {
     <div className="flex flex-col h-full bg-white">
       {/* Actions (hidden on print) */}
       <div className="no-print flex items-center justify-between border-b border-line px-4 py-3">
-        <span className="font-semibold text-sm text-positive">Sale complete — {invoice.number}</span>
+        <span className="font-semibold text-sm text-positive">{heading ?? `Sale complete — ${invoice.number}`}</span>
         <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-1.5 text-sm text-muted">
             Paper
@@ -101,12 +103,14 @@ export function PosReceipt({ data, onNewSale }: Props) {
           >
             <Printer className="h-4 w-4" /> Print
           </button>
-          <button
-            onClick={onNewSale}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg hover:bg-brand/90"
-          >
-            <ShoppingCart className="h-4 w-4" /> New Sale
-          </button>
+          {onNewSale && (
+            <button
+              onClick={onNewSale}
+              className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg hover:bg-brand/90"
+            >
+              <ShoppingCart className="h-4 w-4" /> New Sale
+            </button>
+          )}
         </div>
       </div>
 

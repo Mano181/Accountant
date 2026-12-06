@@ -9,6 +9,8 @@ import { receivePartyPaymentAction, writeOffBadDebtAction } from '@/app/(app)/in
 import { WriteOffForm } from '@/components/write-off-form'
 import { isOwner } from '@/lib/roles'
 import { PaymentForm } from '@/components/payment-form'
+import { ShareDocumentButton } from '@/components/share-document-button'
+import { whatsappLink } from '@/lib/whatsapp'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
@@ -42,6 +44,15 @@ export default async function ReceivableDetailPage(
         action={
           <div className="flex gap-2">
             <LinkButton href="/receivables" variant="secondary">Back</LinkButton>
+            <ShareDocumentButton
+              variant="secondary"
+              label="Share statement"
+              pdfUrl={`/api/parties/${id}/statement/pdf`}
+              filename={`Statement-${party.name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`}
+              title={`Statement for ${party.name}`}
+              text={`Statement of account from ${business.name}. Balance: ₹${formatINR(due)}`}
+              whatsappUrl={whatsappLink(party.phone, `Statement of account from ${business.name}. Balance: ₹${formatINR(due)}`)}
+            />
             <LinkButton href={`/api/parties/${id}/statement/pdf`} target="_blank" prefetch={false} variant="secondary">
               Statement PDF
             </LinkButton>

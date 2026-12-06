@@ -7,6 +7,8 @@ import { supplierOutstanding, supplierStatement } from '@/lib/balances'
 import { formatINR, money } from '@/lib/gst'
 import { paySupplierAction } from '@/app/(app)/purchases/actions'
 import { PaymentForm } from '@/components/payment-form'
+import { ShareDocumentButton } from '@/components/share-document-button'
+import { whatsappLink } from '@/lib/whatsapp'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
@@ -40,6 +42,15 @@ export default async function PayableDetailPage(
         action={
           <div className="flex gap-2">
             <LinkButton href="/payables" variant="secondary">Back</LinkButton>
+            <ShareDocumentButton
+              variant="secondary"
+              label="Share statement"
+              pdfUrl={`/api/parties/${id}/statement/pdf?as=supplier`}
+              filename={`Statement-${party.name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`}
+              title={`Statement for ${party.name}`}
+              text={`Statement of account from ${business.name}. Balance: ₹${formatINR(due)}`}
+              whatsappUrl={whatsappLink(party.phone, `Statement of account from ${business.name}. Balance: ₹${formatINR(due)}`)}
+            />
             <LinkButton href={`/api/parties/${id}/statement/pdf?as=supplier`} target="_blank" prefetch={false} variant="secondary">
               Statement PDF
             </LinkButton>
