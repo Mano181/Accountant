@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { cuidField, dateField, qtyField, moneyField, pctField, unitField, optionalText, requiredText } from './common'
+import { splitsField } from './payment'
 
 const purchaseLineSchema = z.object({
   itemId: z
@@ -54,6 +55,8 @@ export const purchaseSchema = z.object({
   paidMode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']).optional().catch(undefined),
   paidReference: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   paidAccountId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
+  /** Split payment lines (JSON) for "received/paid now"; when present they replace the single amount/mode fields. */
+  splits: splitsField,
   lines: z
     .string()
     .transform((v, ctx) => {

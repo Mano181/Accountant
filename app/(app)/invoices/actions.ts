@@ -11,7 +11,7 @@ import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { todayIST } from '@/lib/dates'
 import { moveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { invoiceSchema } from '@/lib/schemas/invoice'
-import { paymentSchema, partyPaymentSchema, writeOffSchema } from '@/lib/schemas/payment'
+import { paymentSchema, partyPaymentSchema, writeOffSchema, readSplits, describeSplits, type PaymentSplit } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
@@ -22,7 +22,7 @@ import { recalcSaleOrder } from '@/lib/orders'
 import { audit } from '@/lib/audit'
 import { partyOutstanding } from '@/lib/balances'
 import { periodLockError } from '@/lib/period'
-import { PaymentError, recordInvoicePaymentTx } from '@/lib/record-payment'
+import { PaymentError, recordInvoiceSplitsTx, allocatePartyPaymentTx } from '@/lib/record-payment'
 
 export async function createInvoiceAction(
   _prev: ActionState,
@@ -98,15 +98,16 @@ export async function createInvoiceAction(
   redirect(`/invoices/${invoiceId}${qs.size ? `?${qs}` : ''}`)
 }
 
-/** Record payment from the invoice detail page. */
+/** Record payment from the invoice detail page: one mode, or several (`splits`). */
 export async function recordPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = paymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = paymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError(
       'Please correct the highlighted fields.',
@@ -124,16 +125,10 @@ export async function recordPaymentAction(
   })
   if (!invoiceCheck) return actionError('That invoice no longer exists.')
 
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
   try {
     await prisma.$transaction((tx) =>
-      recordInvoicePaymentTx(tx, d.invoiceId, {
-        businessId: business.id,
-        date: d.date,
-        amount: d.amount,
-        mode: d.mode,
-        reference: d.reference,
-        accountId: formData.get('accountId') as string | null,
-      }),
+      recordInvoiceSplitsTx(tx, d.invoiceId, { businessId: business.id, date: d.date }, splits, read.splits !== null),
     )
   } catch (err) {
     if (err instanceof PaymentError) return actionError(err.message)
@@ -146,21 +141,24 @@ export async function recordPaymentAction(
     action: 'payment.record',
     entity: 'Invoice',
     entityId: d.invoiceId,
-    summary: `Recorded payment of ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+    summary: read.splits
+      ? `Recorded payment of ₹${money(d.amount).toFixed(2)} (${describeSplits(splits)})`
+      : `Recorded payment of ₹${money(d.amount).toFixed(2)} (${d.mode})`,
   })
 
   return { status: 'success', message: 'Payment recorded.' }
 }
 
-/** Receive party payment — auto-allocate oldest-first, excess stays unallocated. */
+/** Receive party payment — auto-allocate oldest-first, excess stays unallocated. One or several mode lines. */
 export async function receivePartyPaymentAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = partyPaymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = partyPaymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError(
       'Please correct the highlighted fields.',
@@ -177,46 +175,16 @@ export async function receivePartyPaymentAction(
   })
   if (!party) return actionError('That customer no longer exists.')
 
-  let n = 0
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
+  const touched = new Set<string>()
   await prisma.$transaction(async (tx) => {
     // Lock the party's open documents so two simultaneous payments can't allocate the same due
     await tx.$queryRaw`SELECT id FROM "Invoice" WHERE "partyId" = ${d.partyId} AND "businessId" = ${business.id} AND "status"::text NOT IN ('PAID', 'CANCELLED') FOR UPDATE`
-
-    const openInvoices = await tx.invoice.findMany({
-      where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-    })
-    const docs = openInvoices.map((inv) => ({
-      id: inv.id,
-      due: money(inv.total).minus(money(inv.amountPaid)),
-    }))
-    const { allocations } = allocateInOrder(docs, money(d.amount))
-    n = allocations.length
-
-    const payment = await tx.payment.create({
-      data: {
-        businessId: business.id,
-        partyId: d.partyId,
-        date: d.date,
-        amount: String(d.amount),
-        mode: d.mode,
-        ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
-        reference: d.reference ?? null,
-      },
-    })
-
-    for (const alloc of allocations) {
-      await tx.paymentAllocation.create({
-        data: {
-          paymentId: payment.id,
-          invoiceId: alloc.id,
-          amount: alloc.amount.toFixed(2),
-        },
-      })
-      await recalcInvoice(tx, alloc.id)
+    for (const s of splits) {
+      for (const id of await allocatePartyPaymentTx(tx, business.id, d.partyId, d.date, s)) touched.add(id)
     }
-    await postSource(tx, business.id, 'PAYMENT', payment.id)
   })
+  const n = touched.size
 
   await audit({
     businessId: business.id,
@@ -224,7 +192,7 @@ export async function receivePartyPaymentAction(
     action: 'payment.record',
     entity: 'Party',
     entityId: d.partyId,
-    summary: `Received ₹${money(d.amount).toFixed(2)} (${d.mode}), allocated to ${n} invoice${n === 1 ? '' : 's'}`,
+    summary: `Received ₹${money(d.amount).toFixed(2)} (${read.splits ? describeSplits(splits) : d.mode}), allocated to ${n} invoice${n === 1 ? '' : 's'}`,
   })
 
   return { status: 'success', message: `Payment recorded against ${n} invoice${n === 1 ? '' : 's'}.` }

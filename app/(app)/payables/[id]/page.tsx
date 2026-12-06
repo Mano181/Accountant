@@ -131,6 +131,7 @@ export default async function PayableDetailPage(
                   today={today}
                   idField="partyId"
                   amountLabel="Amount paid"
+                  direction="out"
                 />
               ) : (
                 <p className="text-sm text-muted">Nothing left to pay.</p>

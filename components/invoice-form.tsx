@@ -765,7 +765,7 @@ export function InvoiceForm({ saleOrderId, estimateId, splitSave, saveAndNew, ac
           </div>
 
           {splitSave && (
-            <PaymentNow kind="received" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.receivedAmount} />
+            <PaymentNow kind="received" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.receivedAmount ?? errors?.splits} />
           )}
           {splitSave ? (
             <SplitSaveButton

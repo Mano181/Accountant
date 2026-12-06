@@ -179,6 +179,7 @@ export default async function PurchaseDetailPage(
                   today={today}
                   idField="purchaseId"
                   amountLabel="Amount paid"
+                  direction="out"
                 />
               ) : (
                 <p className="text-sm text-muted">Nothing left to pay.</p>

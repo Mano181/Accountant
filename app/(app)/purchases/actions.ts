@@ -7,20 +7,18 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
-import { accountForMode } from '@/lib/accounts'
 import { periodLockError } from '@/lib/period'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness, staffEditError } from '@/lib/roles'
 import { receiveStock, reverseStock, STOCK_FAMILIES } from '@/lib/stock'
 import { todayIST } from '@/lib/dates'
 import { purchaseSchema, purchasePaymentSchema, supplierPaymentSchema } from '@/lib/schemas/purchase'
-import { supplierCheque } from '@/lib/schemas/payment'
+import { readSplits, describeSplits, splitsTotal, type PaymentSplit } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { computeInvoice, isInterState, money } from '@/lib/gst'
-import { allocateInOrder } from '@/lib/allocation'
 import { recalcPurchase, recalcDebitNote } from '@/lib/recalc'
 import { saveIntent } from '@/lib/save-intent'
-import { recordPurchasePaymentTx } from '@/lib/record-payment'
+import { PaymentError, recordPurchasePaymentTx, recordPurchaseSplitsTx, allocateSupplierPaymentTx } from '@/lib/record-payment'
 
 export async function createPurchaseAction(
   _prev: ActionState,
@@ -87,11 +85,13 @@ export async function createPurchaseAction(
   )
 
   // "Paid now": validated up front so a bad amount writes nothing
-  const paidAmount = d.paidNow ? new Decimal(d.paidAmount ?? totals.total.toString()) : null
+  const paidAmount = d.paidNow ? (d.splits ? splitsTotal(d.splits) : new Decimal(d.paidAmount ?? totals.total.toString())) : null
   if (paidAmount) {
     if (!paidAmount.isFinite() || paidAmount.lessThanOrEqualTo(0)) return actionError('Enter the amount paid.', { paidAmount: 'Enter the amount paid' })
     if (paidAmount.greaterThan(totals.total)) return actionError(`Amount paid can't be more than the bill total (₹${totals.total.toFixed(2)}).`, { paidAmount: 'More than the bill total' })
   }
+  // One payment line per mode; the legacy single amount/mode fields make a one-line list
+  const paidSplits: PaymentSplit[] = !paidAmount ? [] : d.splits ?? [{ mode: d.paidMode ?? 'CASH', amount: Number(paidAmount.toFixed(2)), reference: d.paidReference, accountId: d.paidAccountId }]
 
   let purchaseId = ''
 
@@ -155,14 +155,7 @@ export async function createPurchaseAction(
     await postSource(tx, business.id, 'PURCHASE', purchase.id)
     if (d.purchaseOrderId) await recalcPurchaseOrder(tx, d.purchaseOrderId)
     if (paidAmount) {
-      await recordPurchasePaymentTx(tx, purchase.id, {
-        businessId: business.id,
-        date: d.date,
-        amount: paidAmount.toFixed(2),
-        mode: d.paidMode ?? 'CASH',
-        reference: d.paidReference,
-        accountId: d.paidAccountId,
-      })
+      await recordPurchaseSplitsTx(tx, purchase.id, { businessId: business.id, date: d.date }, paidSplits)
     }
   })
 
@@ -181,7 +174,7 @@ export async function createPurchaseAction(
       action: 'payment.out',
       entity: 'Purchase',
       entityId: purchaseId,
-      summary: `Paid ₹${paidAmount.toFixed(2)} against a supplier bill (${d.paidMode ?? 'CASH'}) with the bill`,
+      summary: `Paid ₹${paidAmount.toFixed(2)} against a supplier bill (${d.splits ? describeSplits(paidSplits) : (d.paidMode ?? 'CASH')}) with the bill`,
     })
     revalidatePath('/payment-outs')
     revalidatePath('/payables')
@@ -201,8 +194,9 @@ export async function recordPurchasePaymentAction(
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = purchasePaymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = purchasePaymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError(
       'Please correct the highlighted fields.',
@@ -220,16 +214,15 @@ export async function recordPurchasePaymentAction(
   })
   if (!purchaseCheck) return actionError('That purchase no longer exists.')
 
-  await prisma.$transaction((tx) =>
-    recordPurchasePaymentTx(tx, d.purchaseId, {
-      businessId: business.id,
-      date: d.date,
-      amount: d.amount,
-      mode: d.mode,
-      reference: d.reference,
-      accountId: formData.get('accountId') as string | null,
-    }),
-  )
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
+  try {
+    await prisma.$transaction((tx) =>
+      recordPurchaseSplitsTx(tx, d.purchaseId, { businessId: business.id, date: d.date }, splits, read.splits !== null),
+    )
+  } catch (err) {
+    if (err instanceof PaymentError) return actionError(err.message)
+    throw err
+  }
 
   await audit({
     businessId: business.id,
@@ -237,7 +230,7 @@ export async function recordPurchasePaymentAction(
     action: 'payment.out',
     entity: 'Purchase',
     entityId: d.purchaseId,
-    summary: `Paid ₹${money(d.amount).toFixed(2)} against a supplier bill (${d.mode})`,
+    summary: `Paid ₹${money(d.amount).toFixed(2)} against a supplier bill (${read.splits ? describeSplits(splits) : d.mode})`,
   })
 
   return { status: 'success', message: 'Payment recorded.' }
@@ -294,8 +287,9 @@ export async function paySupplierAction(
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = supplierPaymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = supplierPaymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError(
       'Please correct the highlighted fields.',
@@ -312,47 +306,16 @@ export async function paySupplierAction(
   })
   if (!party) return actionError('That supplier no longer exists.')
 
-  let n = 0
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
+  const touched = new Set<string>()
   await prisma.$transaction(async (tx) => {
     // Lock the party's open documents so two simultaneous payments can't allocate the same due
     await tx.$queryRaw`SELECT id FROM "Purchase" WHERE "partyId" = ${d.partyId} AND "businessId" = ${business.id} AND "status"::text NOT IN ('PAID', 'CANCELLED') FOR UPDATE`
-
-    const openPurchases = await tx.purchase.findMany({
-      where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-    })
-    const docs = openPurchases.map((p) => ({
-      id: p.id,
-      due: money(p.total).minus(money(p.amountPaid)),
-    }))
-    const { allocations } = allocateInOrder(docs, money(d.amount))
-    n = allocations.length
-
-    const payment = await tx.purchasePayment.create({
-      data: {
-        businessId: business.id,
-        partyId: d.partyId,
-        date: d.date,
-        amount: String(d.amount),
-        mode: d.mode,
-        accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
-        reference: d.reference ?? null,
-        ...supplierCheque(d.mode, d.reference),
-      },
-    })
-
-    for (const alloc of allocations) {
-      await tx.purchasePaymentAllocation.create({
-        data: {
-          paymentId: payment.id,
-          purchaseId: alloc.id,
-          amount: alloc.amount.toFixed(2),
-        },
-      })
-      await recalcPurchase(tx, alloc.id)
+    for (const s of splits) {
+      for (const id of await allocateSupplierPaymentTx(tx, business.id, d.partyId, d.date, s)) touched.add(id)
     }
-    await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
   })
+  const n = touched.size
 
   await audit({
     businessId: business.id,
@@ -360,7 +323,7 @@ export async function paySupplierAction(
     action: 'payment.out',
     entity: 'Party',
     entityId: d.partyId,
-    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${d.mode}), allocated to ${n} bill${n === 1 ? '' : 's'}`,
+    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${read.splits ? describeSplits(splits) : d.mode}), allocated to ${n} bill${n === 1 ? '' : 's'}`,
   })
 
   return { status: 'success', message: `Payment recorded against ${n} bill${n === 1 ? '' : 's'}.` }

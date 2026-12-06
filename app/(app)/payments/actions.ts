@@ -10,11 +10,11 @@ import { paymentPosting } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { periodLockError } from '@/lib/period'
-import { partyPaymentSchema } from '@/lib/schemas/payment'
+import { partyPaymentSchema, readSplits, describeSplits, type PaymentSplit } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
-import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
+import { allocatePartyPaymentTx } from '@/lib/record-payment'
 
 class AllocationError extends Error {}
 
@@ -29,8 +29,9 @@ export async function createPaymentAction(
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = partyPaymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = partyPaymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
   }
@@ -59,65 +60,62 @@ export async function createPaymentAction(
   // If autoAllocate flag is set and no inline allocations, do oldest-first
   const autoAllocate = formData.get('autoAllocate') === '1'
 
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
+
   try {
     await prisma.$transaction(async (tx) => {
-      const payment = await tx.payment.create({
-        data: {
-          businessId: business.id,
-          partyId: d.partyId,
-          date: d.date,
-          amount: String(d.amount),
-          mode: d.mode,
-          ...(await paymentPosting(tx, business.id, d.mode, (formData.get('accountId') as string | null))),
-          reference: d.reference ?? null,
-        },
-      })
+      if (inlineAllocations.length === 0 && autoAllocate) {
+        // Oldest-first, one line at a time (each line sees what the earlier ones settled)
+        for (const sp of splits) await allocatePartyPaymentTx(tx, business.id, d.partyId, d.date, sp)
+        return
+      }
 
-      if (inlineAllocations.length > 0) {
-        // Each allocation must be to this party's open invoice, within its remaining due
-        for (const alloc of inlineAllocations) {
-          const invoice = await tx.invoice.findFirst({
-            where: { id: alloc.invoiceId, businessId: business.id, partyId: d.partyId, status: { not: 'CANCELLED' } },
-            select: { id: true, total: true, amountPaid: true },
-          })
-          if (!invoice) throw new AllocationError('One of the invoices is not open for this party.')
-          const due = money(invoice.total).minus(money(invoice.amountPaid))
-          if (money(alloc.amount).greaterThan(due)) {
-            throw new AllocationError(`Amount exceeds what is due on a invoice (₹${due.toFixed(2)}).`)
-          }
-          await tx.paymentAllocation.create({
-            data: {
-              paymentId: payment.id,
-              invoiceId: alloc.invoiceId,
-              amount: money(alloc.amount).toFixed(2),
-            },
-          })
-          await recalcInvoice(tx, alloc.invoiceId)
-        }
-      } else if (autoAllocate) {
-        // Auto-allocate oldest-first
-        const openInvoices = await tx.invoice.findMany({
-          where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      // One payment per mode line; `left` is how much of each line is still unallocated
+      const payments: { id: string; left: Decimal }[] = []
+      for (const sp of splits) {
+        const payment = await tx.payment.create({
+          data: {
+            businessId: business.id,
+            partyId: d.partyId,
+            date: d.date,
+            amount: money(sp.amount).toFixed(2),
+            mode: sp.mode,
+            ...(await paymentPosting(tx, business.id, sp.mode, sp.accountId)),
+            reference: sp.reference ?? null,
+          },
         })
-        const docs = openInvoices.map((inv) => ({
-          id: inv.id,
-          due: money(inv.total).minus(money(inv.amountPaid)),
-        }))
-        const { allocations } = allocateInOrder(docs, money(d.amount))
-        for (const alloc of allocations) {
-          await tx.paymentAllocation.create({
-            data: {
-              paymentId: payment.id,
-              invoiceId: alloc.id,
-              amount: alloc.amount.toFixed(2),
-            },
-          })
-          await recalcInvoice(tx, alloc.id)
+        payments.push({ id: payment.id, left: money(sp.amount) })
+      }
+
+      // Each allocation must be to this party's open invoice, within its remaining due; it is
+      // taken from the payment lines in order. Whatever is not allocated stays as advance.
+      let pi = 0
+      for (const alloc of inlineAllocations) {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: alloc.invoiceId, businessId: business.id, partyId: d.partyId, status: { not: 'CANCELLED' } },
+          select: { id: true, total: true, amountPaid: true },
+        })
+        if (!invoice) throw new AllocationError('One of the invoices is not open for this party.')
+        const due = money(invoice.total).minus(money(invoice.amountPaid))
+        if (money(alloc.amount).greaterThan(due)) {
+          throw new AllocationError(`Amount exceeds what is due on a invoice (₹${due.toFixed(2)}).`)
         }
+        let need = money(alloc.amount)
+        while (need.greaterThan(0) && pi < payments.length) {
+          const take = Decimal.min(need, payments[pi].left)
+          if (take.greaterThan(0)) {
+            await tx.paymentAllocation.create({
+              data: { paymentId: payments[pi].id, invoiceId: alloc.invoiceId, amount: take.toFixed(2) },
+            })
+            need = need.minus(take)
+            payments[pi].left = payments[pi].left.minus(take)
+          }
+          if (payments[pi].left.lessThanOrEqualTo(0)) pi++
+        }
+        await recalcInvoice(tx, alloc.invoiceId)
       }
       // else: no allocations → full amount is advance
-      await postSource(tx, business.id, 'PAYMENT', payment.id)
+      for (const p of payments) await postSource(tx, business.id, 'PAYMENT', p.id)
     })
   } catch (err) {
     if (err instanceof AllocationError) return actionError(err.message)
@@ -130,7 +128,7 @@ export async function createPaymentAction(
     action: 'payment.record',
     entity: 'Party',
     entityId: d.partyId,
-    summary: `Recorded payment of ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+    summary: `Recorded payment of ₹${money(d.amount).toFixed(2)} (${read.splits ? describeSplits(splits) : d.mode})`,
   })
 
   revalidatePath('/payments')

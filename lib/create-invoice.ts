@@ -10,7 +10,8 @@ import type { ActiveBusiness } from './tenant'
 import { audit } from './audit'
 import { nextDocumentNumber } from './numbering'
 import { periodLockError } from './period'
-import { PaymentError, recordInvoicePaymentTx } from './record-payment'
+import { PaymentError, recordInvoiceSplitsTx } from './record-payment'
+import { describeSplits, splitsTotal, type PaymentSplit } from './schemas/payment'
 
 /** The invoice date falls in a period the owner has locked. */
 export class PeriodLockedError extends Error {}
@@ -34,7 +35,7 @@ export interface CreateInvoiceResult {
  * Negative stock is allowed (returned as a warning). A repeated `clientId` returns the
  * existing invoice, so offline-sync retries never create a duplicate or move stock twice.
  */
-type OptionalExtras = 'estimateId' | 'receivedNow' | 'receivedAmount' | 'receivedMode' | 'receivedReference' | 'receivedAccountId'
+type OptionalExtras = 'estimateId' | 'receivedNow' | 'receivedAmount' | 'receivedMode' | 'receivedReference' | 'receivedAccountId' | 'splits'
 
 /** Invoice input where the estimate link and "received now" fields may be left out (offline sync, POS, scripts). */
 export type InvoiceCoreInput = Omit<InvoiceInput, OptionalExtras> & Partial<Pick<InvoiceInput, OptionalExtras>>
@@ -63,11 +64,14 @@ export async function createInvoiceCore(
   const totals = computeInvoice(lines, interState)
 
   // "Received now": validated up front so a bad amount writes nothing
-  const receivedAmount = d.receivedNow ? new Decimal(d.receivedAmount ?? totals.total.toString()) : null
+  const receivedAmount = d.receivedNow ? (d.splits ? splitsTotal(d.splits) : new Decimal(d.receivedAmount ?? totals.total.toString())) : null
   if (receivedAmount) {
     if (!receivedAmount.isFinite() || receivedAmount.lessThanOrEqualTo(0)) throw new PaymentError('Enter the amount received.')
     if (receivedAmount.greaterThan(totals.total)) throw new PaymentError(`Amount received can't be more than the invoice total (₹${totals.total.toFixed(2)}).`)
   }
+
+  // One payment line per mode; the legacy single amount/mode fields make a one-line list
+  const receivedSplits: PaymentSplit[] = !receivedAmount ? [] : d.splits ?? [{ mode: d.receivedMode ?? 'CASH', amount: Number(receivedAmount.toFixed(2)), reference: d.receivedReference, accountId: d.receivedAccountId }]
 
   let invoiceId = ''
   let paymentId: string | null = null
@@ -167,15 +171,8 @@ export async function createInvoiceCore(
     await postSource(tx, business.id, 'INVOICE', invoice.id)
     if (d.saleOrderId) await recalcSaleOrder(tx, d.saleOrderId)
     if (receivedAmount) {
-      const paid = await recordInvoicePaymentTx(tx, invoice.id, {
-        businessId: business.id,
-        date: d.date,
-        amount: receivedAmount.toFixed(2),
-        mode: d.receivedMode ?? 'CASH',
-        reference: d.receivedReference,
-        accountId: d.receivedAccountId,
-      })
-      paymentId = paid.paymentId
+      const ids = await recordInvoiceSplitsTx(tx, invoice.id, { businessId: business.id, date: d.date }, receivedSplits)
+      paymentId = ids[0]
     }
   })
   } catch (err) {
@@ -216,7 +213,7 @@ export async function createInvoiceCore(
       action: 'payment.record',
       entity: 'Invoice',
       entityId: invoiceId,
-      summary: `Recorded payment of ₹${receivedAmount.toFixed(2)} (${d.receivedMode ?? 'CASH'}) with the invoice`,
+      summary: `Recorded payment of ₹${receivedAmount.toFixed(2)} (${d.splits ? describeSplits(receivedSplits) : (d.receivedMode ?? 'CASH')}) with the invoice`,
     })
   }
 

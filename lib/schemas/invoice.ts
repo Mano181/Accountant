@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { dateField, qtyField, moneyField, pctField, unitField, optionalText, requiredText } from './common'
+import { splitsField } from './payment'
 
 const invoiceLineSchema = z.object({
   itemId: z
@@ -70,6 +71,8 @@ export const invoiceSchema = z.object({
   receivedMode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']).optional().catch(undefined),
   receivedReference: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   receivedAccountId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
+  /** Split payment lines (JSON) for "received/paid now"; when present they replace the single amount/mode fields. */
+  splits: splitsField,
   /** Offline-draft UUID, so a retried sync returns the same invoice instead of a duplicate. */
   clientId: z.string().trim().max(100).optional().transform((v) => (v ? v : undefined)),
   lines: z

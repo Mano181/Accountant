@@ -1,8 +1,11 @@
+/** Text for a spreadsheet cell: a leading = + - @ tab or CR would be run as a formula, so it gets a quote. */
+export function defuseFormula(v: string): string {
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+}
+
 /** Escape one CSV cell. Defuses spreadsheet formula injection and quotes special chars. */
 export function csvCell(value: string | number | null | undefined): string {
-  let v = value === null || value === undefined ? '' : String(value)
-  // CSV-injection defence: a leading = + - @ tab or CR would be run as a formula by Excel
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`
+  let v = defuseFormula(value === null || value === undefined ? '' : String(value))
   if (/[",\r\n]/.test(v)) v = `"${v.replace(/"/g, '""')}"`
   return v
 }

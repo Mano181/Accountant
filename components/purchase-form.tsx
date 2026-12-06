@@ -453,7 +453,7 @@ export function PurchaseForm({ purchaseOrderId, splitSave, saveAndNew, businessI
           </div>
 
           {splitSave && (
-            <PaymentNow kind="paid" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.paidAmount} />
+            <PaymentNow kind="paid" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.paidAmount ?? errors?.splits} />
           )}
           {splitSave ? (
             <SplitSaveButton

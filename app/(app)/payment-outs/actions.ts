@@ -10,11 +10,11 @@ import { accountForMode } from '@/lib/accounts'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { periodLockError } from '@/lib/period'
-import { partyPaymentSchema, discountSchema, supplierCheque } from '@/lib/schemas/payment'
+import { partyPaymentSchema, discountSchema, supplierCheque, readSplits, describeSplits, type PaymentSplit } from '@/lib/schemas/payment'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { money } from '@/lib/gst'
-import { allocateInOrder } from '@/lib/allocation'
 import { recalcPurchase } from '@/lib/recalc'
+import { allocateSupplierPaymentTx } from '@/lib/record-payment'
 
 class AllocationError extends Error {}
 
@@ -28,8 +28,9 @@ export async function createPurchasePaymentAction(
 ): Promise<ActionState> {
   const { business, userId } = await requireBusiness()
 
-  const raw = Object.fromEntries(formData)
-  const parsed = partyPaymentSchema.safeParse(raw)
+  const read = readSplits(Object.fromEntries(formData))
+  if (!read.ok) return actionError(read.message, { amount: read.message })
+  const parsed = partyPaymentSchema.safeParse(read.raw)
   if (!parsed.success) {
     return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
   }
@@ -63,65 +64,66 @@ export async function createPurchasePaymentAction(
 
   const autoAllocate = formData.get('autoAllocate') === '1'
 
+  const splits: PaymentSplit[] = read.splits ?? [{ mode: d.mode, amount: d.amount, reference: d.reference, accountId: (formData.get('accountId') as string | null) || undefined }]
+
   try {
     await prisma.$transaction(async (tx) => {
-      const payment = await tx.purchasePayment.create({
-        data: {
-          businessId: business.id,
-          partyId: d.partyId,
-          date: d.date,
-          amount: String(d.amount),
-          discount: discount.toFixed(2),
-          mode: d.mode,
-          accountId: await accountForMode(tx, business.id, d.mode, (formData.get('accountId') as string | null)),
-          reference: d.reference ?? null,
-          ...supplierCheque(d.mode, d.reference),
-        },
-      })
-
-      if (inlineAllocations.length > 0) {
-        // Each allocation must be to this party's open bill, within its remaining due
-        for (const alloc of inlineAllocations) {
-          const purchase = await tx.purchase.findFirst({
-            where: { id: alloc.purchaseId, businessId: business.id, partyId: d.partyId, status: { not: 'CANCELLED' } },
-            select: { id: true, total: true, amountPaid: true },
-          })
-          if (!purchase) throw new AllocationError('One of the bills is not open for this party.')
-          const due = money(purchase.total).minus(money(purchase.amountPaid))
-          if (money(alloc.amount).greaterThan(due)) {
-            throw new AllocationError(`Amount exceeds what is due on a bill (₹${due.toFixed(2)}).`)
-          }
-          await tx.purchasePaymentAllocation.create({
-            data: {
-              paymentId: payment.id,
-              purchaseId: alloc.purchaseId,
-              amount: money(alloc.amount).toFixed(2),
-            },
-          })
-          await recalcPurchase(tx, alloc.purchaseId)
+      if (inlineAllocations.length === 0 && autoAllocate) {
+        // Oldest-first, one line at a time. The discount rides on the first line.
+        for (const [i, sp] of splits.entries()) {
+          await allocateSupplierPaymentTx(tx, business.id, d.partyId, d.date, sp, i === 0 ? discount : undefined)
         }
-      } else if (autoAllocate) {
-        const openPurchases = await tx.purchase.findMany({
-          where: { partyId: d.partyId, businessId: business.id, status: { notIn: ['PAID', 'CANCELLED'] } },
-          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-        })
-        const docs = openPurchases.map((p) => ({
-          id: p.id,
-          due: money(p.total).minus(money(p.amountPaid)),
-        }))
-        const { allocations } = allocateInOrder(docs, settles)
-        for (const alloc of allocations) {
-          await tx.purchasePaymentAllocation.create({
-            data: {
-              paymentId: payment.id,
-              purchaseId: alloc.id,
-              amount: alloc.amount.toFixed(2),
-            },
-          })
-          await recalcPurchase(tx, alloc.id)
-        }
+        return
       }
-      await postSource(tx, business.id, 'PURCHASE_PAYMENT', payment.id)
+
+      // One payment per mode line (the discount sits on the first); `left` is what each can still settle
+      const payments: { id: string; left: Decimal }[] = []
+      for (const [i, sp] of splits.entries()) {
+        const disc = i === 0 ? discount : new Decimal(0)
+        const payment = await tx.purchasePayment.create({
+          data: {
+            businessId: business.id,
+            partyId: d.partyId,
+            date: d.date,
+            amount: money(sp.amount).toFixed(2),
+            discount: disc.toFixed(2),
+            mode: sp.mode,
+            accountId: await accountForMode(tx, business.id, sp.mode, sp.accountId),
+            reference: sp.reference ?? null,
+            ...supplierCheque(sp.mode, sp.reference),
+          },
+        })
+        payments.push({ id: payment.id, left: money(sp.amount).plus(disc) })
+      }
+
+      // Each allocation must be to this party's open bill, within its remaining due; it is taken
+      // from the payment lines in order.
+      let pi = 0
+      for (const alloc of inlineAllocations) {
+        const purchase = await tx.purchase.findFirst({
+          where: { id: alloc.purchaseId, businessId: business.id, partyId: d.partyId, status: { not: 'CANCELLED' } },
+          select: { id: true, total: true, amountPaid: true },
+        })
+        if (!purchase) throw new AllocationError('One of the bills is not open for this party.')
+        const due = money(purchase.total).minus(money(purchase.amountPaid))
+        if (money(alloc.amount).greaterThan(due)) {
+          throw new AllocationError(`Amount exceeds what is due on a bill (₹${due.toFixed(2)}).`)
+        }
+        let need = money(alloc.amount)
+        while (need.greaterThan(0) && pi < payments.length) {
+          const take = Decimal.min(need, payments[pi].left)
+          if (take.greaterThan(0)) {
+            await tx.purchasePaymentAllocation.create({
+              data: { paymentId: payments[pi].id, purchaseId: alloc.purchaseId, amount: take.toFixed(2) },
+            })
+            need = need.minus(take)
+            payments[pi].left = payments[pi].left.minus(take)
+          }
+          if (payments[pi].left.lessThanOrEqualTo(0)) pi++
+        }
+        await recalcPurchase(tx, alloc.purchaseId)
+      }
+      for (const p of payments) await postSource(tx, business.id, 'PURCHASE_PAYMENT', p.id)
     })
   } catch (err) {
     if (err instanceof AllocationError) return actionError(err.message)
@@ -134,7 +136,7 @@ export async function createPurchasePaymentAction(
     action: 'payment.out',
     entity: 'Party',
     entityId: d.partyId,
-    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${d.mode})`,
+    summary: `Paid supplier ₹${money(d.amount).toFixed(2)} (${read.splits ? describeSplits(splits) : d.mode})`,
   })
 
   revalidatePath('/payment-outs')

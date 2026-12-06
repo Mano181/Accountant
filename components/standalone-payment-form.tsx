@@ -2,9 +2,9 @@
 
 import { useState, useActionState, useEffect } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
-import { Button, Field, Input, Select, FormError } from './ui'
+import { Button, Field, Input, FormError } from './ui'
 import { PartyPicker } from './party-picker'
-import { AccountSelect } from './account-select'
+import { ModeSplitInput } from './mode-split-input'
 
 interface OutstandingDoc {
   id: string
@@ -129,31 +129,11 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
         />
       </Field>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Date" htmlFor="date" error={errors?.date} required>
-          <Input id="date" name="date" type="date" defaultValue={today} required />
-        </Field>
-
-        <Field label="Mode" htmlFor="mode" error={errors?.mode}>
-          <Select id="mode" name="mode">
-            <option value="CASH">Cash</option>
-            <option value="UPI">UPI</option>
-            <option value="BANK">Bank transfer</option>
-            <option value="CHEQUE">Cheque</option>
-            <option value="OTHER">Other</option>
-          </Select>
-        </Field>
-      </div>
-
-      <AccountSelect accounts={accounts} label={variant === 'payment-out' ? 'Pay from account' : 'Pay into account'} />
-
-      <Field
-        label="Reference"
-        htmlFor="reference"
-        hint={variant === 'payment-out' ? 'Optional. A cheque shows under "Cheques you issued" until it clears.' : 'Optional — cheque no., UPI ref, etc.'}
-      >
-        <Input id="reference" name="reference" type="text" placeholder="Reference number" />
+      <Field label="Date" htmlFor="date" error={errors?.date} required>
+        <Input id="date" name="date" type="date" defaultValue={today} required />
       </Field>
+
+      <ModeSplitInput total={pay} direction={variant === 'payment-out' ? 'out' : 'in'} accounts={accounts} error={errors?.amount} />
 
       {/* Outstanding documents */}
       {partyId && (

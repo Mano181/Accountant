@@ -1,54 +1,118 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { prisma } from '@/lib/db'
-import type { Prisma } from '@prisma/client'
 import { formatINR } from '@/lib/gst'
-import { PageHeader, Card, Table, Th, Td, Badge, PaginationBar, EmptyState } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
-import { Suspense } from 'react'
-import Decimal from 'decimal.js'
+import { PageHeader, Card, Table, Th, Td, Badge, PaginationBar, EmptyState, Button, LinkButton, Input, Select } from '@/components/ui'
+import { itemCategories } from '@/lib/item-categories'
+import { stockFiltersFromParams, stockReport, UNCATEGORISED, type StockRow } from '@/lib/stock-report'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Stock summary — Accountant' }
 const PAGE_SIZE = 100
 
-export default async function StockReportPage(props: { searchParams: Promise<{ q?: string; page?: string; show?: string }> }) {
-  const { q, page: pageStr, show } = await props.searchParams
-  const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
+type Params = { q?: string; page?: string; show?: string; category?: string; low?: string; sort?: string; dir?: string; group?: string }
+
+export default async function StockReportPage(props: { searchParams: Promise<Params> }) {
+  const sp = await props.searchParams
+  const page = Math.max(1, parseInt(sp.page ?? '1', 10) || 1)
   const { business } = await requireOwnerBusiness()
 
-  const where: Prisma.ItemWhereInput = {
-    businessId: business.id,
-    ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
-    ...(show === 'negative' ? { stockQty: { lt: 0 } } : show === 'instock' ? { stockQty: { gt: 0 } } : {}),
+  const filters = stockFiltersFromParams(new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string')))
+  const grouped = sp.group === '1'
+  const [report, categories] = await Promise.all([stockReport(business.id, filters), itemCategories(business.id)])
+
+  // The URL that reproduces this view, for paging and the Excel export
+  const view: Record<string, string> = {
+    ...(filters.q ? { q: filters.q } : {}),
+    ...(filters.category ? { category: filters.category } : {}),
+    ...(filters.show ? { show: filters.show } : {}),
+    ...(filters.low ? { low: '1' } : {}),
+    ...(filters.sort ? { sort: filters.sort } : {}),
+    ...(filters.dir ? { dir: filters.dir } : {}),
+    ...(grouped ? { group: '1' } : {}),
   }
-  const [items, total, totals] = await Promise.all([
-    prisma.item.findMany({ where, orderBy: [{ stockValue: 'desc' }, { name: 'asc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
-    prisma.item.count({ where }),
-    prisma.item.aggregate({ where: { businessId: business.id }, _sum: { stockValue: true } }),
-  ])
-  const extra = { ...(q ? { q } : {}), ...(show ? { show } : {}) }
+  const exportHref = `/api/reports/stock?${new URLSearchParams({ ...view, format: 'xlsx' })}`
+  const pageRows = grouped ? report.rows : report.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const filtered = Boolean(filters.q || filters.category || filters.show || filters.low)
+
+  const row = (it: StockRow) => (
+    <tr key={it.id} className="hover:bg-canvas">
+      <Td>
+        <Link href={`/reports/stock/${it.id}`} className="font-medium text-brand hover:underline">{it.name}</Link>
+        {it.qty.isNegative() && <Badge tone="danger" className="ml-2">Below zero</Badge>}
+        {!it.qty.isNegative() && it.isLow && <Badge tone="warning" className="ml-2">Low stock</Badge>}
+      </Td>
+      <Td>{it.category}</Td>
+      <Td numeric>{Number(it.qty)} {it.unit}</Td>
+      <Td numeric>{it.avgCost == null ? '—' : `₹${formatINR(it.avgCost)}`}</Td>
+      <Td numeric>₹{formatINR(it.value)}</Td>
+      <Td numeric>₹{formatINR(it.salePrice)}</Td>
+    </tr>
+  )
 
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Stock summary"
-        description={`Stock on hand is worth ₹${formatINR(new Decimal((totals._sum.stockValue ?? 0).toString()))} at cost.`}
+        description={`${filtered ? 'Matching items are' : 'Stock on hand is'} worth ₹${formatINR(report.totalValue)} at cost.`}
+        action={<LinkButton href={exportHref} variant="secondary">Download Excel</LinkButton>}
       />
-      <Suspense><SearchBar placeholder="Search items…" /></Suspense>
-      <div className="flex gap-3 text-sm">
-        {[['', 'All items'], ['instock', 'In stock'], ['negative', 'Below zero']].map(([v, label]) => (
-          <Link key={v} href={`/reports/stock${v ? `?show=${v}` : ''}`} className={(show ?? '') === v ? 'font-medium' : 'text-brand hover:underline'}>{label}</Link>
-        ))}
-      </div>
+      <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Input name="q" defaultValue={filters.q} placeholder="Search items…" aria-label="Search items" />
+        <Select name="category" defaultValue={filters.category ?? ''} aria-label="Category">
+          <option value="">All categories</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          <option value={UNCATEGORISED}>{UNCATEGORISED}</option>
+        </Select>
+        <Select name="show" defaultValue={filters.show ?? ''} aria-label="Stock level">
+          <option value="">All items</option>
+          <option value="instock">In stock</option>
+          <option value="negative">Below zero</option>
+        </Select>
+        <Select name="sort" defaultValue={`${filters.sort ?? 'value'}`} aria-label="Sort by">
+          <option value="value">Sort: value (high to low)</option>
+          <option value="name">Sort: name</option>
+          <option value="qty">Sort: quantity (high to low)</option>
+        </Select>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="low" value="1" defaultChecked={filters.low} className="accent-brand" /> Low stock only
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="group" value="1" defaultChecked={grouped} className="accent-brand" /> Group by category
+        </label>
+        <div className="flex gap-2">
+          <Button type="submit">Apply</Button>
+          {(filtered || grouped) && <LinkButton href="/reports/stock" variant="ghost">Clear</LinkButton>}
+        </div>
+      </form>
+
+      {report.groups.length > 1 && !grouped && (
+        <Card>
+          <Table>
+            <thead>
+              <tr><Th>Category</Th><Th numeric>Items</Th><Th numeric>Value at cost</Th></tr>
+            </thead>
+            <tbody>
+              {report.groups.map((g) => (
+                <tr key={g.category}>
+                  <Td>{g.category}</Td>
+                  <Td numeric>{g.rows.length}</Td>
+                  <Td numeric>₹{formatINR(g.value)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+
       <Card>
-        {items.length === 0 ? (
+        {report.rows.length === 0 ? (
           <EmptyState title="No items" description="Nothing matches." />
         ) : (
           <Table>
             <thead>
               <tr>
                 <Th>Item</Th>
+                <Th>Category</Th>
                 <Th numeric>Quantity</Th>
                 <Th numeric>Average cost</Th>
                 <Th numeric>Value at cost</Th>
@@ -56,22 +120,20 @@ export default async function StockReportPage(props: { searchParams: Promise<{ q
               </tr>
             </thead>
             <tbody>
-              {items.map((it) => (
-                <tr key={it.id} className="hover:bg-canvas">
-                  <Td>
-                    <Link href={`/reports/stock/${it.id}`} className="font-medium text-brand hover:underline">{it.name}</Link>
-                    {Number(it.stockQty) < 0 && <Badge tone="danger" className="ml-2">Below zero</Badge>}
-                  </Td>
-                  <Td numeric>{Number(it.stockQty)} {it.unit}</Td>
-                  <Td numeric>{it.avgCost == null ? '—' : `₹${formatINR(it.avgCost)}`}</Td>
-                  <Td numeric>₹{formatINR(it.stockValue)}</Td>
-                  <Td numeric>₹{formatINR(it.salePrice)}</Td>
-                </tr>
-              ))}
+              {grouped
+                ? report.groups.flatMap((g) => [
+                    ...g.rows.map(row),
+                    <tr key={`sub-${g.category}`} className="bg-canvas font-medium">
+                      <Td colSpan={4}>{g.category} subtotal ({g.rows.length} item{g.rows.length === 1 ? '' : 's'})</Td>
+                      <Td numeric>₹{formatINR(g.value)}</Td>
+                      <Td />
+                    </tr>,
+                  ])
+                : pageRows.map(row)}
             </tbody>
           </Table>
         )}
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={total} basePath="/reports/stock" extraParams={extra} />
+        {!grouped && <PaginationBar page={page} pageSize={PAGE_SIZE} total={report.rows.length} basePath="/reports/stock" extraParams={view} />}
       </Card>
     </div>
   )
