@@ -25,6 +25,7 @@ const MESSAGES: Record<string, string> = {
   'depreciation-none': 'Nothing to depreciate for that year.',
   'voucher-deleted': 'Entry deleted.',
   'estimate-created': 'Estimate created.',
+  'challan-created': 'Delivery challan created.',
   'estimate-updated': 'Estimate updated.',
   'estimate-cancelled': 'Estimate cancelled.',
   'credit-note-created': 'Credit note created.',

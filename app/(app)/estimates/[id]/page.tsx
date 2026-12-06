@@ -30,7 +30,9 @@ export default async function EstimateDetailPage(
   })
   if (!estimate) notFound()
 
-  const whatsappText = `Estimate ${estimate.number} for ₹${formatINR(estimate.total)} from ${business.name}`
+  const isProforma = estimate.kind === 'PROFORMA'
+  const noun = isProforma ? 'Proforma invoice' : 'Estimate'
+  const whatsappText = `${noun} ${estimate.number} for ₹${formatINR(estimate.total)} from ${business.name}`
 
   return (
     <div className="grid gap-6">
@@ -49,7 +51,7 @@ export default async function EstimateDetailPage(
               variant="secondary"
               pdfUrl={`/api/estimates/${id}/pdf`}
               filename={`${estimate.number.replace(/\//g, '-')}.pdf`}
-              title={`Estimate ${estimate.number}`}
+              title={`${noun} ${estimate.number}`}
               text={whatsappText}
               whatsappUrl={whatsappLink(estimate.party.phone, whatsappText)}
             />
@@ -59,21 +61,21 @@ export default async function EstimateDetailPage(
           </>
         }
         more={[
-          { href: '/estimates', label: 'Back to estimates' },
+          { href: isProforma ? '/estimates?kind=PROFORMA' : '/estimates', label: isProforma ? 'Back to proformas' : 'Back to estimates' },
           { href: `/estimates/${id}/edit`, label: 'Edit' },
-          { href: `/estimates/new?from=${id}`, label: 'Duplicate' },
+          { href: `/estimates/new?from=${id}${isProforma ? '&kind=proforma' : ''}`, label: 'Duplicate' },
         ]}
       />
 
       {error === 'already-converted' && (
-        <FormError message="This estimate has already been converted to an invoice or a sale order." />
+        <FormError message="This document has already been converted to an invoice or a sale order." />
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 grid gap-4">
           <Card>
             <CardHeader
-              title={estimate.isGst ? 'GST estimate' : 'Estimate (non-GST)'}
+              title={`${estimate.isGst ? 'GST' : 'Non-GST'} ${noun.toLowerCase()}`}
               description={estimate.validUntil ? `Valid until ${estimate.validUntil.toLocaleDateString('en-IN')}` : undefined}
               action={<StatusBadge status={estimate.status} kind="estimate" />}
             />
@@ -168,7 +170,7 @@ export default async function EstimateDetailPage(
             <Card className="p-4">
               <h3 className="mb-1 text-sm font-semibold">Convert to invoice</h3>
               <p className="mb-3 text-xs text-muted">
-                Opens a new invoice with this estimate&apos;s lines and today&apos;s date so you can check it before saving. The estimate is marked as Accepted when you save.
+                Opens a new invoice with this document&apos;s lines and today&apos;s date so you can check it before saving. It is marked as Accepted when you save.
               </p>
               <LinkButton href={`/invoices/new?estimate=${id}`}>Convert to invoice</LinkButton>
             </Card>
@@ -193,16 +195,16 @@ export default async function EstimateDetailPage(
           )}
 
           <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Delete this estimate</h3>
+            <h3 className="mb-1 text-sm font-semibold">Delete this {noun.toLowerCase()}</h3>
             <p className="mb-3 text-xs text-muted">Permanently removes the estimate.</p>
             <ConfirmDeleteButton
               action={deleteEstimateAction}
               hiddenFields={{ estimateId: id }}
-              triggerLabel="Delete estimate"
-              title="Delete this estimate?"
+              triggerLabel={`Delete ${noun.toLowerCase()}`}
+              title={`Delete this ${noun.toLowerCase()}?`}
               description="Permanently removes the estimate. This cannot be undone."
-              confirmLabel="Delete estimate"
-              cancelLabel="Keep estimate"
+              confirmLabel={`Delete ${noun.toLowerCase()}`}
+              cancelLabel={`Keep ${noun.toLowerCase()}`}
             />
           </Card>
         </div>

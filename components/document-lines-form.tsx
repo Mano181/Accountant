@@ -13,7 +13,7 @@ import { ItemSearchInput, type CatalogItem } from './item-search-input'
 import { SplitSaveButton } from './split-save-button'
 import { handleLineEntryKey, LineEntryHint } from './line-entry'
 
-export type DocumentKind = 'estimate' | 'credit-note' | 'debit-note' | 'sale-order' | 'purchase-order'
+export type DocumentKind = 'estimate' | 'proforma' | 'credit-note' | 'debit-note' | 'sale-order' | 'purchase-order'
 
 interface ItemOption {
   id: string
@@ -84,6 +84,7 @@ function blankRow(): LineRow {
 
 const KIND_LABELS: Record<DocumentKind, { partyLabel: string; dateLabel: string; extraLabel: string; submitLabel: string; saveLabel: string }> = {
   estimate: { partyLabel: 'Customer', dateLabel: 'Estimate date', extraLabel: 'Valid until', submitLabel: 'Create estimate', saveLabel: 'Save estimate' },
+  proforma: { partyLabel: 'Customer', dateLabel: 'Proforma date', extraLabel: 'Valid until', submitLabel: 'Create proforma', saveLabel: 'Save proforma' },
   'credit-note': { partyLabel: 'Customer', dateLabel: 'Credit note date', extraLabel: 'Reason', submitLabel: 'Create credit note', saveLabel: 'Save credit note' },
   'debit-note': { partyLabel: 'Supplier', dateLabel: 'Debit note date', extraLabel: 'Reason', submitLabel: 'Create debit note', saveLabel: 'Save debit note' },
   'sale-order': { partyLabel: 'Customer', dateLabel: 'Order date', extraLabel: 'Expected by', submitLabel: 'Create order', saveLabel: 'Save order' },
@@ -103,7 +104,8 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
   const [isGst, setIsGst] = useState(defaultValues?.isGst ?? true)
 
   const interState = isInterState(businessStateCode, placeOfSupply)
-  const hasDiscount = kind === 'estimate' || kind === 'sale-order'
+  const isQuote = kind === 'estimate' || kind === 'proforma'
+  const hasDiscount = isQuote || kind === 'sale-order'
   const isPurchaseOrder = kind === 'purchase-order'
   const isOrder = kind === 'sale-order' || isPurchaseOrder
   const labels = KIND_LABELS[kind]
@@ -178,6 +180,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <input type="hidden" name="lines" value={JSON.stringify(submittableLines)} />
+ {kind === 'proforma' && <input type="hidden" name="kind" value="PROFORMA" />}
       <input type="hidden" name="isGst" value={isGst || isPurchaseOrder ? 'true' : 'false'} />
 
       <Card className="p-5">
@@ -218,7 +221,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
               <Field label="Expected by" htmlFor="expectedDate" error={errors?.expectedDate} hint="Optional.">
                 <Input id="expectedDate" name="expectedDate" type="date" defaultValue={defaultValues?.expectedDate ?? ''} />
               </Field>
-            ) : kind === 'estimate' ? (
+            ) : isQuote ? (
               <Field label="Valid until" htmlFor="validUntil" error={errors?.validUntil} hint="Optional.">
                 <Input id="validUntil" name="validUntil" type="date" defaultValue={defaultValues?.validUntil ?? ''} />
               </Field>

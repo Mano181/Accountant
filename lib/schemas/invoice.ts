@@ -59,6 +59,8 @@ export const invoiceSchema = z.object({
   saleOrderId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
   /** The estimate this invoice converts; it is marked accepted in the same transaction. */
   estimateId: z.string().trim().max(40).optional().transform((v) => (v ? v : undefined)),
+  /** Delivery challans this invoice bills (comma-separated ids, all one customer); they become BILLED with it. */
+  challanIds: z.string().trim().max(2000).optional().transform((v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined)),
   /**
    * "Received now": a payment recorded together with the invoice. Optional, so offline-sync
    * payloads without these fields are unchanged. The payment is dated the invoice date.

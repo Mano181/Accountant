@@ -23,7 +23,7 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
 
   const buffer = await renderToBuffer(
     <InvoicePdf
-      kind="ESTIMATE"
+      kind={estimate.kind === 'PROFORMA' ? 'PROFORMA' : 'ESTIMATE'}
       dueLabel="Valid until"
       settings={settings}
       copies={['']}

@@ -15,6 +15,8 @@ const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: 'C then E', what: 'New expense' },
   { keys: 'C then N', what: 'New party' },
   { keys: 'C then T', what: 'New item' },
+  { keys: 'C then F', what: 'New proforma invoice' },
+  { keys: 'C then D', what: 'New delivery challan' },
   { keys: 'Ctrl/⌘ + S', what: 'Save the form you are filling in' },
   { keys: '/', what: 'Focus the search box on a list' },
   { keys: '?', what: 'Show this list' },

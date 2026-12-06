@@ -33,9 +33,9 @@ export default async function EditEstimatePage(props: { params: Promise<{ id: st
 
   return (
     <div>
-      <PageHeader title={`Edit estimate ${estimate.number}`} />
+      <PageHeader title={`Edit ${estimate.kind === 'PROFORMA' ? 'proforma invoice' : 'estimate'} ${estimate.number}`} />
       <DocumentLinesForm
-        kind="estimate"
+        kind={estimate.kind === 'PROFORMA' ? 'proforma' : 'estimate'}
         action={action}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
         items={items.map((i) => ({

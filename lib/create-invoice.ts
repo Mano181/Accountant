@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { postSource } from '@/lib/ledger'
 import { recalcSaleOrder } from '@/lib/orders'
+import { ChallanLinkError, claimChallans } from '@/lib/challans'
 import Decimal from 'decimal.js'
 import { prisma } from './db'
 import { moveStock, negativeStockWarning, type StockMoveResult } from './stock'
@@ -22,6 +23,8 @@ export class OrderLinkError extends Error {}
 /** The estimate an invoice converts can't be used: it isn't this business's or was already converted. */
 export class EstimateLinkError extends Error {}
 
+export { ChallanLinkError }
+
 export interface CreateInvoiceResult {
   invoiceId: string
   /** Non-blocking notices, e.g. items that went below zero stock. */
@@ -35,7 +38,7 @@ export interface CreateInvoiceResult {
  * Negative stock is allowed (returned as a warning). A repeated `clientId` returns the
  * existing invoice, so offline-sync retries never create a duplicate or move stock twice.
  */
-type OptionalExtras = 'estimateId' | 'receivedNow' | 'receivedAmount' | 'receivedMode' | 'receivedReference' | 'receivedAccountId' | 'splits'
+type OptionalExtras = 'estimateId' | 'challanIds' | 'receivedNow' | 'receivedAmount' | 'receivedMode' | 'receivedReference' | 'receivedAccountId' | 'splits'
 
 /** Invoice input where the estimate link and "received now" fields may be left out (offline sync, POS, scripts). */
 export type InvoiceCoreInput = Omit<InvoiceInput, OptionalExtras> & Partial<Pick<InvoiceInput, OptionalExtras>>
@@ -169,6 +172,9 @@ export async function createInvoiceCore(
       )
     }
     await postSource(tx, business.id, 'INVOICE', invoice.id)
+    if (d.challanIds?.length) {
+      await claimChallans(tx, { businessId: business.id, challanIds: d.challanIds, partyId: d.partyId, invoiceId: invoice.id })
+    }
     if (d.saleOrderId) await recalcSaleOrder(tx, d.saleOrderId)
     if (receivedAmount) {
       const ids = await recordInvoiceSplitsTx(tx, invoice.id, { businessId: business.id, date: d.date }, receivedSplits)
@@ -204,6 +210,16 @@ export async function createInvoiceCore(
       entity: 'Estimate',
       entityId: d.estimateId,
       summary: 'Converted an estimate to an invoice',
+    })
+  }
+  if (d.challanIds?.length) {
+    await audit({
+      businessId: business.id,
+      userId: actor?.userId,
+      action: 'challan.bill',
+      entity: 'DeliveryChallan',
+      entityId: d.challanIds.join(','),
+      summary: `Billed ${d.challanIds.length} delivery challan${d.challanIds.length === 1 ? '' : 's'} on a new invoice`,
     })
   }
   if (paymentId && receivedAmount) {

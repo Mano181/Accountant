@@ -10,11 +10,12 @@ import { redirect } from 'next/navigation'
 import Decimal from 'decimal.js'
 import type { Metadata } from 'next'
 import { todayISTString } from '@/lib/dates'
+import { parseChallanIds } from '@/lib/challans'
 
 export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
-export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string }> }) {
-  const { from, order: orderId, estimate: estimateId } = await props.searchParams
+export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string; challan?: string | string[] }> }) {
+  const { from, order: orderId, estimate: estimateId, challan: challanParam } = await props.searchParams
   const { business } = await requireBusiness()
 
   // ?order=<sale order id> bills what the order still has pending
@@ -35,6 +36,19 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
     : null
   if (estimateId && !estimate) redirect('/estimates')
   if (estimate?.status === 'ACCEPTED') redirect(`/estimates/${estimate.id}?error=already-converted`)
+
+  // ?challan=<id>[,<id>...] bills delivery challans (all open, all one customer) at today's prices
+  const challanIds = parseChallanIds(Array.isArray(challanParam) ? challanParam.join(',') : challanParam)
+  const challans = challanIds.length
+    ? await prisma.deliveryChallan.findMany({
+        where: { id: { in: challanIds }, businessId: business.id },
+        include: { lines: { orderBy: { id: 'asc' } }, party: { select: { stateCode: true, priceLevel: true } } },
+        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      })
+    : []
+  if (challanIds.length && (challans.length !== challanIds.length || challans.some((c) => c.status !== 'OPEN' || c.partyId !== challans[0].partyId))) {
+    redirect(challans.length === 1 ? `/delivery-challans/${challans[0].id}` : '/delivery-challans')
+  }
 
   // ?from=<invoice id> starts a new invoice from an existing one (lines, customer, notes); dates and payments start fresh
   const source = from
@@ -77,13 +91,14 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
     <div>
       <PageHeader
         title="New invoice"
-        description={estimate ? `Converting estimate ${estimate.number}. Check the date and rates, then save to create the invoice.` : order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}
+        description={challans.length ? `Billing delivery challan${challans.length === 1 ? '' : 's'} ${challans.map((c) => c.number).join(', ')} at today's prices. Check the rates, then save to create the invoice.` : estimate ? `Converting estimate ${estimate.number}. Check the date and rates, then save to create the invoice.` : order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}
       />
       <InvoiceForm
         splitSave
-        saveAndNew={!order && !estimate}
+        saveAndNew={!order && !estimate && !challans.length}
         saleOrderId={order?.id}
         estimateId={estimate?.id}
+        challanIds={challans.length ? challans.map((c) => c.id).join(',') : undefined}
         accounts={accounts}
         action={createInvoiceAction}
         parties={customers.map((p) => ({
@@ -110,7 +125,30 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
         today={today}
         partyOutstanding={partyOutstandingRecord}
         defaultPaymentTermsDays={business.defaultPaymentTermsDays}
-        defaultValues={order ? {
+        defaultValues={challans.length ? {
+          partyId: challans[0].partyId,
+          date: today,
+          dueDate,
+          placeOfSupplyState: challans[0].party.stateCode ?? business.stateCode,
+          isGst: true,
+          ewayBillNo: '',
+          notes: '',
+          // The challans' lines at each item's current price (wholesale for a wholesale customer)
+          lines: challans.flatMap((c) => c.lines).map((l) => {
+            const item = l.itemId ? items.find((i) => i.id === l.itemId) : undefined
+            const wholesale = challans[0].party.priceLevel === 'WHOLESALE' && item?.wholesalePrice
+            return {
+              itemId: l.itemId ?? '',
+              description: l.description,
+              hsnCode: l.hsnCode ?? item?.hsnCode ?? '',
+              qty: String(l.qty),
+              unit: l.unit,
+              rate: item ? String(wholesale ? item.wholesalePrice : item.salePrice) : '',
+              discountPct: '0',
+              gstRatePct: item ? String(item.gstRatePct) : '18',
+            }
+          }),
+        } : order ? {
           partyId: order.partyId,
           date: today,
           dueDate,

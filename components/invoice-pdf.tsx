@@ -208,7 +208,7 @@ export function InvoicePdf(props: InvoicePdfProps) {
             <Text>State: {stateLabel(business.stateCode)}</Text>
           </View>
           <View style={{ width: w(175), padding: 6, borderLeft: L.boxBorder }}>
-            <Text><Text style={styles.bold}>{isInvoice ? 'Invoice #: ' : 'Estimate #: '}</Text>{number}</Text>
+            <Text><Text style={styles.bold}>{isInvoice ? 'Invoice #: ' : kind === 'PROFORMA' ? 'Proforma #: ' : 'Estimate #: '}</Text>{number}</Text>
             <Text><Text style={styles.bold}>Date: </Text>{date}</Text>
             {dueDate && <Text><Text style={styles.bold}>{dueLabel}: </Text>{dueDate}</Text>}
             <Text><Text style={styles.bold}>Supply: </Text>{stateLabel(placeOfSupplyState)}</Text>
@@ -408,7 +408,9 @@ export function InvoicePdf(props: InvoicePdfProps) {
             <Text style={styles.muted}>
               {isInvoice
                 ? 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'
-                : 'This is an estimate, not a tax invoice. Prices and availability may change until the order is confirmed.'}
+                : kind === 'PROFORMA'
+                  ? 'This is a proforma invoice, not a tax invoice. No tax is payable on it until a tax invoice is issued.'
+                  : 'This is an estimate, not a tax invoice. Prices and availability may change until the order is confirmed.'}
             </Text>
           </View>
           {settings.showSignature && (
@@ -444,6 +446,129 @@ export function InvoicePdf(props: InvoicePdfProps) {
         />
       </Page>
       ))}
+    </Document>
+  )
+}
+
+interface ChallanPdfProps {
+  business: Business
+  party: Party
+  number: string
+  date: string
+  vehicleNo: string | null
+  transport: string | null
+  notes: string | null
+  lines: { description: string; hsnCode: string | null; qty: string; unit: string }[]
+  settings: PrintSettings
+}
+
+/** A delivery challan in the same look as the invoice: what was sent, no rates or tax, and a "Received by" box. */
+export function ChallanPdf({ business, party, number, date, vehicleNo, transport, notes, lines, settings }: ChallanPdfProps) {
+  const L = makeLook(settings)
+  const { cell, w } = L
+  const logo = settings.logoSrc && (
+    // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
+    <Image src={settings.logoSrc} style={{ height: L.compact ? 28 : 36, objectFit: 'contain', alignSelf: 'flex-start', marginBottom: 4 }} />
+  )
+  const widths = { no: w(24), hsn: w(60), qty: w(60), unit: w(50) }
+  const showHsn = settings.showHsn && lines.some((l) => l.hsnCode)
+  const totalQty = lines.reduce((t, l) => t + (Number(l.qty) || 0), 0)
+
+  return (
+    <Document title={`Delivery challan ${number}`} author={business.name}>
+      <Page size={settings.paper} style={L.page} wrap>
+        {L.modern && <View fixed style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 10, backgroundColor: L.accent }} />}
+        <Text style={[styles.bold, { fontSize: L.titleSize, color: L.titleColor, textAlign: L.modern ? 'left' : 'center', marginBottom: L.compact ? 4 : 8 }]}>
+          {documentTitle('CHALLAN', false)}
+        </Text>
+
+        <View style={[styles.row, L.box, { marginBottom: L.gap }]}>
+          <View style={{ flex: 1, padding: 6 }}>
+            {logo}
+            <Text style={[styles.bold, { fontSize: L.nameSize, color: L.nameColor }]}>{business.name}</Text>
+            {business.address && <Text style={{ marginTop: 2 }}>{business.address}</Text>}
+            {business.phone && <Text>Phone: {business.phone}</Text>}
+            {business.gstin && <Text style={styles.bold}>GSTIN: {business.gstin}</Text>}
+          </View>
+          <View style={{ width: w(190), padding: 6, borderLeft: L.boxBorder }}>
+            <Text><Text style={styles.bold}>Challan #: </Text>{number}</Text>
+            <Text><Text style={styles.bold}>Date: </Text>{date}</Text>
+            {vehicleNo && <Text><Text style={styles.bold}>Vehicle no.: </Text>{vehicleNo}</Text>}
+            {transport && <Text><Text style={styles.bold}>Transport: </Text>{transport}</Text>}
+          </View>
+        </View>
+
+        <View style={[L.box, { padding: 6, marginBottom: L.gap }]}>
+          <Text style={[styles.muted, { marginBottom: 2 }]}>Delivered to</Text>
+          <Text style={styles.bold}>{party.name}</Text>
+          {party.billingAddress && <Text>{party.billingAddress}</Text>}
+          {party.phone && <Text>{party.phone}</Text>}
+          {party.gstin && <Text>GSTIN: {party.gstin}</Text>}
+        </View>
+
+        <View style={[L.box, { marginBottom: L.gap }]}>
+          <View style={styles.row} fixed>
+            <Text style={[styles.bold, cell(widths.no, { head: true })]}>#</Text>
+            <Text style={[styles.bold, cell(undefined, { head: true })]}>Item</Text>
+            {showHsn && <Text style={[styles.bold, cell(widths.hsn, { head: true })]}>HSN</Text>}
+            <Text style={[styles.bold, cell(widths.qty, { head: true, right: true })]}>Qty</Text>
+            <Text style={[styles.bold, cell(widths.unit, { head: true, last: true })]}>Unit</Text>
+          </View>
+          {lines.map((l, i) => (
+            <View key={i} style={styles.row} wrap={false}>
+              <Text style={cell(widths.no)}>{i + 1}</Text>
+              <Text style={cell()}>{l.description}</Text>
+              {showHsn && <Text style={cell(widths.hsn)}>{l.hsnCode || '-'}</Text>}
+              <Text style={cell(widths.qty, { right: true })}>{Number(l.qty)}</Text>
+              <Text style={cell(widths.unit, { last: true })}>{l.unit}</Text>
+            </View>
+          ))}
+          <View style={styles.row} wrap={false}>
+            <Text style={[styles.bold, cell(widths.no)]} />
+            <Text style={[styles.bold, cell(undefined)]}>Total quantity</Text>
+            {showHsn && <Text style={cell(widths.hsn)} />}
+            <Text style={[styles.bold, cell(widths.qty, { right: true })]}>{Number(totalQty.toFixed(3))}</Text>
+            <Text style={cell(widths.unit, { last: true })} />
+          </View>
+        </View>
+
+        {notes && (
+          <View style={[L.box, { marginBottom: L.gap }]}>
+            <Text style={[styles.muted, { padding: 4 }]}>Notes</Text>
+            <Text style={{ padding: 4 }}>{notes}</Text>
+          </View>
+        )}
+
+        <View style={[styles.row, { marginTop: 8, marginBottom: 4 }]} wrap={false}>
+          <View style={[L.box, { width: w(200), alignItems: 'center', padding: 6, marginRight: 8 }]}>
+            <Text style={styles.bold}>Received by</Text>
+            <View style={{ height: 36 }} />
+            <View style={{ borderTop: `1pt solid ${line}`, width: '100%', paddingTop: 4, alignItems: 'center' }}>
+              <Text style={styles.muted}>Name, signature and date</Text>
+            </View>
+          </View>
+          <View style={{ flex: 1 }} />
+          {settings.showSignature && (
+            <View style={[L.box, { width: w(170), alignItems: 'center', padding: 6 }]}>
+              <Text style={styles.bold}>For {business.name}</Text>
+              {settings.signatureSrc
+                // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt prop
+                ? <Image src={settings.signatureSrc} style={{ height: 36, maxWidth: w(150), objectFit: 'contain', marginTop: 4 }} />
+                : <View style={{ height: 36 }} />}
+              <View style={{ borderTop: `1pt solid ${line}`, width: '100%', paddingTop: 4, alignItems: 'center' }}>
+                <Text style={styles.muted}>Authorised signatory</Text>
+              </View>
+            </View>
+          )}
+        </View>
+
+        <Text style={[styles.muted, { fontSize: 8 }]}>This is a delivery challan, not a tax invoice. Goods are billed separately.</Text>
+        <Text
+          fixed
+          style={[styles.muted, { position: 'absolute', bottom: 20, left: L.pad, right: L.pad, textAlign: 'center', fontSize: 8 }]}
+          render={({ pageNumber, totalPages }) => `${number} · Page ${pageNumber} of ${totalPages}`}
+        />
+      </Page>
     </Document>
   )
 }

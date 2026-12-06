@@ -8,10 +8,14 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New estimate — Accountant' }
 
-export default async function NewEstimatePage(props: { searchParams: Promise<{ from?: string }> }) {
-  const { from } = await props.searchParams
+const LABEL = { estimate: 'estimate', proforma: 'proforma invoice' } as const
+
+export default async function NewEstimatePage(props: { searchParams: Promise<{ from?: string; kind?: string }> }) {
+  const { from, kind: kindParam } = await props.searchParams
   const { business } = await requireBusiness()
 
+  const kind = kindParam === 'proforma' ? 'proforma' : 'estimate'
+  const noun = LABEL[kind]
   const source = from
     ? await prisma.estimate.findFirst({
         where: { id: from, businessId: business.id },
@@ -34,10 +38,10 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
   if (customers.length === 0) {
     return (
       <div>
-        <PageHeader title="New estimate" />
+        <PageHeader title={`New ${noun}`} />
         <EmptyState
           title="Add a customer first"
-          description="An estimate needs a customer. Add one and come back."
+          description="A document needs a customer. Add one and come back."
           action={<LinkButton href="/parties/new" variant="secondary">Add a customer</LinkButton>}
         />
       </div>
@@ -46,9 +50,9 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
 
   return (
     <div>
-      <PageHeader title="New estimate" />
+      <PageHeader title={`New ${noun}`} />
       <DocumentLinesForm
-        kind="estimate"
+        kind={kind}
         splitSave
         action={createEstimateAction}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}

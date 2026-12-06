@@ -53,6 +53,8 @@ interface InvoiceFormProps {
   saleOrderId?: string
   /** The estimate this invoice converts; it is marked accepted when the invoice is saved. */
   estimateId?: string
+  /** Delivery challans this invoice bills (comma-separated ids); they are marked Billed when it is saved. */
+  challanIds?: string
   /** Create screens only: split save button, "Received now" and draft recovery. */
   splitSave?: boolean
   /** Show "Save & new" among the save choices. */
@@ -123,7 +125,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ saleOrderId, estimateId, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -333,6 +335,7 @@ export function InvoiceForm({ saleOrderId, estimateId, splitSave, saveAndNew, ac
         notes: (fd.get('notes') as string) || undefined,
         ewayBillNo: (fd.get('ewayBillNo') as string) || undefined,
         saleOrderId: (fd.get('saleOrderId') as string) || undefined,
+        challanIds: (fd.get('challanIds') as string) || undefined,
         businessId,
         clientId: draftId, // idempotency key: a retried sync can't create a duplicate
       },
@@ -384,6 +387,7 @@ export function InvoiceForm({ saleOrderId, estimateId, splitSave, saveAndNew, ac
       <input type="hidden" name="isGst" value={isGst ? 'true' : 'false'} />
       {saleOrderId && <input type="hidden" name="saleOrderId" value={saleOrderId} />}
       {estimateId && <input type="hidden" name="estimateId" value={estimateId} />}
+      {challanIds && <input type="hidden" name="challanIds" value={challanIds} />}
       {draftBanner}
 
       {/* Details card */}

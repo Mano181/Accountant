@@ -19,18 +19,22 @@ export interface PrintSettings {
   signatureSrc: string | null
 }
 
-/** Documents the PDF can print. Proforma and delivery challan join this list later. */
-export type PrintDocKind = 'INVOICE' | 'ESTIMATE'
+/** Documents the PDF can print. */
+export type PrintDocKind = 'INVOICE' | 'ESTIMATE' | 'PROFORMA' | 'CHALLAN'
 
 /** The one place a document's printed title comes from. */
 export function documentTitle(kind: PrintDocKind, isGst: boolean): string {
   if (kind === 'ESTIMATE') return 'ESTIMATE'
+  if (kind === 'PROFORMA') return 'PROFORMA INVOICE'
+  if (kind === 'CHALLAN') return 'DELIVERY CHALLAN'
   return isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY'
 }
 
 /** Title-case noun used in "Invoice #", "computer-generated …". */
 export function documentNoun(kind: PrintDocKind, isGst: boolean): string {
   if (kind === 'ESTIMATE') return 'estimate'
+  if (kind === 'PROFORMA') return 'proforma invoice'
+  if (kind === 'CHALLAN') return 'challan'
   return isGst ? 'invoice' : 'bill'
 }
 

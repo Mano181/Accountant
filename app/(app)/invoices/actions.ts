@@ -16,9 +16,10 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 import { computeInvoice, isInterState, money } from '@/lib/gst'
 import { allocateInOrder } from '@/lib/allocation'
 import { recalcInvoice } from '@/lib/recalc'
-import { createInvoiceCore, PeriodLockedError, OrderLinkError, EstimateLinkError } from '@/lib/create-invoice'
+import { createInvoiceCore, PeriodLockedError, OrderLinkError, EstimateLinkError, ChallanLinkError } from '@/lib/create-invoice'
 import { saveIntent } from '@/lib/save-intent'
 import { recalcSaleOrder } from '@/lib/orders'
+import { releaseChallans } from '@/lib/challans'
 import { audit } from '@/lib/audit'
 import { partyOutstanding } from '@/lib/balances'
 import { periodLockError } from '@/lib/period'
@@ -64,7 +65,7 @@ export async function createInvoiceAction(
   try {
     created = await createInvoiceCore(d, business, { userId })
   } catch (err) {
-    if (err instanceof PeriodLockedError || err instanceof OrderLinkError || err instanceof EstimateLinkError || err instanceof PaymentError) return actionError(err.message)
+    if (err instanceof PeriodLockedError || err instanceof OrderLinkError || err instanceof EstimateLinkError || err instanceof ChallanLinkError || err instanceof PaymentError) return actionError(err.message)
     throw err
   }
   const { invoiceId, warnings } = created
@@ -73,6 +74,7 @@ export async function createInvoiceAction(
   revalidatePath('/items')
   revalidatePath('/dashboard')
   if (d.estimateId) revalidatePath('/estimates')
+  if (d.challanIds?.length) revalidatePath('/delivery-challans')
   if (d.receivedNow) { revalidatePath('/payments'); revalidatePath('/receivables') }
   // Warnings never block a bill; they are shown as a notice once it is saved
   const codes: string[] = []
@@ -280,6 +282,7 @@ export async function deleteInvoiceAction(formData: FormData) {
     redirect(`/invoices/${invoiceId}?error=has-payments`)
   }
 
+  let released = 0
   await prisma.$transaction(async (tx) => {
     const affectedCreditNoteIds = invoice.creditAllocations.map((a) => a.creditNoteId)
 
@@ -309,6 +312,7 @@ export async function deleteInvoiceAction(formData: FormData) {
     }
     await postSource(tx, business.id, 'INVOICE', invoiceId)
     if (invoice.saleOrderId) await recalcSaleOrder(tx, invoice.saleOrderId)
+    released = await releaseChallans(tx, business.id, invoiceId)
   })
 
   await audit({
@@ -317,8 +321,9 @@ export async function deleteInvoiceAction(formData: FormData) {
     action: 'invoice.cancel',
     entity: 'Invoice',
     entityId: invoiceId,
-    summary: `Cancelled invoice ${invoice.number} (₹${money(invoice.total).toFixed(2)}${invoice.allocations.length ? `, released ${invoice.allocations.length} payment(s)` : ''})`,
+    summary: `Cancelled invoice ${invoice.number} (₹${money(invoice.total).toFixed(2)}${invoice.allocations.length ? `, released ${invoice.allocations.length} payment(s)` : ''}${released ? `, reopened ${released} delivery challan(s)` : ''})`,
   })
+  if (released) revalidatePath('/delivery-challans')
 
   revalidatePath('/invoices')
   revalidatePath('/items')

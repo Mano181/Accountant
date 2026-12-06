@@ -1,7 +1,7 @@
 import type { BadgeTone } from '@/components/ui/badge'
 
 /** Status families. PARTIAL is "part paid" on a bill, "partly billed" on an order. */
-export type StatusKind = 'invoice' | 'estimate' | 'note' | 'order'
+export type StatusKind = 'invoice' | 'estimate' | 'note' | 'order' | 'challan'
 
 interface StatusInfo {
   tone: BadgeTone
@@ -21,6 +21,11 @@ const STATUS: Record<StatusKind, Record<string, StatusInfo>> = {
     SENT: { tone: 'brand', label: 'Sent' },
     ACCEPTED: { tone: 'positive', label: 'Accepted' },
     EXPIRED: { tone: 'neutral', label: 'Expired' },
+  },
+  challan: {
+    OPEN: { tone: 'warning', label: 'Open' },
+    BILLED: { tone: 'positive', label: 'Billed' },
+    CANCELLED: { tone: 'neutral', label: 'Cancelled' },
   },
   note: {
     ISSUED: { tone: 'warning', label: 'Issued' },

@@ -133,6 +133,7 @@ model Business {
   purchasePayments PurchasePayment[]
   stockLedger      StockLedger[]
   estimates        Estimate[]
+  deliveryChallans DeliveryChallan[]
   creditNotes      CreditNote[]
   debitNotes       DebitNote[]
   loans            Loan[]
@@ -191,6 +192,7 @@ model Party {
   purchases        Purchase[]
   purchasePayments PurchasePayment[]
   estimates        Estimate[]
+  deliveryChallans DeliveryChallan[]
   creditNotes      CreditNote[]
   debitNotes       DebitNote[]
   saleOrders       SaleOrder[]
@@ -264,6 +266,7 @@ model Invoice {
   business          Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
   party             Party?                 @relation(fields: [partyId], references: [id])
   saleOrder         SaleOrder?             @relation(fields: [saleOrderId], references: [id])
+  challans          DeliveryChallan[]
   lines             InvoiceLine[]
   allocations       PaymentAllocation[]
   creditAllocations CreditNoteAllocation[]
@@ -491,6 +494,11 @@ model StockLedger {
 
 // ---------- Estimates ----------
 
+enum EstimateKind {
+  ESTIMATE
+  PROFORMA // a priced quote-like document on its own number series, PRO/26-27/0001
+}
+
 enum EstimateStatus {
   DRAFT
   SENT
@@ -505,6 +513,7 @@ model Estimate {
   number       String
   date         DateTime
   validUntil   DateTime?
+  kind         EstimateKind   @default(ESTIMATE)
   status       EstimateStatus @default(DRAFT)
   isGst        Boolean        @default(false)
   isInterState Boolean        @default(false)
@@ -1070,4 +1079,53 @@ model PurchaseOrderLine {
   order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+}
+
+// ---------- Delivery challans ----------
+
+enum ChallanStatus {
+  OPEN // goods sent, not billed yet
+  BILLED // an invoice was raised for it
+  CANCELLED
+}
+
+/// Goods sent to a customer before billing. It moves no stock and posts nothing: stock leaves
+/// and the ledger is posted only when an invoice is raised for it (see lib/challans.ts).
+model DeliveryChallan {
+  id         String        @id @default(cuid())
+  businessId String
+  partyId    String
+  number     String
+  date       DateTime
+  status     ChallanStatus @default(OPEN)
+  vehicleNo  String?
+  transport  String?
+  notes      String?
+  invoiceId  String? // the invoice that billed it
+  billedAt   DateTime?
+  createdAt  DateTime      @default(now())
+
+  business Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  party    Party                 @relation(fields: [partyId], references: [id])
+  invoice  Invoice?              @relation(fields: [invoiceId], references: [id])
+  lines    DeliveryChallanLine[]
+
+  @@unique([businessId, number])
+  @@index([businessId, date])
+  @@index([businessId, status])
+  @@index([invoiceId])
+}
+
+model DeliveryChallanLine {
+  id          String  @id @default(cuid())
+  challanId   String
+  itemId      String?
+  description String
+  hsnCode     String?
+  qty         Decimal @db.Decimal(14, 3)
+  unit        String  @default("PCS")
+
+  challan DeliveryChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
+
+  @@index([challanId])
 }

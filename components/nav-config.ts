@@ -9,6 +9,7 @@ import {
   Receipt,
   Settings,
   ClipboardList,
+  PackageCheck,
   ClipboardCheck,
   Truck,
   FileMinus,
@@ -64,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Invoices', href: '/invoices', icon: FileText },
       { label: 'Estimates', href: '/estimates', icon: ClipboardList },
+      { label: 'Delivery challans', href: '/delivery-challans', icon: PackageCheck },
       { label: 'Sale orders', href: '/sale-orders', icon: ClipboardCheck },
       { label: 'Sales returns', href: '/credit-notes', icon: FileMinus },
       { label: 'Money in', href: '/payments', icon: ArrowDownToLine },
@@ -191,5 +193,7 @@ export const CREATE_ITEMS: { label: string; href: string; ownerOnly?: boolean }[
   { label: 'New party', href: '/parties/new' },
   { label: 'New item', href: '/items/new' },
   { label: 'New estimate', href: '/estimates/new' },
+  { label: 'New proforma invoice', href: '/estimates/new?kind=proforma' },
+  { label: 'New delivery challan', href: '/delivery-challans/new' },
   { label: 'New expense', href: '/expenses/new', ownerOnly: true },
 ]

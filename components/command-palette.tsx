@@ -13,6 +13,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Clock,
+  ClipboardList,
+  PackageCheck,
 } from 'lucide-react'
 import { NAV_GROUPS, REPORT_GROUPS } from './nav-config'
 
@@ -28,6 +30,8 @@ const CREATE_HOTKEYS: Record<string, { href: string; ownerOnly?: boolean }> = {
   e: { href: '/expenses/new', ownerOnly: true },
   n: { href: '/parties/new' },
   t: { href: '/items/new' },
+  f: { href: '/estimates/new?kind=proforma' },
+  d: { href: '/delivery-challans/new' },
 }
 
 function isTypingTarget(el: Element | null) {
@@ -83,6 +87,8 @@ const ACTIONS: (FlatItem & { ownerOnly?: boolean })[] = [
   { label: 'New expense', sub: '⌘⇧E · C E', href: '/expenses/new', icon: <Receipt className={ico} />, ownerOnly: true },
   { label: 'New party', sub: 'C N', href: '/parties/new', icon: <Users className={ico} /> },
   { label: 'New item', sub: 'C T', href: '/items/new', icon: <Package className={ico} /> },
+  { label: 'New proforma invoice', sub: 'C F', href: '/estimates/new?kind=proforma', icon: <ClipboardList className={ico} /> },
+  { label: 'New delivery challan', sub: 'C D', href: '/delivery-challans/new', icon: <PackageCheck className={ico} /> },
 ]
 
 function useDebounce<T>(value: T, delay: number): T {

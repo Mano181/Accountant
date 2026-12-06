@@ -43,18 +43,25 @@ export async function createEstimateAction(
   let estimateId = ''
 
   await prisma.$transaction(async (tx) => {
-    const biz = await tx.business.update({
-      where: { id: business.id },
-      data: { nextEstimateNo: { increment: 1 } },
-      select: { nextEstimateNo: true, estimatePrefix: true },
-    })
-    const number = `${biz.estimatePrefix}${biz.nextEstimateNo - 1}`
+    let number: string
+    if (d.kind === 'PROFORMA') {
+      // Own FY series, PRO/26-27/0001; no stock, GST liability or ledger entry
+      number = await nextDocumentNumber(tx, { businessId: business.id, series: 'PROFORMA', prefix: 'PRO-', date: d.date })
+    } else {
+      const biz = await tx.business.update({
+        where: { id: business.id },
+        data: { nextEstimateNo: { increment: 1 } },
+        select: { nextEstimateNo: true, estimatePrefix: true },
+      })
+      number = `${biz.estimatePrefix}${biz.nextEstimateNo - 1}`
+    }
 
     const estimate = await tx.estimate.create({
       data: {
         businessId: business.id,
         partyId: d.partyId,
         number: number,
+        kind: d.kind,
         date: d.date,
         validUntil: d.validUntil ?? null,
         isGst: d.isGst,
@@ -94,11 +101,11 @@ export async function createEstimateAction(
     action: 'estimate.create',
     entity: 'Estimate',
     entityId: estimateId,
-    summary: `Created an estimate`,
+    summary: d.kind === 'PROFORMA' ? 'Created a proforma invoice' : 'Created an estimate',
   })
 
   revalidatePath('/estimates')
-  if (saveIntent(formData) === 'new') redirect('/estimates/new?success=estimate-created')
+  if (saveIntent(formData) === 'new') redirect(`/estimates/new?${d.kind === 'PROFORMA' ? 'kind=proforma&' : ''}success=estimate-created`)
   redirect(`/estimates/${estimateId}`)
 }
 
@@ -179,7 +186,7 @@ export async function updateEstimateAction(
     action: 'estimate.update',
     entity: 'Estimate',
     entityId: estimateId,
-    summary: `Edited estimate ${existing.number}`,
+    summary: `Edited ${existing.kind === 'PROFORMA' ? 'proforma' : 'estimate'} ${existing.number}`,
   })
 
   revalidatePath('/estimates')

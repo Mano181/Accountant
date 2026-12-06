@@ -17,6 +17,8 @@ const estimateLineSchema = z.object({
 })
 
 export const estimateSchema = z.object({
+  /** An estimate or a proforma invoice (own number series). Only read when creating. */
+  kind: z.enum(['ESTIMATE', 'PROFORMA']).default('ESTIMATE'),
   partyId: cuidField(),
   date: dateField('Estimate date'),
   validUntil: z
