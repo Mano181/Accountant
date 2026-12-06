@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { importItemsAction } from '../actions'
 import { ItemImportForm } from '@/components/item-import-form'
@@ -21,6 +22,7 @@ export default async function ImportItemsPage() {
           </LinkButton>
         }
       />
+      <p className="mb-4 text-sm text-muted">Moving from Vyapar? <Link href="/settings/vyapar-import" className="underline">Import its reports with opening balances</Link>.</p>
       <Card className="grid gap-6 p-6">
         <div className="grid gap-2 text-sm text-muted">
           <p>

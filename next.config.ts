@@ -29,6 +29,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // The Vyapar import uploads two reports (up to 5 MB each) in one Server Action call
+  experimental: { serverActions: { bodySizeLimit: '11mb' } },
   outputFileTracingIncludes: {
     '/api/invoices/[id]/pdf': ['./node_modules/pdfkit/**/*', './assets/fonts/**/*'],
   },
