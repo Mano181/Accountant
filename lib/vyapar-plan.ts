@@ -3,6 +3,7 @@ import {
   matchParty, nameKey, parseVyaparParties, parseVyaparStock, typeConflict,
   type VyaparItem, type VyaparParty, type VyaparPartyParse, type VyaparStockParse,
 } from './vyapar-import'
+import { readVyaparBackup, type ParsedBackup } from './vyapar-backup'
 
 export interface PlanParty extends VyaparParty {
   existing: { id: string; type: string; openingBalance: string } | null
@@ -21,12 +22,28 @@ export interface Plan {
   items: PlanItem[]
   partyParse: VyaparPartyParse | null
   stockParse: VyaparStockParse | null
+  /** Set when the rows came from a Vyapar backup rather than the two reports. */
+  backup: ParsedBackup | null
 }
 
 /** Read the uploaded reports and match every row against the business's existing parties and items. Read-only. */
-export async function buildPlan(businessId: string, files: { party?: Buffer | null; stock?: Buffer | null }): Promise<Plan> {
-  const partyParse = files.party ? parseVyaparParties(files.party) : null
-  const stockParse = files.stock ? parseVyaparStock(files.stock) : null
+export async function buildPlan(businessId: string, files: { party?: Buffer | null; stock?: Buffer | null; backup?: Buffer | null }): Promise<Plan> {
+  // A backup carries both lists in the same shapes the report parsers give, so everything below is shared.
+  const backup = files.backup ? await readVyaparBackup(new Uint8Array(files.backup)) : null
+  const partyParse: VyaparPartyParse | null = backup
+    ? {
+        parties: backup.parties, skipped: backup.skipped,
+        totals: { receivable: backup.totals.parties.receivable, payable: backup.totals.parties.payable, count: backup.totals.parties.count },
+        declared: null, warnings: backup.warnings,
+      }
+    : files.party ? parseVyaparParties(files.party) : null
+  const stockParse: VyaparStockParse | null = backup
+    ? {
+        items: backup.items, skipped: [],
+        totals: { count: backup.totals.items.count, qty: backup.totals.items.qty, negativeCount: backup.totals.items.negativeCount, zeroCount: backup.totals.items.zeroCount, value: backup.totals.items.value },
+        declared: null, warnings: [],
+      }
+    : files.stock ? parseVyaparStock(files.stock) : null
 
   const parties: PlanParty[] = []
   if (partyParse) {
@@ -59,5 +76,5 @@ export async function buildPlan(businessId: string, files: { party?: Buffer | nu
       })
     }
   }
-  return { parties, items, partyParse, stockParse }
+  return { parties, items, partyParse, stockParse, backup }
 }

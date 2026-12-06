@@ -32,10 +32,11 @@ export default async function VyaparImportPage() {
       <Card>
         <CardHeader title="How to export from Vyapar" />
         <ol className="grid list-decimal gap-1 p-4 pl-8 text-sm text-muted">
-          <li>In Vyapar open <b>Reports → Party report → All Party Report</b>, then export to Excel.</li>
-          <li>Open <b>Reports → Stock detail</b> (Stock Detail Report), then export to Excel. It has quantities only. For stock to carry a value, add the cost by importing items with a Purchase Price (or use Vyapar&apos;s Stock Summary, which has the value).</li>
+          <li><b>Easiest:</b> in Vyapar go to <b>Settings → Backup/Restore → Create backup</b> and share the <b>.vyb</b> file. One file brings parties (with phone, GSTIN, credit limit), items (prices, GST rate, HSN, stock and cost) and balances. Loans and old bills are not imported.</li>
+          <li>Or, without a backup: in Vyapar open <b>Reports → Party report → All Party Report</b>, then export to Excel.</li>
+          <li>and <b>Reports → Stock detail</b> (Stock Detail Report), then export to Excel. It has quantities only. For stock to carry a value, add the cost by importing items with a Purchase Price (or use Vyapar&apos;s Stock Summary, which has the value).</li>
           <li>Pick the cut-over date below. Customer and supplier balances and cash/bank are &quot;as of&quot; that day. Party and cash/bank openings are not dated in this app (they count from the start); opening stock is dated on the cut-over date. Enter only bills dated on or after it.</li>
-          <li>Files stay on your computer: they are read once and never saved.</li>
+          <li>The file is read once and never saved.</li>
         </ol>
       </Card>
 

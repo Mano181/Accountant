@@ -86,7 +86,7 @@ function findHeader<F extends string>(rows: unknown[][], aliases: Record<string,
 }
 
 const isTotalLabel = (s: string) => /^(grand\s+)?total$/i.test(s.trim())
-const stateOf = (v: string) => {
+export const stateOf = (v: string) => {
   const code = v.match(/^\d{1,2}/)?.[0]?.padStart(2, '0')
   if (code && GST_STATES.some((s) => s.code === code)) return code
   return GST_STATES.find((s) => norm(s.name) === norm(v))?.code ?? ''
@@ -119,7 +119,7 @@ export interface VyaparParty {
   email: string
   stateCode: string
   /** Receivable means a customer owes the shop; payable means the shop owes a supplier. */
-  type: 'CUSTOMER' | 'SUPPLIER'
+  type: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'
   direction: 'RECEIVABLE' | 'PAYABLE' | 'NONE'
   /** Always positive: how much is owed in that direction. */
   amount: string
@@ -262,6 +262,10 @@ export interface VyaparItem {
   unit: string
   category: string
   hsn: string
+  /** Only a backup file carries these. */
+  wholesalePrice?: string
+  gstRatePct?: string
+  lowStockAt?: string
   duplicate: boolean
   warnings: string[]
 }

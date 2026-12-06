@@ -12,8 +12,29 @@ import { insertItemWithOpening } from '@/lib/item-create'
 import { itemSchema } from '@/lib/schemas/item'
 import { partySchema } from '@/lib/schemas/party'
 import { buildPlan, type Plan, type PlanItem, type PlanParty } from '@/lib/vyapar-plan'
+import { todayISTString } from '@/lib/dates'
+import { VYB_MAX_UPLOAD, VyaparBackupError } from '@/lib/vyapar-backup'
 import { formatCutoverSummary, vyaparFileError, type CutoverFigures } from '@/lib/vyapar-import'
 import type { SkippedRow } from '@/lib/item-import'
+
+export interface BackupInfo {
+  firmName: string
+  rangeFrom: string | null
+  rangeTo: string | null
+  modifiedOn: string | null
+  /** Days between the backup's last change and today (IST). */
+  daysOld: number | null
+  customers: number
+  suppliers: number
+  both: number
+  itemsNoCost: number
+  vyaparStockValue: string
+  skippedCounts: { inactiveParties: number; inactiveItems: number; services: number; nonParties: number }
+  /** Opening balances at the start of Vyapar's financial year, shown only as a hint. */
+  cashOpening: string
+  banks: { name: string; opening: string }[]
+  loans: { name: string; opening: string }[]
+}
 
 export interface PreviewState {
   status: 'idle' | 'error' | 'preview'
@@ -23,6 +44,7 @@ export interface PreviewState {
   skipped?: SkippedRow[]
   warnings?: string[]
   partyTotals?: { receivable: string; payable: string; count: number; declaredReceivable: string | null; declaredPayable: string | null }
+  backup?: BackupInfo
   stockTotals?: { count: number; qty: string; negativeCount: number; zeroCount: number; value: string | null; declaredQty: string | null }
 }
 
@@ -44,6 +66,16 @@ async function readFile(formData: FormData, field: string): Promise<{ buf: Buffe
 }
 
 async function planFrom(businessId: string, formData: FormData): Promise<{ plan?: Plan; error?: string }> {
+  const b = formData.get('backupFile')
+  if (b instanceof File && b.size > 0) {
+    if (b.size > VYB_MAX_UPLOAD) return { error: 'Vyapar backup: that file is over 10 MB.' }
+    try {
+      return { plan: await buildPlan(businessId, { backup: Buffer.from(await b.arrayBuffer()) }) }
+    } catch (e) {
+      if (e instanceof VyaparBackupError) return { error: `Vyapar backup: ${e.message}` }
+      return { error: 'Could not read the backup file.' }
+    }
+  }
   const [p, s] = [await readFile(formData, 'partyFile'), await readFile(formData, 'stockFile')]
   if (p.error || s.error) return { error: p.error ?? s.error }
   if (!p.buf && !s.buf) return { error: 'Choose at least one of the two reports.' }
@@ -60,6 +92,7 @@ export async function previewVyaparAction(_prev: PreviewState, formData: FormDat
   const { plan, error } = await planFrom(business.id, formData)
   if (!plan) return { status: 'error', message: error }
   const pp = plan.partyParse, sp = plan.stockParse
+  const bk = plan.backup
   return {
     status: 'preview',
     parties: plan.parties,
@@ -67,6 +100,16 @@ export async function previewVyaparAction(_prev: PreviewState, formData: FormDat
     skipped: [...(pp?.skipped ?? []), ...(sp?.skipped ?? [])],
     warnings: [...(pp?.warnings ?? []), ...(sp?.warnings ?? [])],
     partyTotals: pp ? { ...pp.totals, declaredReceivable: pp.declared?.receivable ?? null, declaredPayable: pp.declared?.payable ?? null } : undefined,
+    backup: bk ? {
+      firmName: bk.firmName,
+      rangeFrom: bk.backupRange?.from ?? null,
+      rangeTo: bk.backupRange?.to ?? null,
+      modifiedOn: bk.modifiedOn,
+      daysOld: bk.modifiedOn ? Math.max(0, Math.round((Date.parse(todayISTString()) - Date.parse(bk.modifiedOn)) / 86_400_000)) : null,
+      customers: bk.totals.parties.customers, suppliers: bk.totals.parties.suppliers, both: bk.totals.parties.both,
+      itemsNoCost: bk.totals.items.noCostCount, vyaparStockValue: bk.totals.vyaparStockValue,
+      skippedCounts: bk.skippedCounts, cashOpening: bk.accounts.cashOpening, banks: bk.accounts.banks, loans: bk.loans,
+    } : undefined,
     stockTotals: sp ? { ...sp.totals, declaredQty: sp.declared?.qty ?? null } : undefined,
   }
 }
@@ -164,7 +207,8 @@ export async function importVyaparAction(_prev: ImportResult, formData: FormData
         }
         const d = itemSchema.parse({
           name: it.name, unit: it.unit, salePrice: it.salePrice, category: it.category, hsnCode: it.hsn,
-          purchasePrice: it.cost, openingStock: it.qty, lowStockAt: '',
+          purchasePrice: it.cost, openingStock: it.qty, lowStockAt: it.lowStockAt ?? '',
+          wholesalePrice: it.wholesalePrice ?? '', gstRatePct: it.gstRatePct ?? '0',
         })
         await insertItemWithOpening(tx, business.id, d, role, cutOver)
         r.created++
@@ -205,7 +249,7 @@ export async function importVyaparAction(_prev: ImportResult, formData: FormData
     date: cutText,
     receivable: plan.partyParse?.totals.receivable ?? null,
     payable: plan.partyParse?.totals.payable ?? null,
-    stockValue: /^\d+(\.\d+)?$/.test(stockTyped) ? new Decimal(stockTyped).toFixed(2) : plan.stockParse?.totals.value ?? null,
+    stockValue: /^\d+(\.\d+)?$/.test(stockTyped) ? new Decimal(stockTyped).toFixed(2) : plan.backup?.totals.vyaparStockValue ?? plan.stockParse?.totals.value ?? null,
     cashBank: typed.length > 0 ? cashBank.toFixed(2) : null,
   }
   const pr = result.parties!, ir = result.items!, ar = result.accounts!
@@ -217,7 +261,7 @@ export async function importVyaparAction(_prev: ImportResult, formData: FormData
     entityId: business.id,
     summary: formatCutoverSummary(
       result.figures,
-      `parties ${pr.created} new/${pr.updated} updated/${pr.skipped} skipped, items ${ir.created} new/${ir.updated} updated/${ir.skipped} skipped, accounts ${ar.created} new/${ar.updated} set`,
+      `parties ${pr.created} new/${pr.updated} updated/${pr.skipped} skipped, items ${ir.created} new/${ir.updated} updated/${ir.skipped} skipped, accounts ${ar.created} new/${ar.updated} set, source ${plan.backup ? 'vyb' : 'reports'}`,
     ),
   })
   for (const p of ['/parties', '/items', '/accounts', '/settings/vyapar-import']) revalidatePath(p)
