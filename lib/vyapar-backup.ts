@@ -24,9 +24,9 @@ export class VyaparBackupError extends Error {}
 
 const SQLITE_MAGIC = 'SQLite format 3\0'
 const D0 = new Decimal(0)
-const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim())
-const dec = (v: unknown) => { try { return v === null || v === undefined || v === '' ? D0 : new Decimal(String(v)) } catch { return D0 } }
-const day = (v: unknown) => text(v).slice(0, 10)
+export const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim())
+export const dec = (v: unknown) => { try { return v === null || v === undefined || v === '' ? D0 : new Decimal(String(v)) } catch { return D0 } }
+export const day = (v: unknown) => text(v).slice(0, 10)
 
 // ---------- Unzip ----------
 
@@ -85,15 +85,15 @@ export function extractDatabase(bytes: Uint8Array): Uint8Array {
 
 type SqlJs = Awaited<ReturnType<typeof initSqlJs>>
 let sqlJs: Promise<SqlJs> | null = null
-function loadSql(): Promise<SqlJs> {
+export function loadSql(): Promise<SqlJs> {
   // The wasm is read from node_modules by path: bundlers can't locate it for sql.js. next.config.ts ships it in the image.
   sqlJs ??= initSqlJs({ wasmBinary: readFileSync(join(process.cwd(), 'node_modules/sql.js/dist/sql-wasm.wasm')) as unknown as ArrayBuffer })
   return sqlJs
 }
 
-type Row = Record<string, SqlValue>
+export type Row = Record<string, SqlValue>
 /** Every query in this file is a constant SELECT or PRAGMA read. */
-function all(db: Database, sql: string): Row[] {
+export function all(db: Database, sql: string): Row[] {
   const res = db.exec(sql)[0]
   if (!res) return []
   return res.values.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])))
@@ -115,13 +115,13 @@ const REQUIRED: Record<string, string[]> = {
 
 const unsupported = (v: string) => new VyaparBackupError(`This backup is from an unsupported Vyapar version (${v}). Use the report import instead (All Party Report and Stock Detail Report).`)
 
-function checkShape(db: Database): number {
+export function checkShape(db: Database, extra: Record<string, string[]> = {}): number {
   const uv = Number(db.exec('PRAGMA user_version')[0]?.values[0]?.[0])
   if (!Number.isInteger(uv)) throw new VyaparBackupError('That file does not look like a Vyapar database.')
   const tables = new Set(all(db, "SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => String(r.name)))
   if (!tables.has('kb_names') || !tables.has('kb_items')) throw new VyaparBackupError('That file does not look like a Vyapar database.')
   if (!SUPPORTED_USER_VERSIONS.includes(uv)) throw unsupported(`user_version ${uv}`)
-  for (const [t, cols] of Object.entries(REQUIRED)) {
+  for (const [t, cols] of Object.entries({ ...REQUIRED, ...extra })) {
     if (!tables.has(t)) throw unsupported(`user_version ${uv}, table ${t} missing`)
     const have = new Set(all(db, `PRAGMA table_info(${t})`).map((r) => String(r.name)))
     const miss = cols.find((c) => !have.has(c))
@@ -133,19 +133,19 @@ function checkShape(db: Database): number {
 // ---------- Mapping ----------
 
 /** Vyapar unit short names to this app's units. Anything else becomes PCS with a warning on the item. */
-const UNIT_MAP: Record<string, string> = {
+export const UNIT_MAP: Record<string, string> = {
   bag: 'BAG', box: 'BOX', btl: 'BTL', dzn: 'DOZ', gm: 'GMS', kg: 'KGS', ltr: 'LTR', ml: 'MLT', mtr: 'MTR', nos: 'NOS',
   pac: 'PAC', pcs: 'PCS', sqf: 'SQF', sqm: 'SQM', hur: 'HRS', day: 'DAY', unit: 'PCS', set: 'SET', ton: 'TON',
 }
 
 /** GST percentage of a Vyapar tax code. CGST/SGST rows hold half of the GST rate. */
-function taxRate(name: string, rate: unknown): Decimal {
+export function taxRate(name: string, rate: unknown): Decimal {
   const r = dec(rate)
   return /^[CS]GST@/i.test(name) ? r.times(2) : r
 }
 
-const stateFromName = (v: string) => (v ? stateOf(v) : '')
-const gstinState = (g: string) => (g.length >= 2 && GST_STATES.some((s) => s.code === g.slice(0, 2)) ? g.slice(0, 2) : '')
+export const stateFromName = (v: string) => (v ? stateOf(v) : '')
+export const gstinState = (g: string) => (g.length >= 2 && GST_STATES.some((s) => s.code === g.slice(0, 2)) ? g.slice(0, 2) : '')
 
 export interface ParsedBackup {
   firmName: string

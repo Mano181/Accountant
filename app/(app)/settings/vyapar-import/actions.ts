@@ -16,6 +16,8 @@ import { todayISTString } from '@/lib/dates'
 import { VYB_MAX_UPLOAD, VyaparBackupError } from '@/lib/vyapar-backup'
 import { formatCutoverSummary, vyaparFileError, type CutoverFigures } from '@/lib/vyapar-import'
 import type { SkippedRow } from '@/lib/item-import'
+import { readVyaparHistory } from '@/lib/vyapar-history-read'
+import { HistoryImportRefused, importHistory } from '@/lib/vyapar-history'
 
 export interface BackupInfo {
   firmName: string
@@ -266,4 +268,36 @@ export async function importVyaparAction(_prev: ImportResult, formData: FormData
   })
   for (const p of ['/parties', '/items', '/accounts', '/settings/vyapar-import']) revalidatePath(p)
   return result
+}
+
+export interface HistoryImportState {
+  status: 'idle' | 'error' | 'done'
+  message?: string
+  /** Rows written, by kind. */
+  created?: Record<string, number>
+  /** Rows an earlier, interrupted run had already written. */
+  alreadyThere?: number
+  /** Counts of anything that could not be represented exactly, by code. */
+  issues?: Record<string, number>
+}
+
+/**
+ * Full-history import, masters and documents (payments, expenses, loans and reconciliation come in the next step). Owner only;
+ * the backup is read again here and written into the current business, which must be empty or the resume of an interrupted run.
+ */
+export async function importHistoryAction(_prev: HistoryImportState, formData: FormData): Promise<HistoryImportState> {
+  const { business, userId } = await requireOwnerBusiness()
+  const f = formData.get('backupFile')
+  if (!(f instanceof File) || f.size === 0) return { status: 'error', message: 'Choose the Vyapar backup file.' }
+  if (f.size > VYB_MAX_UPLOAD) return { status: 'error', message: 'Vyapar backup: that file is over 10 MB.' }
+  try {
+    const model = await readVyaparHistory(new Uint8Array(await f.arrayBuffer()))
+    const r = await importHistory(prisma, business.id, model, { userId })
+    for (const p of ['/parties', '/items', '/invoices', '/purchases', '/credit-notes', '/debit-notes', '/estimates', '/sale-orders', '/delivery-challans', '/accounts']) revalidatePath(p)
+    return { status: 'done', created: r.created, alreadyThere: r.alreadyThere, issues: r.issues }
+  } catch (e) {
+    if (e instanceof VyaparBackupError || e instanceof HistoryImportRefused) return { status: 'error', message: e.message }
+    console.error('vyapar history import failed', e instanceof Error ? e.message : 'unknown error')
+    return { status: 'error', message: 'The import stopped part-way. Nothing is lost: run it again and it continues where it stopped.' }
+  }
 }

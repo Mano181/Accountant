@@ -144,6 +144,7 @@ model Business {
   fixedAssets      FixedAsset[]
   saleOrders       SaleOrder[]
   purchaseOrders   PurchaseOrder[]
+  vyaparImportMaps VyaparImportMap[]
 }
 
 model Membership {
@@ -1128,4 +1129,21 @@ model DeliveryChallanLine {
   challan DeliveryChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
 
   @@index([challanId])
+}
+
+// ---------- Vyapar history import ----------
+
+/// Which app record each Vyapar row became (kind PARTY, ITEM, INVOICE, PURCHASE...). Written in the same
+/// transaction as the record, so a re-run of the history import skips exactly what already exists.
+model VyaparImportMap {
+  id         String   @id @default(cuid())
+  businessId String
+  kind       String
+  vyaparId   String
+  appId      String
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, kind, vyaparId])
 }
