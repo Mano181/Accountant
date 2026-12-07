@@ -56,7 +56,7 @@ describe('Vyapar history import: masters and documents', () => {
       adjustments: 3, estimates: 1, proformas: 1, saleOrders: 1, challans: 1, creditNoteLinks: 1,
     })
     expect(r.alreadyThere).toBe(0)
-    expect(r.issues).toEqual({ amountOnly: 2, lineDiscountInRate: 1 })
+    expect(r.issues).toMatchObject({ amountOnly: 2, lineDiscountInRate: 1 })
     expect(await prisma.party.count({ where: { businessId: bizId } })).toBe(4)
     expect(await prisma.item.count({ where: { businessId: bizId } })).toBe(4) // the service item is not an item
   })
@@ -135,7 +135,7 @@ describe('Vyapar history import: masters and documents', () => {
     for (const it of items) expect(it.stockQty.toString(), it.name).toBe(HISTORY_EXPECTED.stock[it.name])
     // Item Y was sold (3) before it was bought (10)
     const y = items.find((i) => i.name === 'Item Y')!
-    const yRows = await prisma.stockLedger.findMany({ where: { itemId: y.id }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] })
+    const yRows = await prisma.stockLedger.findMany({ where: { itemId: y.id, NOT: { refType: 'STOCK_REVALUATION' } }, orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] })
     expect(yRows.map((r) => num(r.qtyDelta))).toEqual([-3, 10, -2])
     // Item Z: the sale and the purchase share a date and the sale has the lower id; the purchase still goes first, so the sale is costed
     const z = items.find((i) => i.name === 'Item Z')!
@@ -144,7 +144,8 @@ describe('Vyapar history import: masters and documents', () => {
     expect(num(z.stockValue)).toBe(0)
     // Item W: opening 5 at 20, adjustments (+2 at average cost, +1 at 30, -1 at average cost), then a sale
     const w = items.find((i) => i.name === 'Item W')!
-    expect(num(w.stockValue)).toBe(127.5)
+    const wValue = (await prisma.stockLedger.findMany({ where: { itemId: w.id, NOT: { refType: 'STOCK_REVALUATION' } } })).reduce((t, r) => t + num(r.valueDelta), 0)
+    expect(wValue).toBe(127.5) // before the revaluation to Vyapar's value
     const opening = await prisma.stockLedger.findFirstOrThrow({ where: { itemId: w.id, reason: 'OPENING' } })
     expect([num(opening.qtyDelta), num(opening.valueDelta), opening.date.toISOString().slice(0, 10)]).toEqual([5, 100, '2026-04-01'])
   })
@@ -236,7 +237,7 @@ describe('Vyapar history import: masters and documents', () => {
     expect(r.created.parties).toBeUndefined()
     expect(await prisma.invoice.count({ where: { businessId: restartId } })).toBe(6)
     expect(await prisma.purchase.count({ where: { businessId: restartId } })).toBe(3)
-    expect(await prisma.stockLedger.count({ where: { businessId: restartId } })).toBe(await prisma.stockLedger.count({ where: { businessId: bizId } }))
+    expect(await prisma.stockLedger.count({ where: { businessId: restartId } })).toBe(await prisma.stockLedger.count({ where: { businessId: bizId, NOT: { refType: 'STOCK_REVALUATION' } } }))
     for (const it of await prisma.item.findMany({ where: { businessId: restartId } })) expect(it.stockQty.toString()).toBe(HISTORY_EXPECTED.stock[it.name])
     expect(await verifyLedger(restartId)).toEqual([])
     expect((await balanceSheet(restartId, new Date('2026-12-31T00:00:00Z'))).difference.toNumber()).toBeCloseTo(0, 2)

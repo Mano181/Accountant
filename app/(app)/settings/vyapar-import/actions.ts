@@ -18,6 +18,7 @@ import { formatCutoverSummary, vyaparFileError, type CutoverFigures } from '@/li
 import type { SkippedRow } from '@/lib/item-import'
 import { readVyaparHistory } from '@/lib/vyapar-history-read'
 import { HistoryImportRefused, importHistory } from '@/lib/vyapar-history'
+import { importHistoryMoney } from '@/lib/vyapar-history-money'
 
 export interface BackupInfo {
   firmName: string
@@ -279,10 +280,12 @@ export interface HistoryImportState {
   alreadyThere?: number
   /** Counts of anything that could not be represented exactly, by code. */
   issues?: Record<string, number>
+  /** Rupee totals behind some issue codes, such as the netting links that were not imported. */
+  issueAmounts?: Record<string, string>
 }
 
 /**
- * Full-history import, masters and documents (payments, expenses, loans and reconciliation come in the next step). Owner only;
+ * Full-history import: masters, documents, payments, notes, expenses, loans, adjustments and the stock revaluation. Owner only;
  * the backup is read again here and written into the current business, which must be empty or the resume of an interrupted run.
  */
 export async function importHistoryAction(_prev: HistoryImportState, formData: FormData): Promise<HistoryImportState> {
@@ -293,8 +296,12 @@ export async function importHistoryAction(_prev: HistoryImportState, formData: F
   try {
     const model = await readVyaparHistory(new Uint8Array(await f.arrayBuffer()))
     const r = await importHistory(prisma, business.id, model, { userId })
+    const money = await importHistoryMoney(prisma, business.id, model, r.maps, { userId })
     for (const p of ['/parties', '/items', '/invoices', '/purchases', '/credit-notes', '/debit-notes', '/estimates', '/sale-orders', '/delivery-challans', '/accounts']) revalidatePath(p)
-    return { status: 'done', created: r.created, alreadyThere: r.alreadyThere, issues: r.issues }
+    return {
+      status: 'done', created: { ...r.created, ...money.created }, alreadyThere: r.alreadyThere + money.alreadyThere,
+      issues: { ...r.issues, ...money.issues }, issueAmounts: money.issueAmounts,
+    }
   } catch (e) {
     if (e instanceof VyaparBackupError || e instanceof HistoryImportRefused) return { status: 'error', message: e.message }
     console.error('vyapar history import failed', e instanceof Error ? e.message : 'unknown error')

@@ -24,7 +24,12 @@ type Tx = Prisma.TransactionClient
 
 export class HistoryImportRefused extends Error {}
 
-export interface HistoryProgress { phase: 'parties' | 'items' | 'accounts' | 'documents' | 'finish'; done: number; total: number }
+export interface HistoryProgress {
+  phase: 'parties' | 'items' | 'accounts' | 'documents' | 'finish'
+    | 'payments' | 'notes' | 'advances' | 'expenses' | 'loans' | 'adjustments' | 'revaluation' | 'ledger'
+  done: number
+  total: number
+}
 
 export interface HistoryImportOptions {
   userId?: string | null
