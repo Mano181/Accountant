@@ -33,6 +33,8 @@ export interface HistoryProgress {
 
 export interface HistoryImportOptions {
   userId?: string | null
+  /** Owner decision 2: a sale with no tax is a non-GST bill (default true). False makes every sale a GST invoice. */
+  zeroTaxAsNonGst?: boolean
   /** Called after each chunk commits. Throwing from it stops the import there (a later run resumes). */
   onProgress?: (p: HistoryProgress) => void | Promise<void>
 }
@@ -67,6 +69,21 @@ const D0 = new Decimal(0)
 const utc = (s: string) => new Date(`${s}T00:00:00Z`)
 const TX_OPTIONS = { timeout: 600_000, maxWait: 30_000 }
 
+/** Why a business cannot take a history import (it has data, or already had a Vyapar import), or null when it is empty. */
+export async function historyGuardError(db: PrismaClient, businessId: string): Promise<string | null> {
+  const [a, b, c, d, e, f, g, h, i, j, k, l, m, prior] = await Promise.all([
+    db.party.count({ where: { businessId } }), db.item.count({ where: { businessId } }), db.invoice.count({ where: { businessId } }),
+    db.purchase.count({ where: { businessId } }), db.creditNote.count({ where: { businessId } }), db.debitNote.count({ where: { businessId } }),
+    db.estimate.count({ where: { businessId } }), db.saleOrder.count({ where: { businessId } }), db.deliveryChallan.count({ where: { businessId } }),
+    db.payment.count({ where: { businessId } }), db.purchasePayment.count({ where: { businessId } }), db.expense.count({ where: { businessId } }),
+    db.stockLedger.count({ where: { businessId } }),
+    db.auditLog.count({ where: { businessId, action: { in: ['vyapar.import', 'vyapar.history'] } } }),
+  ])
+  if (a + b + c + d + e + f + g + h + i + j + k + l + m > 0) return 'This business already has parties, items or documents. Import the history into a new, empty business.'
+  if (prior > 0) return 'This business already had a Vyapar import. Import the history into a new, empty business.'
+  return null
+}
+
 export async function importHistory(
   db: PrismaClient,
   businessId: string,
@@ -80,16 +97,8 @@ export async function importHistory(
   const existing = new Map((await db.vyaparImportMap.findMany({ where: { businessId }, select: { kind: true, vyaparId: true, appId: true } })).map((m) => [`${m.kind}:${m.vyaparId}`, m.appId]))
   const resumed = existing.size > 0
   if (!resumed) {
-    const [a, b, c, d, e, f, g, h, i, j, k, l, m, prior] = await Promise.all([
-      db.party.count({ where: { businessId } }), db.item.count({ where: { businessId } }), db.invoice.count({ where: { businessId } }),
-      db.purchase.count({ where: { businessId } }), db.creditNote.count({ where: { businessId } }), db.debitNote.count({ where: { businessId } }),
-      db.estimate.count({ where: { businessId } }), db.saleOrder.count({ where: { businessId } }), db.deliveryChallan.count({ where: { businessId } }),
-      db.payment.count({ where: { businessId } }), db.purchasePayment.count({ where: { businessId } }), db.expense.count({ where: { businessId } }),
-      db.stockLedger.count({ where: { businessId } }),
-      db.auditLog.count({ where: { businessId, action: { in: ['vyapar.import', 'vyapar.history'] } } }),
-    ])
-    if (a + b + c + d + e + f + g + h + i + j + k + l + m > 0) throw new HistoryImportRefused('This business already has parties, items or documents. Import the history into a new, empty business.')
-    if (prior > 0) throw new HistoryImportRefused('This business already had a Vyapar import. Import the history into a new, empty business.')
+    const refusal = await historyGuardError(db, businessId)
+    if (refusal) throw new HistoryImportRefused(refusal)
   }
 
   const maps: HistoryIdMaps = {
@@ -291,7 +300,7 @@ export async function importHistory(
           const invoice = await tx.invoice.create({
             data: {
               businessId, partyId: partyOf(d), number: invoiceNo.get(d.txnId)!, clientId: `vyapar:${d.txnId}`, createdById: options.userId ?? null,
-              isGst: m.isGst, date, dueDate: d.dueDate ? utc(d.dueDate) : null, placeOfSupplyState: m.placeOfSupplyState, isInterState: m.interState,
+              isGst: options.zeroTaxAsNonGst === false ? true : m.isGst, date, dueDate: d.dueDate ? utc(d.dueDate) : null, placeOfSupplyState: m.placeOfSupplyState, isInterState: m.interState,
               ...headerAmounts(m), discountAmt: m.totals.discountAmt.toString(), roundOff: m.roundOff.toString(),
               amountPaid: '0', status: cancelled ? 'CANCELLED' : 'UNPAID', notes: d.description || null, ewayBillNo: d.ewayBillNo || null,
               lines: { create: lineRows(m, true) },

@@ -3,7 +3,7 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { currentUserId } from '@/lib/auth'
-import { prisma } from '@/lib/db'
+import { createBusinessForOwner } from '@/lib/business-create'
 import { businessSchema } from '@/lib/schemas/business'
 import { ACTIVE_BUSINESS_COOKIE } from '@/lib/tenant'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
@@ -26,23 +26,7 @@ export async function createBusinessAction(
 
   const d = parsed.data
 
-  const business = await prisma.business.create({
-    data: {
-      name: d.name,
-      gstin: d.gstin?.toUpperCase() ?? null,
-      stateCode: d.stateCode,
-      address: d.address ?? null,
-      phone: d.phone ?? null,
-      email: d.email ?? null,
-      invoicePrefix: d.invoicePrefix || 'INV-',
-      nonGstPrefix: d.nonGstPrefix || 'BOS-',
-      memberships: {
-        create: { userId, role: 'OWNER' },
-      },
-      // Every business starts with a Cash account; bank accounts are added from Accounts
-      moneyAccounts: { create: { name: 'Cash', type: 'CASH' } },
-    },
-  })
+  const business = await createBusinessForOwner(userId, d)
 
   const jar = await cookies()
   jar.set(ACTIVE_BUSINESS_COOKIE, business.id, {
