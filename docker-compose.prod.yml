@@ -1,0 +1,121 @@
+# Production stack: Caddy (HTTPS) -> app -> Postgres, plus the nightly encrypted off-site backup.
+# Only Caddy publishes ports. Everything is configured from .env.prod (see .env.prod.example):
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# The local dev stack is docker-compose.yml; this file does not touch it.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: accountant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-accountant}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U accountant -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    logging: *logging
+
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://accountant:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-accountant}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 512m
+    logging: *logging
+
+  app:
+    build: .
+    expose:
+      - "3000"
+    environment:
+      DATABASE_URL: postgresql://accountant:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-accountant}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET must be set in .env.prod}
+      # Behind Caddy the app sees plain http; AUTH_URL tells Auth.js the public https address, so
+      # cookies are Secure and redirects are right. AUTH_TRUST_HOST accepts Caddy's forwarded Host.
+      AUTH_URL: https://${DOMAIN:?DOMAIN must be set in .env.prod}${PUBLIC_PORT:+:${PUBLIC_PORT}}
+      AUTH_TRUST_HOST: "true"
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+      BACKUP_STATUS_PATH: /backups/status.json
+    volumes:
+      - backups:/backups:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://$$(hostname):3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env.prod}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *logging
+
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+      PGHOST: db
+      PGUSER: accountant
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-accountant}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT (the age PUBLIC key) must be set in .env.prod}
+      RCLONE_REMOTE: ${RCLONE_REMOTE:?RCLONE_REMOTE (e.g. gdrive:AccountantBackups) must be set in .env.prod}
+      RCLONE_CONFIG: /secrets/rclone.conf
+    volumes:
+      - backups:/backups
+      - ${SECRETS_DIR:-./secrets}:/secrets   # holds rclone.conf; read-write because rclone refreshes OAuth tokens
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 256m
+    logging: *logging
+
+volumes:
+  db_data:
+  backups:
+  caddy_data:
+  caddy_config:

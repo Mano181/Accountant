@@ -38,6 +38,8 @@ services:
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+    volumes:
+      - ./backups:/backups:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

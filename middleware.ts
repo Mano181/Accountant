@@ -3,7 +3,10 @@ import type { NextRequest } from 'next/server'
 import { getToken } from 'next-auth/jwt'
 
 export async function middleware(req: NextRequest) {
-  const token = await getToken({ req, secret: process.env.AUTH_SECRET })
+  // Over HTTPS Auth.js names the cookie __Secure-authjs.session-token; getToken only looks for that name
+  // when told so (behind a proxy the request itself looks like plain http).
+  const secureCookie = (process.env.AUTH_URL ?? '').startsWith('https://')
+  const token = await getToken({ req, secret: process.env.AUTH_SECRET, secureCookie })
   if (!token) {
     return NextResponse.redirect(new URL('/sign-in', req.url))
   }

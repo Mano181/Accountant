@@ -14,6 +14,8 @@ The app runs in **Docker**, not a local dev server:
 docker compose up -d --build     # db (127.0.0.1:5433) → migrate (prisma migrate deploy) → app on :3000, plus a nightly backup service
 ```
 
+**Production** is a separate stack, `docker-compose.prod.yml` (Caddy HTTPS -> app -> Postgres, nothing but 80/443 published, config from `.env.prod`, see `.env.prod.example`), with a backup service (`scripts/backup-prod.sh`: nightly dump, age-encrypted to the owner's public key, rclone off-site, weekly restore self-test, `status.json` read by Settings > Backups). `DEPLOY.md` is the owner's runbook; `scripts/restore.sh` and `scripts/backup-now.sh` are the drill tools. Behind the proxy `middleware.ts` needs `AUTH_URL` to be https, or it looks for the wrong cookie name. Dev is unchanged.
+
 After code changes, rebuild with the same command. The `migrate` service runs `prisma migrate deploy`, so **every schema change needs a migration file** (`npm run db:migrate` locally, against the Docker DB). Never use `db push` on the live DB.
 
 **The data in this DB is test data** (the owner confirmed it on 2026-11-29), so resetting and reseeding is fine and no restore drills are needed. A dump and the health check are still cheap, and worth taking if that ever changes:

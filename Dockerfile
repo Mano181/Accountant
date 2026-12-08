@@ -30,6 +30,8 @@ RUN addgroup --system --gid 1001 nodejs \
 # standalone output + static assets
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static    ./.next/static
+# manifest, icons and the service worker (standalone output does not include public/)
+COPY --from=builder --chown=nextjs:nodejs /app/public          ./public
 
 # prisma client (used at runtime by server actions)
 COPY --from=builder /app/node_modules/.prisma              ./node_modules/.prisma

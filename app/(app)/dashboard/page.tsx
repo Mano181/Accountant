@@ -11,6 +11,7 @@ import { profitAndLoss } from '@/lib/reports'
 import { monthBuckets, fyOfMonth, parseISODate } from '@/lib/period-range'
 import { PageHeader, Card, CardHeader, Table, Th, Td, LinkButton, EmptyState, StatusBadge, StatCard } from '@/components/ui'
 import { ClickableRow } from '@/components/clickable-row'
+import { BackupBanner } from '@/components/backup-banner'
 import { BarsChart, Sparkline } from '@/components/charts'
 import { ArrowDownToLine, FilePlus, Receipt, ShoppingCart } from 'lucide-react'
 import type { Metadata } from 'next'
@@ -251,6 +252,7 @@ export default async function DashboardPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title={business.name} description="Your billing at a glance." />
+      {owner && <BackupBanner />}
 
       {/* Quick actions */}
       <div className="flex flex-wrap gap-2">

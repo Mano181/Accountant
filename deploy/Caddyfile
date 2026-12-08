@@ -1,0 +1,17 @@
+# Caddy gets and renews the HTTPS certificate for {$DOMAIN} by itself (Let's Encrypt; for
+# "localhost" it uses its own internal CA). The app sets its own CSP and HSTS in next.config.ts,
+# so those are only filled in here when the app did not send them (the "?" prefix).
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		?Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# /api/health is just another path here: it stays reachable for uptime monitors.
+	reverse_proxy app:3000
+}
