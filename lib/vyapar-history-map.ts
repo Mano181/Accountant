@@ -63,6 +63,19 @@ function discountPercent(l: HistoryLine, gross: Decimal): Decimal {
   return amt.greaterThan(0) && gross.greaterThan(0) ? amt.div(gross).times(100) : D0
 }
 
+/**
+ * Vyapar's stored line total (taxable value + tax) is what the bill actually charged. A few lines carry a
+ * price and discount that disagree with it (the discount was applied but not kept on the line), so when they
+ * do, the discount is taken from the stored total instead. Returns null when the line's own fields agree.
+ */
+function impliedDiscountPercent(l: HistoryLine, gross: Decimal): Decimal | null {
+  if (!gross.greaterThan(0)) return null
+  const storedNet = D(l.total).minus(D(l.taxAmount))
+  const fieldNet = gross.minus(gross.times(discountPercent(l, gross)).div(100))
+  if (storedNet.isNegative() || storedNet.minus(fieldNet).abs().lessThanOrEqualTo('0.01')) return null
+  return gross.minus(storedNet).div(gross).times(100)
+}
+
 export function mapDocument(doc: HistoryDoc, ctx: MapContext): MappedDoc {
   const issues: string[] = []
   const docTaxAmount = D(doc.taxAmount)
@@ -89,6 +102,8 @@ export function mapDocument(doc: HistoryDoc, ctx: MapContext): MappedDoc {
 
   const lines: MappedLine[] = item.map((x) => {
     const rate = x.taxed ? D(x.l.taxRate) : hasDocTax ? docRate : D0
+    const implied = impliedDiscountPercent(x.l, x.gross)
+    if (implied && !issues.includes('lineTotalUsed')) issues.push('lineTotalUsed')
     return {
       itemId: x.info ? x.l.itemId : null,
       description: x.info?.name ?? (x.l.description || 'Item'),
@@ -96,7 +111,7 @@ export function mapDocument(doc: HistoryDoc, ctx: MapContext): MappedDoc {
       qty: x.qty.toString(),
       unit: x.l.unit || x.info?.unit || 'PCS',
       rate: x.price.toString(),
-      discountPct: discountPercent(x.l, x.gross).toString(),
+      discountPct: (implied ?? discountPercent(x.l, x.gross)).toString(),
       gstRatePct: rate.toString(),
     }
   })

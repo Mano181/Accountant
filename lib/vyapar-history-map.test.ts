@@ -36,6 +36,21 @@ describe('mapDocument', () => {
     expect(m.roundOff.toFixed(2)).toBe('0.00')
   })
 
+  it('trusts the stored line total when the price and discount disagree with it', () => {
+    // Price 100, no discount stored, but Vyapar charged 34 + 18% GST: a 66% discount it did not keep on the line
+    const m = mapDocument(doc({ total: '40.12', lines: [line({ taxAmount: '6.12', taxRate: '18', total: '40.12' })] }), ctx)
+    expect(m.totals.subTotal.toFixed(2)).toBe('34.00')
+    expect(m.totals.cgstAmt.plus(m.totals.sgstAmt).toFixed(2)).toBe('6.12')
+    expect(m.roundOff.toFixed(2)).toBe('0.00')
+    expect(m.issues).toContain('lineTotalUsed')
+  })
+
+  it('leaves a line alone when its own fields agree with its total', () => {
+    const m = mapDocument(doc({ total: '90.00', lines: [line({ discountPercent: '10', total: '90' })] }), ctx)
+    expect(m.lines[0].discountPct).toBe('10')
+    expect(m.issues).not.toContain('lineTotalUsed')
+  })
+
   it('makes a taxed document a GST invoice with the line rate', () => {
     const m = mapDocument(doc({ total: '118.00', lines: [line({ taxAmount: '18', taxRate: '18', total: '118' })] }), ctx)
     expect(m.isGst).toBe(true)

@@ -15,6 +15,7 @@ export const ISSUE_INFO: Record<string, IssueInfo> = {
   placeOfSupplyUnknown: { title: 'Unrecognised place of supply', text: 'The state on these documents could not be matched; your business state is used.' },
   mixedGstIgst: { title: 'Bills mixing GST and IGST', text: 'A bill with both kinds of tax cannot be represented; it is stored as inter-state (IGST) if any line was IGST. The total is unchanged.', confirm: true },
   taxCodeDiffersFromPlace: { title: 'Tax type differs from place of supply', text: 'The tax Vyapar charged (GST or IGST) does not match the customer\'s state. The tax Vyapar charged is kept.' },
+  lineTotalUsed: { title: 'Lines whose discount was not stored', text: 'Vyapar charged less than the line\'s price and discount say. The line\'s own total is used, so the discount and GST match what the bill charged.' },
   lineDiscountInRate: { title: 'Line discounts on purchases and returns', text: 'The app has no discount field there, so the line shows the net rate. Amounts are exact.' },
   duplicateNumber: { title: 'Duplicate numbers', text: 'Two documents had the same number; the later one is numbered VYP-<id>.' },
   partyWarning: { title: 'Party details left out', text: 'A phone, email or GSTIN in the backup was not valid and was left out.' },
