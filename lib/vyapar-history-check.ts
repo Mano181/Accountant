@@ -214,18 +214,31 @@ export function buildReport(e: Expected, a: Actual): CheckReport {
 
   // ----- stock -----
   const itemBad: CheckDetail[] = [], valueBad: CheckDetail[] = []
-  let appQty = D0, appValue = D0
+  let appQty = D0, appValue = D0, expValue = D0, belowZeroValue = D0, belowZeroCount = 0
   for (const i of e.items) {
     const act = a.items.get(i.itemId) ?? { qty: D0, value: D0 }
-    appQty = appQty.plus(act.qty); appValue = appValue.plus(act.value)
+    appQty = appQty.plus(act.qty)
     if (act.qty.minus(i.qty).abs().greaterThan('0.0005')) itemBad.push({ ref: String(i.itemId), label: i.name, expected: i.qty.toString(), actual: act.qty.toString(), diff: act.qty.minus(i.qty).toString() })
+    // Vyapar values an item sold below zero at 0; the app keeps the provisional cost of the missing units
+    // until their purchase is entered, so those items are reported separately, not compared.
+    if (i.qty.lessThanOrEqualTo(0)) {
+      if (!act.value.isZero()) { belowZeroCount++; belowZeroValue = belowZeroValue.plus(act.value) }
+      continue
+    }
+    appValue = appValue.plus(act.value); expValue = expValue.plus(i.value)
     if (q(act.value).minus(q(i.value)).abs().greaterThan(TOL)) valueBad.push({ ref: String(i.itemId), label: i.name, expected: q(i.value).toFixed(2), actual: q(act.value).toFixed(2), diff: q(act.value.minus(i.value)).toFixed(2) })
   }
   rows.push(row('stock.qty.items', 'Items whose stock quantity equals Vyapar', e.items.length, e.items.length - itemBad.length, { count: true, details: itemBad }))
   rows.push(row('stock.qty.total', 'Total stock quantity', e.totalQty, appQty, { tolerance: '0.0005' }))
-  rows.push(row('stock.value.total', 'Closing stock value', e.totalValue, appValue, {
+  rows.push(row('stock.value.total', 'Closing stock value (items in stock)', expValue, appValue, {
     details: valueBad, note: valueBad.length > 0 ? 'Equal only after the stock revaluation step (matchVyaparStockValue).' : undefined,
   }))
+  if (belowZeroCount > 0) {
+    rows.push({
+      key: 'stock.value.belowZero', label: `Provisional cost on ${belowZeroCount} items sold below zero`, expected: '0.00', actual: q(belowZeroValue).toFixed(2), diff: null, status: 'INFO',
+      note: 'Vyapar shows these at 0. The app keeps the cost of the units sold before they were bought; entering their purchases settles it.',
+    })
+  }
 
   // ----- documents -----
   const names: Record<string, string> = {

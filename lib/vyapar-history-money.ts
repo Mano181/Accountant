@@ -437,6 +437,10 @@ export async function importHistoryMoney(
         const qty = new Decimal(cur.stockQty.toString())
         if (qty.lessThanOrEqualTo(0) && !target.isZero()) note('revalNonPositiveQtyValue')
         if (qty.greaterThan(0) && target.isZero()) note('revalPositiveQtyZeroValue')
+        // Only items actually in stock are matched to Vyapar. An item sold below zero carries the app's provisional
+        // cost for the missing units, which its next purchase settles; forcing it to Vyapar's 0 would leave that
+        // value stranded on the item once the purchase is entered.
+        if (qty.lessThanOrEqualTo(0)) continue
         if (delta.abs().lessThan(0.00005)) continue
         // Quantity unchanged; moveStock books the value against "Stock gains and losses" and recomputes the average cost
         await moveStock(tx, { businessId, itemId, qtyDelta: 0, value: delta, date: when, reason: 'ADJUSTMENT', refType: 'STOCK_REVALUATION', refId: `vyapar-reval:${it.itemId}` })

@@ -39,6 +39,34 @@ describe('Vyapar history import under FIFO', () => {
     expect(bs.difference.toNumber()).toBeCloseTo(0, 1)
   })
 
+  it('never revalues an item that is below zero, and the check reports its provisional cost instead', async () => {
+    const { moveStock } = await import('@/lib/stock')
+    const { reconcileHistory } = await import('@/lib/vyapar-history-check')
+    const b = await prisma.business.create({ data: { name: 'VF Below', stateCode: '34', stockValuation: 'FIFO' } })
+    ids.push(b.id)
+    const model = await readVyaparHistory(vyb)
+    const r = await importHistory(prisma, b.id, model)
+    await importHistoryMoney(prisma, b.id, model, r.maps, { matchVyaparStockValue: false })
+    // Sell 3 more of an item that ends at zero, so it goes below zero with a provisional (negative) value
+    const z = await prisma.item.findFirstOrThrow({ where: { businessId: b.id, name: 'Item Z' } })
+    await prisma.$transaction((tx) => moveStock(tx, { businessId: b.id, itemId: z.id, qtyDelta: -3, date: new Date('2026-06-30T00:00:00Z'), reason: 'ADJUSTMENT', refType: 'TEST', refId: 'below-zero' }))
+    const before = await prisma.item.findUniqueOrThrow({ where: { id: z.id } })
+    expect(num(before.stockQty)).toBe(-3)
+
+    // The revaluation step (re-run, restartable) must leave that item alone
+    await importHistoryMoney(prisma, b.id, model, r.maps, { matchVyaparStockValue: true })
+    const after = await prisma.item.findUniqueOrThrow({ where: { id: z.id } })
+    expect(after.stockValue.toString()).toBe(before.stockValue.toString())
+    expect(await prisma.stockLedger.count({ where: { itemId: z.id, refType: 'STOCK_REVALUATION' } })).toBe(0)
+    expect(await verifyLedger(b.id)).toEqual([])
+
+    // Reported as INFO, not counted against the closing stock value of items in stock
+    const report = await reconcileHistory(prisma, b.id, model, { spreadAdvances: true })
+    const info = report.rows.find((row) => row.key === 'stock.value.belowZero')
+    if (num(before.stockValue) !== 0) expect(info?.status).toBe('INFO')
+    expect(report.rows.find((row) => row.key === 'stock.value.total')?.status).toBe('OK')
+  })
+
   it('a full run sets FIFO itself and the revaluation is only the small residual', async () => {
     const b = await prisma.business.create({ data: { name: 'VF Run', stateCode: '34' } })
     ids.push(b.id)
