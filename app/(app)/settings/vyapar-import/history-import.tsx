@@ -179,7 +179,7 @@ export function HistoryImport() {
               <label className="flex items-start gap-2"><input type="checkbox" className={`${box} mt-0.5`} checked={nonGst} disabled={running} onChange={(e) => setNonGst(e.target.checked)} />
                 <span><b>Sales with no tax become non-GST bills</b> ({p.zeroTaxSales.toLocaleString('en-IN')} of {p.rows.find((r) => r.key === 'sales')?.count.toLocaleString('en-IN') ?? 0} sales); the rest are GST invoices. Off: every sale is a GST invoice, with 0% tax where Vyapar had none. Confirm the classification with your CA.</span></label>
               <label className="flex items-start gap-2"><input type="checkbox" className={`${box} mt-0.5`} checked={reval} disabled={running} onChange={(e) => setReval(e.target.checked)} />
-                <span><b>Match Vyapar&apos;s stock value.</b> Quantities always match. One value-only correction per item makes closing stock {inr(p.items.stockValue)}, as in Vyapar. Off: stock keeps the value the history gives.</span></label>
+                <span><b>Match Vyapar&apos;s stock value.</b> Quantities always match. Stock is valued first in, first out, as Vyapar does it, so values already agree for most items; a small value-only correction on the rest makes closing stock {inr(p.items.stockValue)}, as in Vyapar. Off: stock keeps the value the history gives.</span></label>
             </div>
           </Card>
 

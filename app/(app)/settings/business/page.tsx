@@ -2,6 +2,8 @@ import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { fyCode, formatDocumentNumber } from '@/lib/numbering'
 import { todayIST } from '@/lib/dates'
+import { setStockValuationAction } from './actions'
+import { Button } from '@/components/ui'
 import { BusinessSettingsForm } from './business-settings-form'
 import { Card, CardHeader, PageHeader, LinkButton } from '@/components/ui'
 import type { Metadata } from 'next'
@@ -21,8 +23,11 @@ export default async function BusinessSettingsPage() {
       bankIfsc: true,
       upiId: true,
       termsAndConditions: true,
+      stockValuation: true,
     },
   })
+  const stockMoved = (await prisma.stockLedger.count({ where: { businessId: business.id } })) > 0
+  const fifo = biz?.stockValuation === 'FIFO'
 
   // Preview the next numbers in this financial year's series
   const fy = fyCode(todayIST())
@@ -61,6 +66,34 @@ export default async function BusinessSettingsPage() {
         />
         <div className="px-4 py-3">
           <LinkButton href="/api/export" prefetch={false} variant="secondary">Download all my data (Excel)</LinkButton>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Stock valuation"
+          description="How the cost of goods sold and the value of your stock are worked out."
+        />
+        <div className="grid gap-3 px-4 py-3 text-sm">
+          {stockMoved ? (
+            <p>
+              Your stock is valued by <strong>{fifo ? 'FIFO (first in, first out)' : 'weighted average'}</strong>. It was fixed when
+              the first stock moved and can no longer be changed, because earlier movements would stay valued the other way.
+            </p>
+          ) : (
+            <form action={setStockValuationAction} className="flex flex-wrap items-center gap-3">
+              <select name="stockValuation" defaultValue={biz?.stockValuation ?? 'WEIGHTED_AVERAGE'} aria-label="Stock valuation" className="h-10 rounded-md border border-border bg-surface px-3">
+                <option value="WEIGHTED_AVERAGE">Weighted average</option>
+                <option value="FIFO">FIFO (first in, first out), Vyapar&apos;s method</option>
+              </select>
+              <Button type="submit" variant="secondary">Save</Button>
+              <p className="w-full text-muted">You can choose until your first stock movement (opening stock, bill or sale). After that it is fixed.</p>
+            </form>
+          )}
+          <p className="text-muted">
+            FIFO costs each sale from your oldest purchases first. Weighted average uses the running average cost. Selling
+            more than you have in stock is costed provisionally and corrected when the next purchase arrives.
+          </p>
         </div>
       </Card>
 

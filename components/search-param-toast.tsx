@@ -39,6 +39,7 @@ const MESSAGES: Record<string, string> = {
   'staff-reset': 'Password reset. They must change it when they sign in.',
   'staff-removed': 'Staff member removed.',
   'opening-saved': 'Opening balance saved.',
+  'valuation-saved': 'Stock valuation saved.',
   'issued-cheque-cleared': 'Cheque cleared. It has now left your bank account.',
   'cheque-deposited': 'Cheque marked as deposited.',
   'cheque-cleared': 'Cheque cleared. It now counts as money in the bank.',
@@ -54,6 +55,8 @@ const WARNING_MESSAGES: Record<string, string> = {
 // Errors that can come from any page (the rest are shown by the page itself)
 const ERROR_MESSAGES: Record<string, string> = {
   'owner-only': 'Only the owner can do that.',
+  'valuation-locked': 'Stock valuation is fixed once stock has moved.',
+  'invalid-valuation': 'Choose a valuation method.',
   'period-locked': 'The books are locked for that date. Ask the owner to unlock them first.',
 }
 

@@ -81,7 +81,7 @@ enum Role {
 }
 
 model Business {
-  id                      String    @id @default(cuid())
+  id                      String         @id @default(cuid())
   name                    String
   gstin                   String?
   stateCode               String // GST state code, e.g. "33" for Tamil Nadu
@@ -89,18 +89,18 @@ model Business {
   phone                   String?
   email                   String?
   logoUrl                 String?
-  invoicePrefix           String    @default("INV-")
-  nextInvoiceNo           Int       @default(1)
-  nonGstPrefix            String    @default("BOS-")
-  nextNonGstNo            Int       @default(1)
-  estimatePrefix          String    @default("EST-")
-  nextEstimateNo          Int       @default(1)
-  creditNotePrefix        String    @default("CR-")
-  nextCreditNoteNo        Int       @default(1)
-  debitNotePrefix         String    @default("DR-")
-  nextDebitNoteNo         Int       @default(1)
-  loanPrefix              String    @default("LOAN-")
-  nextLoanNo              Int       @default(1)
+  invoicePrefix           String         @default("INV-")
+  nextInvoiceNo           Int            @default(1)
+  nonGstPrefix            String         @default("BOS-")
+  nextNonGstNo            Int            @default(1)
+  estimatePrefix          String         @default("EST-")
+  nextEstimateNo          Int            @default(1)
+  creditNotePrefix        String         @default("CR-")
+  nextCreditNoteNo        Int            @default(1)
+  debitNotePrefix         String         @default("DR-")
+  nextDebitNoteNo         Int            @default(1)
+  loanPrefix              String         @default("LOAN-")
+  nextLoanNo              Int            @default(1)
   defaultPaymentTermsDays Int?
   lockedThrough           DateTime? // documents dated on or before this day can't be created, edited or cancelled
   bankName                String? // printed on invoices so customers can pay
@@ -109,15 +109,16 @@ model Business {
   upiId                   String? // makes a UPI QR for the amount due on the invoice PDF
   termsAndConditions      String?
   // Invoice print settings (Settings -> Invoice print)
-  invoiceTheme            String    @default("CLASSIC") // CLASSIC | MODERN | COMPACT
-  invoicePaper            String    @default("A4") // A4 | A5
-  invoiceAccent           String    @default("#c8102e")
-  printShowHsn            Boolean   @default(true)
-  printShowDiscount       Boolean   @default(true)
-  printShowUnit           Boolean   @default(true)
-  printShowSignature      Boolean   @default(true)
-  printShowBank           Boolean   @default(true)
-  createdAt               DateTime  @default(now())
+  invoiceTheme            String         @default("CLASSIC") // CLASSIC | MODERN | COMPACT
+  invoicePaper            String         @default("A4") // A4 | A5
+  invoiceAccent           String         @default("#c8102e")
+  printShowHsn            Boolean        @default(true)
+  printShowDiscount       Boolean        @default(true)
+  printShowUnit           Boolean        @default(true)
+  printShowSignature      Boolean        @default(true)
+  printShowBank           Boolean        @default(true)
+  stockValuation          StockValuation @default(WEIGHTED_AVERAGE) // how stock is valued; fixed once stock has moved
+  createdAt               DateTime       @default(now())
 
   assets           BusinessAsset[]
   memberships      Membership[]
@@ -466,6 +467,11 @@ model Expense {
 
 // ---------- Stock ----------
 
+enum StockValuation {
+  WEIGHTED_AVERAGE
+  FIFO
+}
+
 enum StockReason {
   OPENING
   SALE
@@ -477,6 +483,7 @@ enum StockReason {
 
 model StockLedger {
   id         String      @id @default(cuid())
+  seq        Int         @default(autoincrement()) // strict creation order, which FIFO replays
   businessId String
   itemId     String
   date       DateTime

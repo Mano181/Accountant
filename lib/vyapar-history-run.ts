@@ -131,6 +131,8 @@ export async function runHistoryStep(db: PrismaClient, businessId: string, model
     const refusal = hasRows === 0 ? await historyGuardError(db, businessId) : 'This business already has Vyapar rows but no recorded start.'
     if (refusal) throw new HistoryImportRefused(refusal)
     const options = o.options ?? DEFAULT_RUN_OPTIONS
+    // Vyapar values stock first in, first out; set it before any stock moves so the replay reproduces its values
+    if ((await db.stockLedger.count({ where: { businessId } })) === 0) await db.business.updateMany({ where: { id: businessId }, data: { stockValuation: 'FIFO' } })
     await db.vyaparImportMap.create({ data: { businessId, kind: 'RUN', vyaparId: 'options', appId: encodeRunOptions(options) } })
     await audit({
       businessId, userId: o.userId, action: 'vyapar.history.start', entity: 'Business', entityId: businessId,

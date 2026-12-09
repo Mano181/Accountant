@@ -36,8 +36,119 @@ export class StockItemNotFoundError extends Error {
   }
 }
 
+export const FIFO_DEFICIT_FILL = 'FIFO_DEFICIT_FILL'
+
 const dec = (v: { toString(): string } | null | undefined) => new Decimal(v == null ? 0 : v.toString())
 const round4 = (d: Decimal) => d.toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
+
+
+// ---------- FIFO valuation (Business.stockValuation = FIFO) ----------
+
+interface FifoLayer { qty: Decimal; cost: Decimal; refId: string | null }
+interface FifoDeficit { qty: Decimal; cost: Decimal }
+export interface FifoState {
+  layers: FifoLayer[]
+  /** Units sold or returned that the layers could not cover, with the provisional cost they were valued at. Filled by the next inflow. */
+  deficits: FifoDeficit[]
+  /** Unit cost of the latest real inflow: the provisional cost of a shortfall. */
+  lastCost: Decimal | null
+}
+export interface FifoRow { qtyDelta: Decimal.Value; valueDelta: Decimal.Value; refType: string | null; refId: string | null }
+
+/** Reversals (document edited or cancelled) undo a document's movements; they are not new inflows or outflows. */
+const isReversal = (refType: string | null | undefined) => /_(EDITED|CANCELLED)$/.test(refType ?? '')
+
+export const emptyFifo = (): FifoState => ({ layers: [], deficits: [], lastCost: null })
+
+/** Take `qty` from the oldest layers first. Returns the cost consumed and the quantity no layer could cover. */
+function consumeOldest(st: FifoState, qty: Decimal): { cost: Decimal; short: Decimal } {
+  let need = qty
+  let cost = new Decimal(0)
+  while (need.greaterThan(0) && st.layers.length > 0) {
+    const l = st.layers[0]
+    const take = Decimal.min(l.qty, need)
+    cost = cost.plus(take.times(l.cost))
+    l.qty = l.qty.minus(take)
+    need = need.minus(take)
+    if (l.qty.isZero()) st.layers.shift()
+  }
+  return { cost, short: need }
+}
+
+const cloneFifo = (st: FifoState): FifoState => ({
+  layers: st.layers.map((l) => ({ ...l })),
+  deficits: st.deficits.map((d) => ({ ...d })),
+  lastCost: st.lastCost,
+})
+
+/** An inflow first fills the deficit (those units never become a layer); the rest is a new layer (at the front for a reversal). Returns what it filled. */
+function addInflow(st: FifoState, qty: Decimal, unitCost: Decimal, refId: string | null, toFront = false): FifoDeficit[] {
+  const filled: FifoDeficit[] = []
+  let rest = qty
+  while (rest.greaterThan(0) && st.deficits.length > 0) {
+    const d = st.deficits[0]
+    const take = Decimal.min(d.qty, rest)
+    filled.push({ qty: take, cost: d.cost })
+    d.qty = d.qty.minus(take)
+    rest = rest.minus(take)
+    if (d.qty.isZero()) st.deficits.shift()
+  }
+  if (rest.greaterThan(0)) st.layers[toFront ? 'unshift' : 'push']({ qty: rest, cost: unitCost, refId })
+  return filled
+}
+
+/** What a movement does to the layers. `value` is the movement's own rupee value, which only reversals and inflows rely on. */
+function applyFifo(st: FifoState, m: { qty: Decimal; value: Decimal; refType: string | null; refId: string | null }) {
+  if (m.qty.isZero()) return { filled: [] as FifoDeficit[], outCost: new Decimal(0), short: new Decimal(0) }
+  const reversal = isReversal(m.refType)
+  const unit = m.value.div(m.qty)
+  if (m.qty.greaterThan(0)) {
+    // Undoing an outflow puts the goods back at the front: a sale took the oldest layers, so they are the oldest again
+    const filled = addInflow(st, m.qty, unit, m.refId, reversal)
+    if (!reversal) st.lastCost = unit
+    return { filled, outCost: new Decimal(0), short: new Decimal(0) }
+  }
+  const qty = m.qty.negated()
+  if (reversal) {
+    // Undoing an inflow: remove the layers that document made (newest first), then whatever else is oldest
+    let need = qty
+    for (let i = st.layers.length - 1; i >= 0 && need.greaterThan(0); i--) {
+      const l = st.layers[i]
+      if (m.refId === null || l.refId !== m.refId) continue
+      const take = Decimal.min(l.qty, need)
+      l.qty = l.qty.minus(take)
+      need = need.minus(take)
+      if (l.qty.isZero()) st.layers.splice(i, 1)
+    }
+    const { short } = consumeOldest(st, need)
+    if (short.greaterThan(0)) st.deficits.push({ qty: short, cost: unit.abs() })
+    return { filled: [] as FifoDeficit[], outCost: new Decimal(0), short: new Decimal(0) }
+  }
+  const { cost, short } = consumeOldest(st, qty)
+  return { filled: [] as FifoDeficit[], outCost: cost, short }
+}
+
+/**
+ * The item's FIFO layers and deficit, derived by replaying its whole ledger in creation order
+ * (`seq`). A deficit's provisional cost is read back from the outflow's own value, so the replay
+ * needs nothing but the ledger. Replay (rather than a layer table) means there is nothing to keep
+ * in step: a rebuild from the ledger is the state, whatever edits and cancels happened.
+ */
+export function replayFifo(rows: FifoRow[]): FifoState {
+  const st = emptyFifo()
+  for (const r of rows) {
+    const qty = new Decimal(r.qtyDelta)
+    const value = new Decimal(r.valueDelta)
+    if (qty.isZero()) continue
+    const out = applyFifo(st, { qty, value, refType: r.refType, refId: r.refId })
+    if (out.short.greaterThan(0)) st.deficits.push({ qty: out.short, cost: value.negated().minus(out.outCost).div(out.short) })
+  }
+  return st
+}
+
+/** The unit cost a shortfall is valued at until a later purchase fixes it. */
+const provisionalCost = (st: FifoState, purchasePrice: Decimal.Value | null | undefined) =>
+  st.lastCost ?? dec(purchasePrice as never)
 
 /**
  * The single way to change stock. In the caller's transaction it
@@ -63,7 +174,29 @@ export async function moveStock(tx: Tx, m: StockMove): Promise<StockMoveResult> 
   })
 
   const unitCost = dec(item.avgCost ?? item.purchasePrice)
-  const value = round4(m.value !== undefined ? new Decimal(m.value) : delta.times(unitCost))
+  let value = round4(m.value !== undefined ? new Decimal(m.value) : delta.times(unitCost))
+
+  // FIFO: an outflow costs what the oldest layers cost; an inflow that fills a deficit corrects the earlier sale's cost
+  let fillCost = new Decimal(0)
+  const biz = await tx.business.findUniqueOrThrow({ where: { id: m.businessId }, select: { stockValuation: true } })
+  if (biz.stockValuation === 'FIFO' && !delta.isZero()) {
+    const rows = await tx.stockLedger.findMany({
+      where: { businessId: m.businessId, itemId: m.itemId },
+      orderBy: { seq: 'asc' },
+      select: { qtyDelta: true, valueDelta: true, refType: true, refId: true },
+    })
+    const st = replayFifo(rows)
+    const reversal = isReversal(m.refType)
+    if (delta.isNegative() && !reversal) {
+      const { cost, short } = consumeOldest(cloneFifo(st), delta.negated())
+      value = round4(cost.plus(short.times(provisionalCost(st, item.purchasePrice))).negated())
+    } else if (delta.greaterThan(0) && !reversal) {
+      // Units that fill a deficit were already costed in the sale at a provisional cost; the difference is cost of goods
+      if (m.value === undefined) value = round4(delta.times(unitCost))
+      const unit = value.div(delta)
+      for (const f of addInflow(cloneFifo(st), delta, unit, null)) fillCost = fillCost.plus(f.qty.times(unit.minus(f.cost)))
+    }
+  }
 
   const stockQty = dec(item.stockQty).plus(delta)
   const stockValue = dec(item.stockValue).plus(value)
@@ -93,6 +226,15 @@ export async function moveStock(tx: Tx, m: StockMove): Promise<StockMoveResult> 
 
   // Documents carry their goods in their own journal entry; anything else (corrections) is posted here
   if (!FAMILY_REF_TYPES.includes(m.refType)) await postSource(tx, m.businessId, 'STOCK_MOVE', row.id)
+
+  // FIFO deficit fill: move the cost difference out of stock into cost of goods (a value-only movement, posted to COGS by the ledger)
+  const fill = round4(fillCost)
+  if (!fill.isZero()) {
+    await moveStock(tx, {
+      businessId: m.businessId, itemId: m.itemId, qtyDelta: 0, value: fill.negated(), date: m.date,
+      reason: 'ADJUSTMENT', refType: FIFO_DEFICIT_FILL, refId: m.refId ?? null,
+    })
+  }
 
   return { name: item.name, stockQty, negative: stockQty.isNegative() }
 }

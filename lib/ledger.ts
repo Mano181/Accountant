@@ -340,10 +340,12 @@ const buildStockMove: Builder = async (c, businessId, id) => {
   if (!row || FAMILY_REF_TYPES.includes(row.refType ?? '')) return null
   const value = dec(row.valueDelta)
   const opening = row.reason === 'OPENING'
+  // FIFO: a purchase that fills earlier negative stock settles the real cost of those sales
+  const fill = row.refType === 'FIFO_DEFICIT_FILL'
   return {
     date: row.date,
-    narration: `${opening ? 'Opening stock' : 'Stock correction'}: ${row.item.name}`,
-    lines: [dr(ACCT.STOCK, value), cr(opening ? ACCT.CAPITAL : ACCT.STOCK_CORRECTION, value)],
+    narration: `${opening ? 'Opening stock' : fill ? 'Cost of goods corrected (FIFO)' : 'Stock correction'}: ${row.item.name}`,
+    lines: [dr(ACCT.STOCK, value), cr(opening ? ACCT.CAPITAL : fill ? ACCT.COGS : ACCT.STOCK_CORRECTION, value)],
   }
 }
 
