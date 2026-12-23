@@ -88,7 +88,7 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
   })()
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader
         title="New invoice"
         description={challans.length ? `Billing delivery challan${challans.length === 1 ? '' : 's'} ${challans.map((c) => c.number).join(', ')} at today's prices. Check the rates, then save to create the invoice.` : estimate ? `Converting estimate ${estimate.number}. Check the date and rates, then save to create the invoice.` : order ? `Billing sale order ${order.number}. Change a quantity to bill only part of it.` : source ? `Copied from ${source.number}. Check the date and rates before saving.` : undefined}

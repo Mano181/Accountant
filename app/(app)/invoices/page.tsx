@@ -71,28 +71,27 @@ export default async function InvoicesPage(
         action={<LinkButton href="/invoices/new">New invoice</LinkButton>}
       />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1">
-          <Suspense>
-            <ListToolbar
-              dateRange
-              placeholder="Search by number or customer…"
-              statusOptions={[
-                { value: 'UNPAID', label: 'Unpaid' },
-                { value: 'PARTIAL', label: 'Partial' },
-                { value: 'PAID', label: 'Paid' },
-                { value: 'CANCELLED', label: 'Cancelled' },
-              ]} count={total} />
-          </Suspense>
-        </div>
-        <LinkButton
-          href={`/api/invoices/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(statusValue ? { status: statusValue } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}
-          variant="secondary"
-          size="sm"
+      <Suspense>
+        <ListToolbar
+          dateRange
+          placeholder="Search by number or customer…"
+          statusOptions={[
+            { value: 'UNPAID', label: 'Unpaid' },
+            { value: 'PARTIAL', label: 'Partial' },
+            { value: 'PAID', label: 'Paid' },
+            { value: 'CANCELLED', label: 'Cancelled' },
+          ]}
+          count={total}
         >
-          Export CSV
-        </LinkButton>
-      </div>
+          <LinkButton
+            href={`/api/invoices/csv?${new URLSearchParams({ ...(q ? { q } : {}), ...(statusValue ? { status: statusValue } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`}
+            variant="secondary"
+            size="sm"
+          >
+            Export CSV
+          </LinkButton>
+        </ListToolbar>
+      </Suspense>
 
       <BulkForm action={bulkMarkPaidAction} eligibleIds={eligibleIds}>
         <Card>

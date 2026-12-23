@@ -14,7 +14,7 @@ interface MoneyProps {
 export function Money({ value, bare, className }: MoneyProps) {
   return (
     <span className={cn('money', className)}>
-      {bare ? '' : '₹'}
+      {!bare && <span className="mr-px font-normal opacity-60">₹</span>}
       {formatINR(value)}
     </span>
   )

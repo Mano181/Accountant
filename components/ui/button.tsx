@@ -8,10 +8,10 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-brand-fg shadow-xs hover:bg-brand-dark',
-        secondary: 'border border-line bg-surface text-ink shadow-xs hover:bg-canvas',
+        primary: 'bg-brand text-brand-fg hover:bg-brand-dark',
+        secondary: 'border border-line-strong bg-surface text-ink hover:bg-canvas',
         ghost: 'text-muted hover:bg-canvas hover:text-ink',
-        danger: 'bg-danger text-danger-fg shadow-xs hover:opacity-90',
+        danger: 'bg-danger text-danger-fg hover:opacity-90',
       },
       size: {
         xs: 'ui-btn-xs h-11 px-2 text-xs sm:h-6',

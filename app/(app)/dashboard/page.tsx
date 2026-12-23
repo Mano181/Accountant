@@ -30,6 +30,8 @@ export default async function DashboardPage() {
   const chartFrom = buckets[0].start
   const todayStr = todayISTString()
   const monthLabel = monthStart.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // The headline tiles share their top row with a sparkline, so they use the short month.
+  const monthShort = monthStart.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
   const [
     salesAgg,
@@ -292,14 +294,14 @@ export default async function DashboardPage() {
       {/* Headline numbers with a small trend */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
-          label={`Sales · ${monthLabel}`}
+          label={`Sales · ${monthShort}`}
           value={`₹${formatINR(sales)}`}
           hint="Running total this month"
           href={`/invoices?${monthRange}`}
           trend={<Sparkline values={salesSpark} />}
         />
         <StatCard
-          label={`Received · ${monthLabel}`}
+          label={`Received · ${monthShort}`}
           value={`₹${formatINR(receivedMonth)}`}
           hint="Running total this month"
           href="/payments"
@@ -331,7 +333,7 @@ export default async function DashboardPage() {
       </div>
 
       {extraStats.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
           {extraStats.map((stat) => (
             <StatCard
               key={stat.label}

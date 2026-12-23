@@ -112,7 +112,7 @@ export function Sparkline({ values, color = 'var(--color-brand)' }: { values: nu
   if (values.length < 2) return null
   const data = values.map((v, i) => ({ i, v }))
   return (
-    <div aria-hidden="true" className="h-8 w-20 shrink-0">
+    <div aria-hidden="true" className="h-8 w-14 shrink-0">
       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
         <AreaChart data={data} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
           <YAxis hide domain={['dataMin', 'dataMax']} />

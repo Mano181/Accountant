@@ -26,7 +26,7 @@ export function StatCard({ label, value, hint, href, trend, className }: StatCar
     </div>
   )
   return (
-    <Card className={cn(href && 'transition-shadow hover:shadow-md', className)}>
+    <Card className={cn(href && 'transition-colors hover:border-line-strong', className)}>
       {href ? (
         <Link href={href} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-brand">
           {body}

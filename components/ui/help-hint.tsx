@@ -6,7 +6,7 @@ import { Tooltip } from './tooltip'
 /** A small ⓘ next to jargon (HSN, place of supply, GSTIN…). Opens on hover, focus or tap. */
 export function HelpHint({ text }: { text: string }) {
   return (
-    <span className="ml-1 inline-block align-middle">
+    <span className="-my-1 ml-1 inline-block align-middle">
       <Tooltip content={text} side="bottom">
         <button
           type="button"

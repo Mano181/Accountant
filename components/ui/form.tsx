@@ -2,7 +2,7 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 export const inputStyles =
-  'h-11 sm:h-9 w-full rounded-md border border-line bg-surface px-3 text-base sm:text-sm text-ink shadow-xs placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-brand disabled:bg-canvas disabled:text-muted'
+  'h-11 sm:h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-base sm:text-sm text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-brand disabled:bg-canvas disabled:text-muted'
 
 export const Input = React.forwardRef<
   HTMLInputElement,
@@ -55,7 +55,7 @@ export function Field({ label, htmlFor, error, hint, required, className, childr
       })
     : children
   return (
-    <div className={cn('grid gap-1.5', className)}>
+    <div className={cn('grid content-start gap-1.5', className)}>
       <label htmlFor={id} className="text-sm font-medium">
         {label}
         {required && <span className="text-danger"> *</span>}
