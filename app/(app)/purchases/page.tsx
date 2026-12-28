@@ -14,6 +14,7 @@ import { DocumentPreview } from '@/components/document-preview'
 import { bulkMarkPurchasesPaidAction } from './actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { InvoiceStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Purchases — Accountant' }
@@ -95,7 +96,9 @@ export default async function PurchasesPage(
 
       <BulkForm action={bulkMarkPurchasesPaidAction} eligibleIds={eligibleIds}>
       <Card>
-        {purchases.length === 0 ? (
+        {purchases.length === 0 && (q || status || from || to) ? (
+          <NoMatches clearHref="/purchases" />
+        ) : purchases.length === 0 ? (
           <EmptyState
             title="No purchases yet"
             description="Record a supplier's bill to add stock and track what you owe."

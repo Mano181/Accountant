@@ -7,6 +7,7 @@ import { ClickableRow } from '@/components/clickable-row'
 import { RowActions } from '@/components/row-actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { CreditNoteStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Sales returns — Accountant' }
@@ -67,7 +68,9 @@ export default async function CreditNotesPage(
       <ListToolbar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
-        {creditNotes.length === 0 ? (
+        {creditNotes.length === 0 && (q || status) ? (
+          <NoMatches clearHref="/credit-notes" />
+        ) : creditNotes.length === 0 ? (
           <EmptyState
             title="No credit notes yet"
             description="Issue a credit note when a customer returns goods."

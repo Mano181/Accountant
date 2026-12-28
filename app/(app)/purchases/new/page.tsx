@@ -11,8 +11,8 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'New purchase — Accountant' }
 
-export default async function NewPurchasePage(props: { searchParams: Promise<{ from?: string; order?: string }> }) {
-  const { from, order: orderId } = await props.searchParams
+export default async function NewPurchasePage(props: { searchParams: Promise<{ from?: string; order?: string; party?: string }> }) {
+  const { from, order: orderId, party } = await props.searchParams
   const { business, role } = await requireBusiness()
 
   // ?order=<purchase order id> records the bill for what is still on order
@@ -62,6 +62,7 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
           splitSave
           businessId={business.id}
           accounts={accounts}
+          initialPartyId={suppliers.some((p) => p.id === party) ? party : undefined}
           saveAndNew={!order}
           purchaseOrderId={order?.id}
           action={createPurchaseAction}

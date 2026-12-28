@@ -5,7 +5,7 @@ import { cuidField, dateField } from './common'
 const moneyAmount = z
   .union([z.string(), z.number()])
   .transform((v) => Number(v))
-  .pipe(z.number().finite().gt(0).max(99_999_999_999.99))
+  .pipe(z.number('Enter an amount').finite().gt(0, 'Enter an amount above zero').max(99_999_999_999.99, 'That amount is too large'))
 
 const paymentMode = z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']).default('CASH')
 
@@ -93,6 +93,16 @@ export const partyPaymentSchema = z.object({
 
 export type PaymentInput = z.infer<typeof paymentSchema>
 export type PartyPaymentInput = z.infer<typeof partyPaymentSchema>
+
+/** Change a payment already recorded. The party stays; to change that, delete it and record it again. */
+export const editPaymentSchema = z.object({
+  date: dateField('Payment date'),
+  amount: moneyAmount,
+  mode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE', 'OTHER']),
+  reference: z.string().trim().max(100).optional(),
+  accountId: z.string().trim().max(40).optional(),
+})
+export type EditPaymentInput = z.infer<typeof editPaymentSchema>
 
 /** Write off part of what a customer owes as a bad debt: no money moves. */
 export const writeOffSchema = z.object({

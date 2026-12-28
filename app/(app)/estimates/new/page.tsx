@@ -37,7 +37,7 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
 
   if (customers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title={`New ${noun}`} />
         <EmptyState
           title="Add a customer first"
@@ -49,7 +49,7 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
   }
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`New ${noun}`} />
       <DocumentLinesForm
         kind={kind}

@@ -14,8 +14,8 @@ import { parseChallanIds } from '@/lib/challans'
 
 export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
-export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string; challan?: string | string[] }> }) {
-  const { from, order: orderId, estimate: estimateId, challan: challanParam } = await props.searchParams
+export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string; challan?: string | string[]; party?: string }> }) {
+  const { from, order: orderId, estimate: estimateId, challan: challanParam, party } = await props.searchParams
   const { business } = await requireBusiness()
 
   // ?order=<sale order id> bills what the order still has pending
@@ -100,6 +100,7 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
         estimateId={estimate?.id}
         challanIds={challans.length ? challans.map((c) => c.id).join(',') : undefined}
         accounts={accounts}
+        initialPartyId={customers.some((c) => c.id === party) ? party : undefined}
         action={createInvoiceAction}
         parties={customers.map((p) => ({
           id: p.id,

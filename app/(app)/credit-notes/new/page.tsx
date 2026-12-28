@@ -25,7 +25,7 @@ export default async function NewCreditNotePage() {
 
   if (customers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title="New credit note" />
         <EmptyState
           title="Add a customer first"
@@ -37,7 +37,7 @@ export default async function NewCreditNotePage() {
   }
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New credit note" />
       <DocumentLinesForm
         kind="credit-note"

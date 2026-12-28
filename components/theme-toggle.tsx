@@ -29,7 +29,7 @@ export function ThemeToggle() {
     try { localStorage.setItem('density', next ? 'compact' : 'comfortable') } catch {}
   }
 
-  if (!mounted) return <div className="w-[72px]" />
+  if (!mounted) return <div className="w-8 sm:w-[68px]" />
 
   return (
     <div className="flex items-center gap-1">
@@ -37,7 +37,7 @@ export function ThemeToggle() {
         onClick={toggleCompact}
         title={compact ? 'Comfortable density' : 'Compact density'}
         aria-label={compact ? 'Comfortable density' : 'Compact density'}
-        className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink"
+        className="hidden h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink sm:flex"
       >
         {compact ? <AlignJustify className="h-4 w-4" /> : <AlignCenter className="h-4 w-4" />}
       </button>

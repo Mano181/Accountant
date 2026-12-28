@@ -266,6 +266,12 @@ export function formatINR(value: DecimalLike): string {
   })
 }
 
+/** An amount with its rupee sign, the minus in front: −₹1,234.00, never ₹-1,234.00. */
+export function formatRupees(value: DecimalLike): string {
+  const m = money(value)
+  return `${m.lessThan(0) ? '−' : ''}₹${formatINR(m.abs())}`
+}
+
 /** Derive invoice status from the payable and what has been received. */
 export function invoiceStatus(
   total: DecimalLike,

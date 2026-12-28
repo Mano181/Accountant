@@ -74,7 +74,7 @@ export function code128Svg(value: string, opts: Code128Options = {}): string {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" ` +
     `width="${totalW}" height="${h}" ` +
-    `viewBox="0 0 ${totalW} ${h}" ` +
+    `viewBox="0 0 ${totalW} ${h}" preserveAspectRatio="none" ` + // may be squeezed to a label's width
     `role="img" aria-label="Barcode: ${value}">` +
     `<rect width="${totalW}" height="${h}" fill="white"/>` +
     `<g fill="black">${rects}</g>` +

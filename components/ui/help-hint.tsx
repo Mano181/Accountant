@@ -11,7 +11,7 @@ export function HelpHint({ text }: { text: string }) {
         <button
           type="button"
           aria-label={text}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+          className="relative inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand before:absolute before:-inset-2.5"
         >
           <Info className="h-3.5 w-3.5" aria-hidden />
         </button>

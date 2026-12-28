@@ -32,7 +32,7 @@ export default async function EditEstimatePage(props: { params: Promise<{ id: st
   const action = updateEstimateAction.bind(null, id)
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`Edit ${estimate.kind === 'PROFORMA' ? 'proforma invoice' : 'estimate'} ${estimate.number}`} />
       <DocumentLinesForm
         kind={estimate.kind === 'PROFORMA' ? 'proforma' : 'estimate'}

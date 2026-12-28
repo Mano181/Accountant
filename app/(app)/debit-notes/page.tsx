@@ -7,6 +7,7 @@ import { ClickableRow } from '@/components/clickable-row'
 import { RowActions } from '@/components/row-actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { DebitNoteStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Purchase returns — Accountant' }
@@ -67,7 +68,9 @@ export default async function DebitNotesPage(
       <ListToolbar placeholder="Search by number or supplier…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
-        {debitNotes.length === 0 ? (
+        {debitNotes.length === 0 && (q || status) ? (
+          <NoMatches clearHref="/debit-notes" />
+        ) : debitNotes.length === 0 ? (
           <EmptyState
             title="No debit notes yet"
             description="Issue a debit note when you return goods to a supplier."

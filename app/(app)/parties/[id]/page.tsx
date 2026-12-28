@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { partyStatement, supplierStatement } from '@/lib/balances'
-import { formatINR } from '@/lib/gst'
+import { formatRupees } from '@/lib/gst'
 import { updatePartyAction, deletePartyAction } from '../actions'
 import { PartyForm } from '@/components/party-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
@@ -15,6 +15,7 @@ import {
   Th,
   Td,
   FormError,
+  LinkButton,
 } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -41,10 +42,33 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
   const boundUpdateAction = updatePartyAction.bind(null, id)
 
   return (
-    <div className="max-w-2xl grid gap-6">
+    <div className="grid max-w-3xl gap-6">
       <PageHeader
         title={party.name}
-        description={party.type === 'SUPPLIER' ? 'Supplier' : party.type === 'BOTH' ? 'Customer & Supplier' : `${invoiceCount} invoice(s)`}
+        description={
+          <>
+            {isSupplier ? 'Supplier' : isBoth ? 'Customer and supplier' : 'Customer'}
+            {party.phone && <> · <a href={`tel:${party.phone}`} className="text-brand hover:underline">{party.phone}</a></>}
+            {party.gstin && <> · GSTIN {party.gstin}</>}
+          </>
+        }
+        action={
+          <div className="flex flex-wrap gap-2">
+            <LinkButton href="#edit" variant="secondary">Edit</LinkButton>
+            {!isSupplier && <LinkButton href={`/receivables/${id}`} variant="secondary">Dues and statement</LinkButton>}
+            {isSupplier ? (
+              <>
+                <LinkButton href={`/payment-outs/new?party=${id}`} variant="secondary">Money out</LinkButton>
+                <LinkButton href={`/purchases/new?party=${id}`}>New purchase</LinkButton>
+              </>
+            ) : (
+              <>
+                <LinkButton href={`/payments/new?party=${id}`} variant="secondary">Money in</LinkButton>
+                <LinkButton href={`/invoices/new?party=${id}`}>New invoice</LinkButton>
+              </>
+            )}
+          </div>
+        }
       />
 
       {error === 'has-invoices' && (
@@ -56,7 +80,7 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
         <Card>
           <CardHeader
             title="Sales statement"
-            description={`Balance due ₹${formatINR(custStatement.closing)}`}
+            description={`Balance due ${formatRupees(custStatement.closing)}`}
           />
           <div className="p-4">
             {custStatement.rows.length === 0 && custStatement.opening.isZero() ? (
@@ -78,7 +102,7 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
                     <Td>Opening balance</Td>
                     <Td numeric></Td>
                     <Td numeric></Td>
-                    <Td numeric>₹{formatINR(custStatement.opening)}</Td>
+                    <Td numeric>{formatRupees(custStatement.opening)}</Td>
                   </tr>
                   {custStatement.rows.map((row, i) => (
                     <tr key={i} className="hover:bg-canvas">
@@ -102,9 +126,9 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
                           <>Payment ({row.mode?.toLowerCase()})</>
                         )}
                       </Td>
-                      <Td numeric>{row.debit.greaterThan(0) ? `₹${formatINR(row.debit)}` : ''}</Td>
-                      <Td numeric>{row.credit.greaterThan(0) ? `₹${formatINR(row.credit)}` : ''}</Td>
-                      <Td numeric>₹{formatINR(row.balance)}</Td>
+                      <Td numeric>{row.debit.greaterThan(0) ? formatRupees(row.debit) : ''}</Td>
+                      <Td numeric>{row.credit.greaterThan(0) ? formatRupees(row.credit) : ''}</Td>
+                      <Td numeric>{formatRupees(row.balance)}</Td>
                     </tr>
                   ))}
                 </tbody>
@@ -119,7 +143,7 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
         <Card>
           <CardHeader
             title="Purchase statement"
-            description={`Balance owed ₹${formatINR(suppStatement.closing)}`}
+            description={`Balance owed ${formatRupees(suppStatement.closing)}`}
           />
           <div className="p-4">
             {suppStatement.rows.length === 0 && suppStatement.opening.isZero() ? (
@@ -142,7 +166,7 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
                       <Td>Opening balance</Td>
                       <Td numeric></Td>
                       <Td numeric></Td>
-                      <Td numeric>₹{formatINR(suppStatement.opening)}</Td>
+                      <Td numeric>{formatRupees(suppStatement.opening)}</Td>
                     </tr>
                   )}
                   {suppStatement.rows.map((row, i) => (
@@ -167,9 +191,9 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
                           <>Payment out ({row.mode?.toLowerCase()})</>
                         )}
                       </Td>
-                      <Td numeric>{row.debit.greaterThan(0) ? `₹${formatINR(row.debit)}` : ''}</Td>
-                      <Td numeric>{row.credit.greaterThan(0) ? `₹${formatINR(row.credit)}` : ''}</Td>
-                      <Td numeric>₹{formatINR(row.balance)}</Td>
+                      <Td numeric>{row.debit.greaterThan(0) ? formatRupees(row.debit) : ''}</Td>
+                      <Td numeric>{row.credit.greaterThan(0) ? formatRupees(row.credit) : ''}</Td>
+                      <Td numeric>{formatRupees(row.balance)}</Td>
                     </tr>
                   ))}
                 </tbody>
@@ -180,7 +204,7 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
       )}
 
       {/* Edit */}
-      <Card className="p-6">
+      <Card id="edit" className="scroll-mt-20 p-6">
         <h2 className="mb-4 text-sm font-semibold">Edit party</h2>
         <PartyForm
           action={boundUpdateAction}

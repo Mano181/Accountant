@@ -12,6 +12,7 @@ import { DocumentPreview } from '@/components/document-preview'
 import { invoiceWhatsappUrl } from '@/lib/whatsapp'
 import { ListToolbar } from '@/components/list-toolbar'
 import { InvoiceStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 import { bulkMarkPaidAction } from './actions'
 
@@ -95,7 +96,9 @@ export default async function InvoicesPage(
 
       <BulkForm action={bulkMarkPaidAction} eligibleIds={eligibleIds}>
         <Card>
-          {invoices.length === 0 ? (
+          {invoices.length === 0 && (q || status || from || to) ? (
+            <NoMatches clearHref="/invoices" />
+          ) : invoices.length === 0 ? (
             <EmptyState
               title="No invoices yet"
               description="Raise your first GST invoice and it will appear here."

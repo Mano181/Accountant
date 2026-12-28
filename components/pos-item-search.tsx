@@ -25,6 +25,8 @@ export function PosItemSearch({ onItemPick }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<POSItem[]>([])
   const [open, setOpen] = useState(false)
+  /** Why the list is empty: nothing found, or the search could not run. */
+  const [note, setNote] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const [scanning, setScanning] = useState(false)
   const [scanSupported, setScanSupported] = useState(false)
@@ -41,17 +43,18 @@ export function PosItemSearch({ onItemPick }: Props) {
   const search = useCallback((q: string) => {
     if (q.trim().length < 1) {
       setResults([])
+      setNote('')
       setOpen(false)
       return
     }
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(async () => {
-      const res = await fetch(`/api/items/search?q=${encodeURIComponent(q)}&limit=20`)
-      if (!res.ok) return
-      const data: POSItem[] = await res.json()
+      const res = await fetch(`/api/items/search?q=${encodeURIComponent(q)}&limit=20`).catch(() => null)
+      const data: POSItem[] = res?.ok ? await res.json() : []
       setResults(data)
       setActiveIdx(0)
       setOpen(data.length > 0)
+      setNote(data.length > 0 ? '' : res?.ok ? `No item matches “${q.trim()}”.` : 'Search is not working. Check the connection and try again.')
     }, 150)
   }, [])
 
@@ -128,6 +131,7 @@ export function PosItemSearch({ onItemPick }: Props) {
             onFocus={() => results.length > 0 && setOpen(true)}
             onBlur={() => setTimeout(() => setOpen(false), 150)}
             placeholder="Search items by name or barcode…"
+            aria-label="Search items by name or barcode"
             className={cn(inputStyles, 'h-12 pl-10 pr-4 sm:h-12 sm:text-sm')}
             autoComplete="off"
           />
@@ -145,6 +149,8 @@ export function PosItemSearch({ onItemPick }: Props) {
           </Button>
         )}
       </div>
+
+      {note && <p role="status" className="mt-2 text-sm text-muted">{note}</p>}
 
       {open && results.length > 0 && (
         <ul className="absolute z-50 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-line bg-surface shadow-lg">

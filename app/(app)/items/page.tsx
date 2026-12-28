@@ -5,10 +5,11 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar, SortableHeader } from '@/components/ui'
-import { ListToolbar } from '@/components/list-toolbar'
+import { ListToolbar, ParamSelect } from '@/components/list-toolbar'
 import { itemCategories } from '@/lib/item-categories'
 import { formatINR } from '@/lib/gst'
 import { listSort } from '@/lib/list-sort'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Items — Accountant' }
@@ -85,6 +86,11 @@ export default async function ItemsPage(
     )
   }
 
+  // Switching between all, low and negative stock keeps the search and category
+  const stockHref = (stock?: string) => {
+    const sp = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(stock && { stock }) })
+    return sp.size ? `/items?${sp}` : '/items'
+  }
   const sortExtra: Record<string, string> = { ...(q && { q }), ...(stockFilter && { stock: stockFilter }), ...(category && { category }) }
 
   return (
@@ -102,40 +108,36 @@ export default async function ItemsPage(
       />
 
       <Suspense>
-        <ListToolbar placeholder="Search by name or HSN…" count={total} />
+        <ListToolbar placeholder="Search by name or HSN…" count={total}>
+          {categories.length > 0 && (
+            <ParamSelect
+              param="category"
+              label="Category"
+              allLabel="All categories"
+              options={categories.map((c) => ({ value: c, label: c }))}
+            />
+          )}
+        </ListToolbar>
       </Suspense>
-
-      {categories.length > 0 && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm" aria-label="Filter by category">
-          <Link href={negativeOnly ? '/items?stock=negative' : '/items'} className={!category ? 'font-medium' : 'text-brand hover:underline'}>All categories</Link>
-          {categories.map((c) => (
-            <Link
-              key={c}
-              href={`/items?category=${encodeURIComponent(c)}${negativeOnly ? '&stock=negative' : ''}`}
-              className={category === c ? 'font-medium' : 'text-brand hover:underline'}
-            >
-              {c}
-            </Link>
-          ))}
-        </div>
-      )}
 
       {(negativeCount > 0 || lowIds.length > 0 || negativeOnly || lowOnly) && (
         <div className="flex gap-2 text-sm">
-          <Link href="/items" className={negativeOnly || lowOnly ? 'text-brand hover:underline' : 'font-medium'}>All items</Link>
+          <Link href={stockHref()} className={negativeOnly || lowOnly ? 'text-brand hover:underline' : 'font-medium'}>All items</Link>
           <span className="text-muted">·</span>
-          <Link href="/items?stock=low" className={lowOnly ? 'font-medium text-warning' : 'text-warning hover:underline'}>
+          <Link href={stockHref('low')} className={lowOnly ? 'font-medium text-warning' : 'text-warning hover:underline'}>
             Low stock ({lowIds.length})
           </Link>
           <span className="text-muted">·</span>
-          <Link href="/items?stock=negative" className={negativeOnly ? 'font-medium text-danger' : 'text-danger hover:underline'}>
+          <Link href={stockHref('negative')} className={negativeOnly ? 'font-medium text-danger' : 'text-danger hover:underline'}>
             Negative stock ({negativeCount})
           </Link>
         </div>
       )}
 
       <Card>
-        {items.length === 0 ? (
+        {items.length === 0 && (q || stockFilter || category) ? (
+          <NoMatches clearHref="/items" />
+        ) : items.length === 0 ? (
           <EmptyState
             title="No items yet"
             description="Add what you sell so you can pick it on an invoice."

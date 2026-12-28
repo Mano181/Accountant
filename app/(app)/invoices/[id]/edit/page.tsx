@@ -32,7 +32,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
   const action = updateInvoiceAction.bind(null, id)
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`Edit invoice ${invoice.number}`} />
       <InvoiceForm
         action={action}

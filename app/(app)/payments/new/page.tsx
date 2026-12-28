@@ -24,8 +24,8 @@ export default async function NewPaymentPage(props: { searchParams: Promise<{ pa
   return (
     <div className="grid gap-6 max-w-lg">
       <PageHeader
-        title="Record payment in"
-        description="Record a payment received from a customer."
+        title="Money in"
+        description="A payment you received from a customer."
         action={<LinkButton href="/payments" variant="secondary">Back</LinkButton>}
       />
       <StandalonePaymentForm action={createPaymentAction} parties={parties} initialPartyId={parties.some((p) => p.id === party) ? party : undefined} today={today} accounts={accounts} />

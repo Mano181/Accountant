@@ -10,6 +10,7 @@ import { RowActions } from '@/components/row-actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import type { OrderStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Purchase orders — Accountant' }
@@ -58,7 +59,9 @@ export default async function PurchaseOrdersPage(
           statusOptions={STATUSES.map((s) => ({ value: s, label: statusInfo('order', s).label }))} count={total} />
       </Suspense>
       <Card>
-        {orders.length === 0 ? (
+        {orders.length === 0 && (q || status || from || to) ? (
+          <NoMatches clearHref="/purchase-orders" />
+        ) : orders.length === 0 ? (
           <EmptyState
             title="No purchase orders"
             description="Record what you have ordered, then record the supplier's bill when the goods arrive, in one go or in parts."

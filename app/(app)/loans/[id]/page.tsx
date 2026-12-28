@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
-import { formatINR, money } from '@/lib/gst'
+import { money, formatRupees } from '@/lib/gst'
 import { recordLoanPaymentAction, closeLoanAction, deleteLoanAction } from '../actions'
 import { LoanPaymentForm } from '@/components/loan-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
@@ -74,7 +74,7 @@ export default async function LoanDetailPage(
               </div>
               <div>
                 <p className="text-xs text-muted">Principal</p>
-                <p className="font-medium">₹{formatINR(loan.principalAmt)}</p>
+                <p className="font-medium">{formatRupees(loan.principalAmt)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted">Interest rate</p>
@@ -82,7 +82,7 @@ export default async function LoanDetailPage(
               </div>
               <div>
                 <p className="text-xs text-muted">EMI amount</p>
-                <p>{loan.emiAmt ? `₹${formatINR(loan.emiAmt)}` : '—'}</p>
+                <p>{loan.emiAmt ? formatRupees(loan.emiAmt) : '—'}</p>
               </div>
               <div>
                 <p className="text-xs text-muted">Disbursal date</p>
@@ -94,12 +94,12 @@ export default async function LoanDetailPage(
               </div>
               <div>
                 <p className="text-xs text-muted">Total paid</p>
-                <p className="font-medium text-positive">₹{formatINR(totalPaid)}</p>
+                <p className="font-medium text-positive">{formatRupees(totalPaid)}</p>
               </div>
               <div>
                 <p className="text-xs text-muted">Outstanding</p>
                 <p className={`font-semibold ${outstanding.greaterThan(0) ? 'text-danger' : 'text-positive'}`}>
-                  ₹{formatINR(outstanding)}
+                  {formatRupees(outstanding)}
                 </p>
               </div>
             </div>
@@ -132,7 +132,7 @@ export default async function LoanDetailPage(
                       <Td>{pay.date.toLocaleDateString('en-IN')}</Td>
                       <Td>{PAYMENT_TYPE_LABEL[pay.type] ?? pay.type}</Td>
                       <Td>{PAYMENT_MODE_LABEL[pay.mode] ?? pay.mode}</Td>
-                      <Td numeric>₹{formatINR(pay.amount)}</Td>
+                      <Td numeric>{formatRupees(pay.amount)}</Td>
                       <Td>{pay.note ?? '—'}</Td>
                     </tr>
                   ))}

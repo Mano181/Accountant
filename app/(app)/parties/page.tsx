@@ -21,6 +21,7 @@ import {
   SortableHeader,
 } from '@/components/ui'
 import { ListToolbar } from '@/components/list-toolbar'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Parties — Accountant' }
@@ -97,7 +98,9 @@ export default async function PartiesPage(
       </Suspense>
 
       <Card>
-        {parties.length === 0 ? (
+        {parties.length === 0 && (q || status) ? (
+          <NoMatches clearHref="/parties" />
+        ) : parties.length === 0 ? (
           <EmptyState
             title="No parties yet"
             description="Add a customer to raise your first invoice."

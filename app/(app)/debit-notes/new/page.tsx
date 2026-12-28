@@ -25,7 +25,7 @@ export default async function NewDebitNotePage() {
 
   if (suppliers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title="New debit note" />
         <EmptyState
           title="Add a supplier first"
@@ -37,7 +37,7 @@ export default async function NewDebitNotePage() {
   }
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New debit note" />
       <DocumentLinesForm
         kind="debit-note"

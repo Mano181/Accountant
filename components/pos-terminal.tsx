@@ -2,7 +2,7 @@
 
 import { useReducer, useCallback, useEffect, useState } from 'react'
 import Decimal from 'decimal.js'
-import { computeInvoice, isInterState } from '@/lib/gst'
+import { computeInvoice, formatINR, isInterState } from '@/lib/gst'
 import { completePOSSaleAction } from '@/app/(pos)/pos/actions'
 import { PartyPicker } from './party-picker'
 import { Button } from './ui'
@@ -393,6 +393,7 @@ export function PosTerminal({ business, customers }: Props) {
           mobileTab === 'items' ? 'flex flex-1' : 'hidden'
         }`}
       >
+        <label htmlFor="pos-customer" className="sr-only">Customer</label>
         <PartyPicker
           id="pos-customer"
           name="posPartyId"
@@ -455,10 +456,17 @@ export function PosTerminal({ business, customers }: Props) {
             ))}
           </ul>
         )}
-        <PosItemSearch onItemPick={(item) => { handleItemPick(item); setMobileTab('cart') }} />
+        <PosItemSearch onItemPick={handleItemPick} />
         <div className="text-xs text-muted mt-1">
-          {partyId ? (customers.find((c) => c.id === partyId)?.name ?? pickedName) : 'Walk-in sale'} · {business.stateCode} (intra-state)
+          {partyId ? (customers.find((c) => c.id === partyId)?.name ?? pickedName) : 'Walk-in sale'}
+          {isGst && (interState ? ' · other state, IGST' : ' · same state, CGST + SGST')}
         </div>
+        {/* Phones: keep adding items here, then go to the cart */}
+        {cartCount > 0 && (
+          <Button type="button" onClick={() => setMobileTab('cart')} className="mt-auto w-full md:hidden">
+            View cart · {cartCount} item{cartCount === 1 ? '' : 's'} · ₹{formatINR(totals.total)}
+          </Button>
+        )}
       </div>
 
       {/* Right: cart or payment */}

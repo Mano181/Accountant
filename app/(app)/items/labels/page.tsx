@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 import { code128Svg } from '@/lib/code128'
 import { formatINR } from '@/lib/gst'
 import { PrintButton } from '@/components/print-button'
-import Link from 'next/link'
+import { PageHeader, LinkButton, Card, EmptyState } from '@/components/ui'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Print labels — Accountant' }
@@ -48,29 +48,39 @@ export default async function PrintLabelsPage(props: {
 
   return (
     <>
-      <div className="no-print fixed inset-x-0 top-0 z-10 flex flex-wrap items-center gap-4 border-b border-line bg-surface px-4 py-2 shadow-sm">
-        <Link href="/items" className="text-sm text-brand hover:underline">← Items</Link>
-        <span className="text-sm text-muted">
-          {labels.length} item{labels.length === 1 ? '' : 's'} × {copies} = {labels.length * copies} labels
-          {category ? ` · ${category}` : ''}
-        </span>
-        <div className="ml-auto flex items-center gap-4">
+      <div className="no-print grid gap-4">
+        <PageHeader
+          title="Print labels"
+          description={`${labels.length} item${labels.length === 1 ? '' : 's'} × ${copies} = ${labels.length * copies} labels${category ? ` · ${category}` : ''}`}
+          action={
+            <div className="flex gap-2">
+              <LinkButton href="/items" variant="secondary">Back to items</LinkButton>
+              {labels.length > 0 && <PrintButton />}
+            </div>
+          }
+        />
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted">Copies each:</span>
             {[1, 2, 4, 6].map((n) => (
-              <a key={n} href={link(n, showPrice)} className={`rounded px-2 py-1 text-xs ${copies === n ? 'bg-brand text-brand-fg' : 'border border-line hover:bg-canvas'}`}>{n}</a>
+              <a key={n} href={link(n, showPrice)} className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-sm sm:min-h-8 sm:min-w-8 ${copies === n ? 'bg-brand text-brand-fg' : 'border border-line hover:bg-canvas'}`}>{n}</a>
             ))}
           </div>
-          <a href={link(copies, !showPrice)} className={`rounded border px-2 py-1 text-xs ${showPrice ? 'border-brand bg-brand text-brand-fg' : 'border-line hover:bg-canvas'}`}>
+          <a href={link(copies, !showPrice)} className={`inline-flex min-h-11 items-center rounded-md border px-3 text-sm sm:min-h-8 ${showPrice ? 'border-brand bg-brand text-brand-fg' : 'border-line hover:bg-canvas'}`}>
             {showPrice ? 'Price: on' : 'Price: off'}
           </a>
-          <PrintButton />
         </div>
       </div>
 
-      <div className="mt-16 p-4">
+      <div className="mt-6">
         {labels.length === 0 && (
-          <p className="text-sm text-muted">No items with a barcode match. Add a barcode on the item&apos;s page first.</p>
+          <Card>
+            <EmptyState
+              title="No barcodes to print"
+              description="None of these items has a barcode yet. Open an item and fill in Barcode / SKU first."
+              action={<LinkButton href="/items" variant="secondary">Choose an item</LinkButton>}
+            />
+          </Card>
         )}
         {skipped.length > 0 && (
           <p className="no-print mb-3 text-sm text-danger" role="alert">
@@ -82,7 +92,7 @@ export default async function PrintLabelsPage(props: {
             Array.from({ length: copies }).map((_, i) => (
               <div key={`${l.id}-${i}`} className="flex flex-col items-center rounded border border-dashed border-line bg-surface p-2 text-ink print:bg-white print:text-black" style={{ pageBreakInside: 'avoid' }}>
                 <p className="max-w-full truncate text-center text-xs font-semibold leading-tight">{l.name}</p>
-                <div className="my-1 overflow-hidden rounded-sm bg-white" dangerouslySetInnerHTML={{ __html: l.svg }} />
+                <div className="my-1 w-full max-w-72 bg-white [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: l.svg }} />
                 <p className="font-mono text-[10px] tracking-widest text-muted print:text-black">{l.barcode}</p>
                 {showPrice && <p className="money text-xs font-semibold">₹{l.price}</p>}
               </div>

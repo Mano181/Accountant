@@ -1,20 +1,20 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { salesMargins } from '@/lib/margins'
-import { formatINR } from '@/lib/gst'
+import { formatINR, formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportPeriod } from '@/lib/report-period'
 import { marginsTrend } from '@/lib/report-trends'
 import { PeriodSelector } from '@/components/period-selector'
 import { BarsChart } from '@/components/charts'
-import { PageHeader, Card, Table, Th, Td, EmptyState } from '@/components/ui'
+import { PageHeader, Card, Table, Th, Td, EmptyState, LinkButton } from '@/components/ui'
 import Decimal from 'decimal.js'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Sales and profit — Accountant' }
 
-export default async function MarginsPage(props: { searchParams: Promise<{ from?: string; to?: string; by?: string }> }) {
+export default async function MarginsPage(props: { searchParams: Promise<{ from?: string; to?: string; by?: string; all?: string }> }) {
   const sp = await props.searchParams
   const { business } = await requireOwnerBusiness()
 
@@ -26,6 +26,8 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
     marginsTrend(business.id, period),
   ])
   const sum = (pick: (r: (typeof rows)[number]) => Decimal) => rows.reduce((s, r) => s.plus(pick(r)), new Decimal(0))
+  // A year of sales can be over a thousand items: show the best sellers first, the rest on request
+  const shown = sp.all === '1' ? rows : rows.slice(0, 100)
   const base = `from=${period.from}&to=${period.to}`
 
   return (
@@ -73,12 +75,12 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {shown.map((r) => (
                 <tr key={r.key} className="hover:bg-canvas">
                   <Td>{r.name}</Td>
                   <Td numeric>{r.qty.toString()}</Td>
-                  <Td numeric>₹{formatINR(r.revenue)}</Td>
-                  <Td numeric>₹{formatINR(r.cost)}</Td>
+                  <Td numeric>{formatRupees(r.revenue)}</Td>
+                  <Td numeric>{formatRupees(r.cost)}</Td>
                   <Td numeric className={r.profit.isNegative() ? 'font-medium text-danger' : 'font-medium text-positive'}>
                     {r.profit.isNegative() ? '−' : ''}₹{formatINR(r.profit.abs())}
                   </Td>
@@ -88,13 +90,19 @@ export default async function MarginsPage(props: { searchParams: Promise<{ from?
               <tr className="border-t border-line font-semibold">
                 <Td>Total</Td>
                 <Td numeric />
-                <Td numeric>₹{formatINR(sum((r) => r.revenue))}</Td>
-                <Td numeric>₹{formatINR(sum((r) => r.cost))}</Td>
-                <Td numeric>₹{formatINR(sum((r) => r.profit))}</Td>
+                <Td numeric>{formatRupees(sum((r) => r.revenue))}</Td>
+                <Td numeric>{formatRupees(sum((r) => r.cost))}</Td>
+                <Td numeric>{formatRupees(sum((r) => r.profit))}</Td>
                 <Td numeric />
               </tr>
             </tbody>
           </Table>
+        )}
+        {shown.length < rows.length && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <span className="text-muted">Showing the top {shown.length} of {rows.length}. The total covers all of them.</span>
+            <LinkButton href={`/reports/margins?by=${by}&${base}&all=1`} variant="secondary" size="sm">Show all</LinkButton>
+          </div>
         )}
       </Card>
       <p className="text-xs text-muted">

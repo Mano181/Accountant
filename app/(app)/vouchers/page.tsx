@@ -6,9 +6,10 @@ import { prisma } from '@/lib/db'
 import { dateRangeFilter } from '@/lib/csv'
 import { formatINR } from '@/lib/gst'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
 import { PageHeader, Card, Table, Th, Td, Badge, LinkButton, EmptyState, PaginationBar } from '@/components/ui'
 import { deleteVoucherAction } from './actions'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 import type { VoucherKind } from '@prisma/client'
 
@@ -50,15 +51,19 @@ export default async function VouchersPage(
         action={<LinkButton href="/vouchers/new">New entry</LinkButton>}
       />
       <Suspense>
-        <SearchBar
+        <ListToolbar
           dateRange
+          statusAsSelect
+          count={total}
           allLabel="All kinds"
           placeholder="Search notes…"
           statusOptions={(Object.keys(KIND_LABEL) as VoucherKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
         />
       </Suspense>
       <Card>
-        {vouchers.length === 0 ? (
+        {vouchers.length === 0 && (q || status || from || to) ? (
+          <NoMatches clearHref="/vouchers" />
+        ) : vouchers.length === 0 ? (
           <EmptyState title="No entries" description="Record capital you put in, drawings, other income or a journal entry." action={<LinkButton href="/vouchers/new">New entry</LinkButton>} />
         ) : (
           <Table>

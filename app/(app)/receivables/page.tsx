@@ -6,7 +6,8 @@ import { formatINR } from '@/lib/gst'
 import { PageHeader, Card, Table, Th, Td, Badge, EmptyState, PaginationBar } from '@/components/ui'
 import { whatsappLink } from '@/lib/whatsapp'
 import { todayIST } from '@/lib/dates'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
+import { ClickableRow } from '@/components/clickable-row'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Customer dues — Accountant' }
@@ -73,7 +74,7 @@ export default async function ReceivablesPage(
         description={`Customers owe you ₹${formatINR(total)}.`}
       />
 
-      <SearchBar placeholder="Search customers…" />
+      <ListToolbar placeholder="Search customers…" count={rows.length} />
 
       <Card>
         {rows.length === 0 ? (
@@ -86,21 +87,23 @@ export default async function ReceivablesPage(
             <thead>
               <tr>
                 <Th>Customer</Th>
-                <Th numeric>Open invoices</Th>
+                <Th numeric className="hidden sm:table-cell">Open invoices</Th>
                 <Th numeric>Outstanding</Th>
                 <Th><span className="sr-only">Reminder</span></Th>
               </tr>
             </thead>
             <tbody>
               {pageRows.map((row) => (
-                <tr key={row.partyId} className={row.overdue ? 'bg-danger/5' : 'hover:bg-canvas'}>
+                <ClickableRow key={row.partyId} href={`/receivables/${row.partyId}`} className={row.overdue ? 'bg-danger/5' : undefined}>
                   <Td>
-                    <Link href={`/receivables/${row.partyId}`} className="font-medium text-brand hover:underline">
-                      {row.name}
-                    </Link>
-                    {row.overdue && <Badge tone="danger" className="ml-2">Overdue</Badge>}
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Link href={`/receivables/${row.partyId}`} className="font-medium text-brand hover:underline">
+                        {row.name}
+                      </Link>
+                      {row.overdue && <Badge tone="danger">Overdue</Badge>}
+                    </span>
                   </Td>
-                  <Td numeric>{row.count}</Td>
+                  <Td numeric className="hidden sm:table-cell">{row.count}</Td>
                   <Td numeric className="text-danger">₹{formatINR(row.due!)}</Td>
                   <Td>
                     <a
@@ -110,13 +113,13 @@ export default async function ReceivablesPage(
                       )}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-sm text-brand hover:underline"
+                      className="inline-flex min-h-11 items-center text-sm text-brand hover:underline sm:min-h-0"
                       aria-label={`Send ${row.name} a WhatsApp reminder`}
                     >
                       Remind
                     </a>
                   </Td>
-                </tr>
+                </ClickableRow>
               ))}
             </tbody>
           </Table>

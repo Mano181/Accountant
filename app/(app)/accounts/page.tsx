@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { accountBalances } from '@/lib/accounts'
-import { formatINR } from '@/lib/gst'
+import { formatRupees } from '@/lib/gst'
 import { todayIST, todayISTString } from '@/lib/dates'
 import { PageHeader, Card, CardHeader, Table, Th, Td, Badge, Button, Input, FormError } from '@/components/ui'
 import { AddAccountForm, TransferForm } from '@/components/account-forms'
@@ -27,21 +27,27 @@ export default async function AccountsPage(props: { searchParams: Promise<{ erro
       <div className="grid gap-4 sm:grid-cols-3">
         <Card className="p-4">
           <p className="text-xs text-muted">Cash in hand</p>
-          <p className="money mt-1 text-2xl font-bold">₹{formatINR(summary.cash)}</p>
+          <p className="money mt-1 text-2xl font-bold">{formatRupees(summary.cash)}</p>
+          {summary.cash.isNegative() && (
+            <p className="mt-1 text-xs text-danger">
+              Cash can&apos;t be below zero. A bank or UPI payment may be entered as cash, or money in is missing.{' '}
+              <Link href="/payments?mode=CASH" className="font-medium underline">Check cash payments</Link>
+            </p>
+          )}
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted">In the bank</p>
-          <p className="money mt-1 text-2xl font-bold">₹{formatINR(summary.bank)}</p>
+          <p className="money mt-1 text-2xl font-bold">{formatRupees(summary.bank)}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted">Cheques waiting to clear</p>
-          <p className="money mt-1 text-2xl font-bold">₹{formatINR(summary.chequesInHand)}</p>
+          <p className="money mt-1 text-2xl font-bold">{formatRupees(summary.chequesInHand)}</p>
           <Link href="/cheques" className="text-xs text-brand hover:underline">Manage cheques</Link>
         </Card>
       </div>
 
       <Card>
-        <CardHeader title="Your accounts" description={`₹${formatINR(total)} in total, not counting cheques waiting to clear.`} />
+        <CardHeader title="Your accounts" description={`${formatRupees(total)} in total, not counting cheques waiting to clear.`} />
         <Table>
           <thead>
             <tr>
@@ -58,7 +64,7 @@ export default async function AccountsPage(props: { searchParams: Promise<{ erro
                   <span className="font-medium">{a.name}</span>
                   <Badge tone="neutral" className="ml-2">{a.type === 'CASH' ? 'Cash' : 'Bank'}</Badge>
                 </Td>
-                <Td numeric className={a.balance.isNegative() ? 'text-danger' : ''}>₹{formatINR(a.balance)}</Td>
+                <Td numeric className={a.balance.isNegative() ? 'text-danger' : ''}>{formatRupees(a.balance)}</Td>
                 <Td>
                   <form action={setOpeningBalanceAction} className="flex items-center gap-2">
                     <input type="hidden" name="accountId" value={a.id} />

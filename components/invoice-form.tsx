@@ -7,7 +7,7 @@ import { Plus, Trash2, WifiOff, ArrowLeftRight } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
 import { stateLabel } from '@/lib/states'
-import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
+import { computeInvoice, isInterState, formatINR, formatRupees } from '@/lib/gst'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
 import { PartyPicker, type PickerParty } from './party-picker'
 import { BarcodeScanner } from './barcode-scanner'
@@ -70,6 +70,8 @@ interface InvoiceFormProps {
   businessHasGstin?: boolean
   today: string
   defaultValues?: InvoiceDefaultValues
+  /** Starts a blank invoice for this customer (`?party=`). */
+  initialPartyId?: string
   partyOutstanding?: Record<string, string>
   /** Credit limit and current dues for customers who have a limit (new invoices only). */
   creditInfo?: Record<string, { limit: number; due: number }>
@@ -125,7 +127,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, initialPartyId, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -145,8 +147,10 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
     }
   }, [])
 
-  const [partyId, setPartyId] = useState(defaultValues?.partyId ?? '')
-  const [placeOfSupply, setPlaceOfSupply] = useState(defaultValues?.placeOfSupplyState ?? businessStateCode)
+  const [partyId, setPartyId] = useState(defaultValues?.partyId ?? initialPartyId ?? '')
+  const [placeOfSupply, setPlaceOfSupply] = useState(
+    defaultValues?.placeOfSupplyState ?? parties.find((p) => p.id === initialPartyId)?.stateCode ?? businessStateCode,
+  )
   const [invoiceDate, setInvoiceDate] = useState(defaultValues?.date ?? today)
   const isOldDate = (() => {
     if (!invoiceDate) return false
@@ -215,7 +219,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
   // Wholesale customers get an item's wholesale price when it has one; everyone else the sale price
   type Level = 'RETAIL' | 'WHOLESALE'
   const [priceLevel, setPriceLevel] = useState<Level>(
-    parties.find((p) => p.id === (defaultValues?.partyId ?? ''))?.priceLevel ?? 'RETAIL',
+    parties.find((p) => p.id === (defaultValues?.partyId ?? initialPartyId))?.priceLevel ?? 'RETAIL',
   )
   const priceFor = (it: CatalogItem, level: Level = priceLevel) =>
     level === 'WHOLESALE' && it.wholesalePrice ? it.wholesalePrice : it.price
@@ -479,7 +483,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
               onChange={(e) => setIsGst(e.target.checked)}
               className="accent-brand"
             />
-            <span className="font-medium">GST invoice</span>
+            <span className="whitespace-nowrap font-medium">GST invoice</span>
             <span className="text-muted">
               {isGst
                 ? 'Numbered in your GST invoice series, with tax.'
@@ -516,7 +520,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
           <div className="hidden items-center gap-2 border-b border-line bg-canvas px-3 py-1.5 text-xs font-medium text-muted md:flex md:min-w-[720px]">
             <span className="min-w-[200px] flex-1">Description</span>
             <span className="w-16 text-center">Qty</span>
-            <span className="w-20 text-center">Unit</span>
+            <span className="w-24 text-center">Unit</span>
             <span className="w-24 text-center flex items-center justify-center gap-1">
               Rate
               <button
@@ -542,7 +546,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
               </button>
             </span>
             <span className="w-16 text-center">Disc%</span>
-            <span className="w-20 text-center">GST%</span>
+            <span className="w-24 text-center">GST%</span>
             <span className="w-20 text-center">HSN</span>
             <span className="w-24 text-right">Amount</span>
             <span className="w-8" />
@@ -585,7 +589,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                     placeholder={stockTitle ?? 'Search items or type description…'}
                   />
                 </div>
-                <label className="flex w-[22%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span>
+                <label className="flex w-[29%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span>
                 <Input
                   data-line-field="qty"
                   className="!w-full shrink-0 text-center md:!w-16"
@@ -603,16 +607,16 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                   }}
                 />
                 </label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span>
+                <label className="flex w-[31%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span>
                 <Select
-                  className="!w-full shrink-0 md:!w-20"
+                  className="!w-full shrink-0 md:!w-24"
                   value={line.unit}
                   onChange={(e) => updateLine(line.key, { unit: e.target.value })}
                 >
                   {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select>
                 </label>
-                <label className="flex w-[26%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span>
+                <label className="flex w-[32%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span>
                 {line.rateMode === 'rate' ? (
                   <Input
                     data-line-field="rate"
@@ -641,7 +645,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                   />
                 )}
                 </label>
-                <label className="flex w-[20%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Disc %</span>
+                <label className="flex w-[29%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Disc %</span>
                 <Input
                   className="!w-full shrink-0 text-center md:!w-16"
                   type="number"
@@ -659,9 +663,9 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                   }}
                 />
                 </label>
-                <label className="flex w-[24%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">GST</span>
+                <label className="flex w-[31%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">GST</span>
                 <Select
-                  className="!w-full shrink-0 md:!w-20"
+                  className="!w-full shrink-0 md:!w-24"
                   value={line.gstRatePct}
                   disabled={!isGst}
                   onChange={(e) => {
@@ -676,7 +680,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                   {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
                 </Select>
                 </label>
-                <label className="flex w-[28%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">HSN</span>
+                <label className="flex w-[32%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">HSN</span>
                 <Input
                   className="!w-full shrink-0 md:!w-20"
                   maxLength={10}
@@ -759,7 +763,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
             {!totals.roundOff.isZero() && (
               <div className="flex justify-between">
                 <span className="text-muted">Round off<HelpHint text="Rounds the total to the nearest rupee. The small difference is shown here so the books still add up." /></span>
-                <span className="money">₹{formatINR(totals.roundOff)}</span>
+                <span className="money">{formatRupees(totals.roundOff)}</span>
               </div>
             )}
             <div className="flex justify-between border-t border-line pt-1 font-semibold text-base">

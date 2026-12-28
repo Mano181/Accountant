@@ -9,7 +9,8 @@ import { todayISTString } from '@/lib/dates'
 
 export const metadata: Metadata = { title: 'Record payment out — Accountant' }
 
-export default async function NewPaymentOutPage() {
+export default async function NewPaymentOutPage(props: { searchParams: Promise<{ party?: string }> }) {
+  const { party } = await props.searchParams
   const { business } = await requireBusiness()
   const accounts = await accountOptions(business.id)
   const today = todayISTString()
@@ -23,11 +24,11 @@ export default async function NewPaymentOutPage() {
   return (
     <div className="grid gap-6 max-w-lg">
       <PageHeader
-        title="Record payment out"
-        description="Record a payment made to a supplier."
+        title="Money out"
+        description="A payment you made to a supplier."
         action={<LinkButton href="/payment-outs" variant="secondary">Back</LinkButton>}
       />
-      <StandalonePaymentForm action={createPurchasePaymentAction} parties={parties} today={today} variant="payment-out" accounts={accounts} />
+      <StandalonePaymentForm action={createPurchasePaymentAction} parties={parties} initialPartyId={parties.some((p) => p.id === party) ? party : undefined} today={today} variant="payment-out" accounts={accounts} />
     </div>
   )
 }

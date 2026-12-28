@@ -21,7 +21,7 @@ export default async function EditPurchaseOrderPage(props: { params: Promise<{ i
   if (order.status === 'CLOSED' || order.status === 'CANCELLED') redirect(`/purchase-orders/${id}`)
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`Edit order ${order.number}`} description="Changing quantities updates what is still pending." />
       <DocumentLinesForm
         kind="purchase-order"

@@ -4,7 +4,8 @@ import { prisma } from '@/lib/db'
 import { supplierOutstanding, totalPayable } from '@/lib/balances'
 import { formatINR } from '@/lib/gst'
 import { PageHeader, Card, Table, Th, Td, Badge, EmptyState, PaginationBar } from '@/components/ui'
-import { SearchBar } from '@/components/search-bar'
+import { ListToolbar } from '@/components/list-toolbar'
+import { ClickableRow } from '@/components/clickable-row'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Supplier dues — Accountant' }
@@ -65,7 +66,7 @@ export default async function PayablesPage(
         description={`You owe suppliers ₹${formatINR(total)}.`}
       />
 
-      <SearchBar placeholder="Search suppliers…" />
+      <ListToolbar placeholder="Search suppliers…" count={rows.length} />
 
       <Card>
         {rows.length === 0 ? (
@@ -84,16 +85,18 @@ export default async function PayablesPage(
             </thead>
             <tbody>
               {pageRows.map((row) => (
-                <tr key={row.partyId} className={row.overdue ? 'bg-danger/5' : 'hover:bg-canvas'}>
+                <ClickableRow key={row.partyId} href={`/payables/${row.partyId}`} className={row.overdue ? 'bg-danger/5' : undefined}>
                   <Td>
-                    <Link href={`/payables/${row.partyId}`} className="font-medium text-brand hover:underline">
-                      {row.name}
-                    </Link>
-                    {row.overdue && <Badge tone="danger" className="ml-2">Overdue</Badge>}
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Link href={`/payables/${row.partyId}`} className="font-medium text-brand hover:underline">
+                        {row.name}
+                      </Link>
+                      {row.overdue && <Badge tone="danger">Overdue</Badge>}
+                    </span>
                   </Td>
                   <Td numeric>{row.count}</Td>
                   <Td numeric className="text-danger">₹{formatINR(row.due!)}</Td>
-                </tr>
+                </ClickableRow>
               ))}
             </tbody>
           </Table>

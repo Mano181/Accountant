@@ -1,7 +1,7 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { accountLedger } from '@/lib/accounts'
-import { formatINR } from '@/lib/gst'
+import { formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportPeriod } from '@/lib/report-period'
@@ -71,7 +71,7 @@ export default async function CashBookPage(props: { searchParams: Promise<{ acco
                 <Td className="font-medium">Opening balance</Td>
                 <Td numeric />
                 <Td numeric />
-                <Td numeric className="font-medium">₹{formatINR(ledger.opening)}</Td>
+                <Td numeric className="font-medium">{formatRupees(ledger.opening)}</Td>
               </tr>
               {rows.length === 0 && (
                 <tr><Td className="text-muted" colSpan={5}>No entries in this period.</Td></tr>
@@ -83,17 +83,17 @@ export default async function CashBookPage(props: { searchParams: Promise<{ acco
                     <span className="text-xs text-muted">{r.kind}</span>
                     <span className="block">{r.particulars}</span>
                   </Td>
-                  <Td numeric className="text-positive">{r.received.isZero() ? '' : `₹${formatINR(r.received)}`}</Td>
-                  <Td numeric>{r.paid.isZero() ? '' : `₹${formatINR(r.paid)}`}</Td>
-                  <Td numeric className={r.balance.isNegative() ? 'text-danger' : ''}>₹{formatINR(r.balance)}</Td>
+                  <Td numeric className="text-positive">{r.received.isZero() ? '' : formatRupees(r.received)}</Td>
+                  <Td numeric>{r.paid.isZero() ? '' : formatRupees(r.paid)}</Td>
+                  <Td numeric className={r.balance.isNegative() ? 'text-danger' : ''}>{formatRupees(r.balance)}</Td>
                 </tr>
               ))}
               <tr className="border-t border-line font-semibold">
                 <Td />
                 <Td>Closing balance</Td>
-                <Td numeric>₹{formatINR(totalIn)}</Td>
-                <Td numeric>₹{formatINR(totalOut)}</Td>
-                <Td numeric>₹{formatINR(running)}</Td>
+                <Td numeric>{formatRupees(totalIn)}</Td>
+                <Td numeric>{formatRupees(totalOut)}</Td>
+                <Td numeric>{formatRupees(running)}</Td>
               </tr>
             </tbody>
           </Table>

@@ -1,7 +1,9 @@
 'use client'
 
 import { createContext, useContext, useState } from 'react'
-import { Button, Checkbox } from './ui'
+import { useFormStatus } from 'react-dom'
+import { cn } from '@/lib/utils'
+import { Button, Checkbox, Select } from './ui'
 
 interface Ctx {
   selected: Set<string>
@@ -95,6 +97,56 @@ export function BulkBar({ label, hint }: { label: string; hint: string }) {
       <span className="text-sm font-medium">{n} selected</span>
       <Button type="submit" variant="secondary" size="sm">{label}</Button>
       <span className="text-xs text-muted">{hint}</span>
+    </div>
+  )
+}
+
+/**
+ * Put the ticked payments, or every one matching the list's filters, in another mode and account.
+ * On a phone it waits for the first tick, so it does not push the list down.
+ */
+export function PaymentMoveBar({ total, filters, accounts }: {
+  total: number
+  filters: { q?: string; from?: string; to?: string; mode?: string }
+  accounts: { id: string; name: string }[]
+}) {
+  const { selected, eligible } = useBulk()
+  const [all, setAll] = useState(false)
+  const [mode, setMode] = useState('')
+  const { pending } = useFormStatus()
+  const target = all ? total : eligible.filter((id) => selected.has(id)).length
+  return (
+    <div className={cn('flex-wrap items-center gap-3 border-b border-line bg-canvas px-3 py-2 text-sm md:flex', target > 0 ? 'flex' : 'hidden')}>
+      {Object.entries(filters).map(([k, v]) => v ? <input key={k} type="hidden" name={k} value={v} /> : null)}
+      <span className="font-medium">{target} selected</span>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" name="all" checked={all} onChange={(e) => setAll(e.target.checked)} />
+        All {total} matching
+      </label>
+      <Select name="toMode" aria-label="Move to" value={mode} onChange={(e) => setMode(e.target.value)} className="w-40">
+        <option value="">Move to…</option>
+        <option value="UPI">UPI</option>
+        <option value="BANK">Bank transfer</option>
+        <option value="CASH">Cash</option>
+      </Select>
+      {accounts.length > 2 && (
+        <Select name="toAccountId" aria-label="Account" defaultValue="" className="w-44">
+          <option value="">Automatic account</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </Select>
+      )}
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        disabled={target === 0 || !mode || pending}
+        onClick={(e) => {
+          const to = { UPI: 'UPI', BANK: 'bank transfer', CASH: 'cash' }[mode]
+          if (!window.confirm(`Record ${target} payment${target === 1 ? '' : 's'} as ${to}? Cheques, written-off debts and locked months are left as they are.`)) e.preventDefault()
+        }}
+      >
+        {pending ? 'Moving…' : 'Move'}
+      </Button>
     </div>
   )
 }

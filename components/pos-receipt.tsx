@@ -32,8 +32,9 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
     setPaper(v)
     try { localStorage.setItem('pos-paper-width', v) } catch { /* storage unavailable */ }
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const btSupported = typeof navigator !== 'undefined' && 'bluetooth' in (navigator as any)
+  // Known only in the browser: read after mounting, so the server's HTML matches
+  const [btSupported, setBtSupported] = useState(false)
+  useEffect(() => setBtSupported('bluetooth' in navigator), [])
 
   async function handleBtPrint() {
     setBtError(null)
@@ -67,9 +68,9 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
   ) : []
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-full bg-surface">
       {/* Actions (hidden on print) */}
-      <div className="no-print flex items-center justify-between border-b border-line px-4 py-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <span className="font-semibold text-sm text-positive">{heading ?? `Sale complete — ${invoice.number}`}</span>
         <div className="flex flex-wrap gap-2">
           <label className="flex items-center gap-1.5 text-sm text-muted">
@@ -120,14 +121,14 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
         </div>
       )}
 
-      {/* Receipt content */}
-      <div id="pos-receipt" className="flex-1 overflow-auto p-4">
+      {/* Paper: white with dark text in both themes */}
+      <div id="pos-receipt" className="flex-1 overflow-auto bg-white p-4 text-black">
         <div className="mx-auto max-w-xs font-mono text-xs print:max-w-none">
           {/* Header */}
           <div className="text-center mb-3">
             <div className="text-base font-bold">{business.name}</div>
-            {business.address && <div className="text-muted">{business.address}</div>}
-            {business.phone && <div className="text-muted">Ph: {business.phone}</div>}
+            {business.address && <div className="text-gray-600">{business.address}</div>}
+            {business.phone && <div className="text-gray-600">Ph: {business.phone}</div>}
             {business.gstin && <div>GSTIN: {business.gstin}</div>}
           </div>
 
@@ -157,7 +158,7 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
                   <tr key={i}>
                     <td className="pt-1 align-top">
                       <div>{line.description}</div>
-                      <div className="text-muted">
+                      <div className="text-gray-600">
                         {Number(line.qty)} {line.unit} × ₹{Number(line.rate).toLocaleString('en-IN')}
                         {Number(line.discountPct) > 0 && ` (${line.discountPct}% off)`}
                       </div>
@@ -197,7 +198,7 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
             <span>TOTAL</span>
             <span>{formatINR(invoice.total)}</span>
           </div>
-          <div className="text-muted text-xs">{amountInWords(Number(invoice.total))}</div>
+          <div className="text-gray-600 text-xs">{amountInWords(Number(invoice.total))}</div>
 
           <div className="border-t border-dashed border-gray-400 my-2" />
 
@@ -219,7 +220,7 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
           {hsnRows.length > 0 && (
             <>
               <div className="border-t border-dashed border-gray-400 my-2" />
-              <div className="text-muted mb-1">HSN Summary</div>
+              <div className="text-gray-600 mb-1">HSN Summary</div>
               {hsnRows.map((row) => (
                 <div key={`${row.hsnCode}|${row.gstRatePct}`} className="flex justify-between text-xs">
                   <span>{row.hsnCode} @{Number(row.gstRatePct)}%</span>
@@ -230,7 +231,7 @@ export function PosReceipt({ data, onNewSale, heading }: Props) {
           )}
 
           <div className="border-t border-dashed border-gray-400 my-2" />
-          <div className="text-center text-muted">Thank you for your purchase!</div>
+          <div className="text-center text-gray-600">Thank you for your purchase!</div>
         </div>
       </div>
 

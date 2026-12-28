@@ -52,6 +52,7 @@ export function SearchBar({ placeholder = 'Search…', statusOptions, dateRange,
     <div className="flex flex-wrap gap-2">
       <Input
         type="search"
+        aria-label={placeholder}
         placeholder={placeholder}
         defaultValue={q}
         className="max-w-xs"
@@ -64,6 +65,7 @@ export function SearchBar({ placeholder = 'Search…', statusOptions, dateRange,
       />
       {statusOptions && (
         <Select
+          aria-label="Filter"
           value={status}
           onChange={(e) => navigate({ status: e.target.value })}
           className="w-36"

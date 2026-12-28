@@ -7,6 +7,7 @@ import {
   hsnSummary,
   amountInWords,
   formatINR,
+  formatRupees,
   invoiceStatus,
 } from './gst'
 
@@ -224,6 +225,16 @@ describe('amountInWords', () => {
   it('lakh-crore boundary: 1,00,00,000', () => {
     expect(amountInWords(10000000)).toBe('Rupees One Crore Only')
     expect(amountInWords(100000000)).toBe('Rupees Ten Crore Only')
+  })
+})
+
+describe('formatRupees', () => {
+  it('puts the minus before the rupee sign', () => {
+    expect(formatRupees('-809014.13')).toBe('−₹8,09,014.13')
+    expect(formatRupees(123456.78)).toBe('₹1,23,456.78')
+  })
+  it('never shows a minus on zero', () => {
+    expect(formatRupees('-0.001')).toBe('₹0.00')
   })
 })
 

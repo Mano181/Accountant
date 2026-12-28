@@ -9,6 +9,7 @@ import { RowActions } from '@/components/row-actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, StatusBadge } from '@/components/ui'
 import type { ChallanStatus } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Delivery challans — Accountant' }
@@ -62,7 +63,9 @@ export default async function ChallansPage(
         />
       </Suspense>
       <Card>
-        {challans.length === 0 ? (
+        {challans.length === 0 && (q || status || from || to) ? (
+          <NoMatches clearHref="/delivery-challans" />
+        ) : challans.length === 0 ? (
           <EmptyState
             title="No delivery challans"
             description="Record goods you send before billing, then turn one or several into an invoice."

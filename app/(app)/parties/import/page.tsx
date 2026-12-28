@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Import parties — Accountant' }
 export default async function ImportPartiesPage() {
   await requireBusiness()
   return (
-    <div className="max-w-2xl">
+    <div className="grid max-w-2xl gap-6">
       <PageHeader
         title="Import parties"
         description="Add many customers and suppliers at once from an Excel or CSV file."

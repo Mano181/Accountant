@@ -8,6 +8,7 @@ import { formatINR, money } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { PageHeader, Card, Table, Th, Td, LinkButton, EmptyState, PaginationBar, SortableHeader } from '@/components/ui'
 import { ListToolbar } from '@/components/list-toolbar'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Expenses — Accountant' }
@@ -84,7 +85,9 @@ export default async function ExpensesPage(
       </div>
 
       <Card>
-        {expenses.length === 0 ? (
+        {expenses.length === 0 && (q || status || from || to) ? (
+          <NoMatches clearHref="/expenses" />
+        ) : expenses.length === 0 ? (
           <EmptyState
             title="No expenses yet"
             description="Record rent, salaries, bills and other spending here."

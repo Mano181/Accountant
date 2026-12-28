@@ -20,7 +20,7 @@ export default async function EditChallanPage(props: { params: Promise<{ id: str
   if (challan.status !== 'OPEN') redirect(`/delivery-challans/${id}`)
   const date = challan.date.toISOString().slice(0, 10)
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`Edit delivery challan ${challan.number}`} />
       <ChallanForm
         action={updateChallanAction.bind(null, id)}

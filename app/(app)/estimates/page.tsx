@@ -7,6 +7,7 @@ import { ClickableRow } from '@/components/clickable-row'
 import { RowActions } from '@/components/row-actions'
 import { ListToolbar } from '@/components/list-toolbar'
 import { EstimateStatus, EstimateKind } from '@prisma/client'
+import { NoMatches } from '@/components/no-matches'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Estimates and proformas — Accountant' }
@@ -89,7 +90,9 @@ export default async function EstimatesPage(
       <ListToolbar placeholder="Search by number or customer…" statusOptions={STATUS_OPTIONS} count={total} />
 
       <Card>
-        {estimates.length === 0 ? (
+        {estimates.length === 0 && (q || status || kind) ? (
+          <NoMatches clearHref="/estimates" />
+        ) : estimates.length === 0 ? (
           <EmptyState
             title="No estimates yet"
             description="Create a quote for a customer and it will appear here."

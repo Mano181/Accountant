@@ -1,6 +1,6 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { cashFlow } from '@/lib/ledger-reports'
-import { formatINR } from '@/lib/gst'
+import { formatINR, formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportPeriod } from '@/lib/report-period'
@@ -68,7 +68,7 @@ export default async function CashFlowPage(props: { searchParams: Promise<{ from
       )}
 
       <Card className="p-4">
-        <div className="flex justify-between text-sm"><span className="text-muted">Cash and bank at the start</span><span className="money font-medium">₹{formatINR(cf.opening)}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-muted">Cash and bank at the start</span><span className="money font-medium">{formatRupees(cf.opening)}</span></div>
       </Card>
       <Section title="Day-to-day business" lines={cf.operating} />
       <Section title="Buying assets" lines={cf.investing} />
@@ -76,7 +76,7 @@ export default async function CashFlowPage(props: { searchParams: Promise<{ from
       <Card className="p-4">
         <div className="grid gap-2 text-sm">
           <div className="flex justify-between"><span className="text-muted">Net change</span><span className="money font-medium">{cf.netChange.isNegative() ? '−' : '+'}₹{formatINR(cf.netChange.abs())}</span></div>
-          <div className="flex justify-between font-semibold"><span>Cash and bank at the end</span><span className="money">₹{formatINR(cf.closing)}</span></div>
+          <div className="flex justify-between font-semibold"><span>Cash and bank at the end</span><span className="money">{formatRupees(cf.closing)}</span></div>
         </div>
         <p className="mt-2 text-xs text-muted">Cheques count once they clear. Moves between your own accounts are left out.</p>
       </Card>

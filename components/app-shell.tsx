@@ -59,7 +59,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
   }
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-full flex-1 flex-col">
       {/* Header */}
       <header className="no-print sticky top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-surface px-4">
         <Link href="/dashboard" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
@@ -76,7 +76,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                   <button
                     type="button"
                     aria-label="Switch business"
-                    className="flex h-11 max-w-[120px] items-center sm:max-w-[180px] gap-1.5 rounded-md border border-line bg-surface px-2.5 text-sm hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand sm:h-8"
+                    className="flex h-11 max-w-[150px] items-center sm:max-w-[180px] gap-1.5 rounded-md border border-line bg-surface px-2.5 text-sm hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand sm:h-8"
                   >
                     <span className="truncate">{business.name}</span>
                     <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
@@ -151,7 +151,7 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
 
       {/* Mobile bottom nav — hidden on form pages */}
       {!isFormPage && (
-        <nav aria-label="Main" className="no-print sticky bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+        <nav aria-label="Main" className="no-print sticky bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
           <ul className="flex justify-around">
             {BOTTOM_NAV_ITEMS.map((item) => (
               <li key={item.href}>

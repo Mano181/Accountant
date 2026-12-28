@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { balanceSheet } from '@/lib/reports'
-import { formatINR } from '@/lib/gst'
+import { formatINR, formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportAsOf } from '@/lib/report-period'
@@ -20,7 +20,7 @@ function Row({ label, hint, value, show = true, muted = false }: { label: string
         {label}
         {hint && <span className="block text-xs text-muted">{hint}</span>}
       </Td>
-      <Td numeric className={muted ? 'text-muted' : undefined}>₹{formatINR(value)}</Td>
+      <Td numeric className={muted ? 'text-muted' : undefined}>{formatRupees(value)}</Td>
     </tr>
   )
 }
@@ -38,7 +38,7 @@ export default async function BalanceSheetPage(props: { searchParams: Promise<{ 
 
   const bs = await balanceSheet(business.id, asOf)
   const displayDate = new Date(asOf.getTime() - 86_400_000).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
-  const total = (d: Decimal) => `₹${formatINR(d)}`
+  const total = (d: Decimal) => formatRupees(d)
 
   return (
     <div className="grid max-w-2xl gap-6">

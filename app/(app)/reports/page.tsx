@@ -19,11 +19,14 @@ export default async function ReportsPage(props: { searchParams: Promise<{ from?
   const { period, month, exact, today } = await reportMonth(sp, presetPeriod('this-month', todayIST()))
   const range = `from=${period.from}&to=${period.to}`
 
+  const monthName = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
   const bundle = [
-    { label: 'GSTR-1 (Excel)', href: `/api/reports/gstr1?month=${month}&format=xlsx`, note: `for ${month}`, download: true },
-    { label: 'GSTR-3B', href: `/reports/gstr3b?${range}`, note: `for ${month}` },
-    { label: 'Profit & loss', href: `/reports/pl?${range}` },
-    { label: 'Balance sheet', href: `/reports/balance-sheet?${range}`, note: `as of ${period.to}` },
+    { label: 'GSTR-1 (Excel)', href: `/api/reports/gstr1?month=${month}&format=xlsx`, note: `for ${monthName}`, download: true },
+    { label: 'GSTR-3B', href: `/reports/gstr3b?${range}`, note: `for ${monthName}` },
+    { label: 'Profit & loss', href: `/reports/pl?${range}`, note: `${day(period.from)} to ${day(period.to)}` },
+    { label: 'Balance sheet', href: `/reports/balance-sheet?${range}`, note: `as of ${day(period.to)}` },
   ]
 
   return (
@@ -35,7 +38,7 @@ export default async function ReportsPage(props: { searchParams: Promise<{ from?
         <PeriodSelector from={period.from} to={period.to} today={today} />
         {!exact && (
           <p role="status" className="mt-3 rounded-md bg-warning-tint px-3 py-2 text-sm text-warning">
-            GSTR-1 and GSTR-3B are monthly, so they use {month}, the month of the From date.
+            GSTR-1 and GSTR-3B are monthly, so they use {monthName}, the month of the From date.
           </p>
         )}
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

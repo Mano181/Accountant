@@ -149,3 +149,34 @@ export function ListToolbar({
     </div>
   )
 }
+
+/** A dropdown filter kept in the URL under `param`, for a list's own extra filters. */
+export function ParamSelect({ param, label, allLabel, options }: {
+  param: string
+  label: string
+  allLabel: string
+  options: StatusOption[]
+}) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  return (
+    <Select
+      aria-label={label}
+      value={searchParams.get(param) ?? ''}
+      className="w-44"
+      onChange={(e) => {
+        const sp = new URLSearchParams(searchParams.toString())
+        if (e.target.value) sp.set(param, e.target.value)
+        else sp.delete(param)
+        sp.delete('page')
+        router.push(sp.size ? `${pathname}?${sp}` : pathname)
+      }}
+    >
+      <option value="">{allLabel}</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </Select>
+  )
+}

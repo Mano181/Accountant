@@ -13,6 +13,8 @@ const MESSAGES: Record<string, string> = {
   'purchase-cancelled': 'Purchase cancelled.',
   'expense-saved': 'Expense saved.',
   'payment-saved': 'Payment recorded.',
+  'payment-updated': 'Payment updated.',
+  'payments-moved': 'Payments moved.',
   'expense-deleted': 'Expense deleted.',
   'voucher-saved': 'Entry saved.',
   'order-created': 'Order created.',
@@ -49,11 +51,14 @@ const MESSAGES: Record<string, string> = {
 // Notices after something succeeded (they never block it). The URL may carry several, comma-separated.
 const WARNING_MESSAGES: Record<string, string> = {
   'negative-stock': 'Saved. Stock for one or more items is now below zero: record the purchase or correct the stock.',
+  'payments-skipped': 'Some payments were left as they are: cheques, written-off debts, or dates in a locked period.',
   'over-credit-limit': 'Saved. This customer is now over their credit limit.',
 }
 
 // Errors that can come from any page (the rest are shown by the page itself)
 const ERROR_MESSAGES: Record<string, string> = {
+  'nothing-selected': 'Tick some rows, or choose all matching.',
+  'pick-mode': 'Choose where to move the payments: cash, UPI or bank.',
   'owner-only': 'Only the owner can do that.',
   'valuation-locked': 'Stock valuation is fixed once stock has moved.',
   'invalid-valuation': 'Choose a valuation method.',

@@ -72,7 +72,7 @@ export function PosPaymentPanel({
         {/* Total due */}
         <div className="rounded-lg bg-canvas px-4 py-3">
           <div className="text-sm text-muted">Total due</div>
-          <div className="text-3xl font-bold">{formatINR(totals.total)}</div>
+          <div className="money text-3xl font-bold">₹{formatINR(totals.total)}</div>
         </div>
 
         {/* Existing tenders */}
@@ -86,7 +86,7 @@ export function PosPaymentPanel({
                   {t.reference && <span className="text-muted text-xs">#{t.reference}</span>}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold">{formatINR(t.amount)}</span>
+                  <span className="font-semibold">₹{formatINR(t.amount)}</span>
                   <Button variant="ghost" size="icon" onClick={() => onRemoveTender(i)} aria-label="Remove this payment" className="hover:text-danger">
                     <X className="h-3.5 w-3.5" />
                   </Button>
@@ -94,7 +94,7 @@ export function PosPaymentPanel({
               </div>
             ))}
             {remaining > 0 && (
-              <div className="text-sm text-muted">Remaining: <span className="font-semibold text-ink">{formatINR(remaining)}</span></div>
+              <div className="text-sm text-muted">Remaining: <span className="font-semibold text-ink">₹{formatINR(remaining)}</span></div>
             )}
           </div>
         )}
@@ -144,7 +144,7 @@ export function PosPaymentPanel({
             </div>
             {change > 0 && (
               <div className="text-sm font-semibold text-positive">
-                Change: {formatINR(change)}
+                Change: ₹{formatINR(change)}
               </div>
             )}
             <div className="flex gap-2">
@@ -153,7 +153,7 @@ export function PosPaymentPanel({
               </Button>
               <Button
                 onClick={addCash}
-                disabled={!cashAmount || parseFloat(cashAmount) < remaining}
+                disabled={!(parseFloat(cashAmount) > 0)}
                 className="flex-1 bg-positive text-positive-fg hover:bg-positive hover:opacity-90"
               >
                 Add Cash
@@ -166,7 +166,7 @@ export function PosPaymentPanel({
         {mode === 'UPI' && (
           <div className="space-y-3 rounded-xl border-2 border-brand/40 bg-brand-tint p-4">
             <div className="font-semibold flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-brand" /> UPI — {formatINR(remaining)}
+              <Smartphone className="h-4 w-4 text-brand" /> UPI — ₹{formatINR(remaining)}
             </div>
             <div>
               <label htmlFor="pos-upi-ref" className="text-xs text-muted">Reference / UTR (optional)</label>

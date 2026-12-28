@@ -17,7 +17,7 @@ export default async function NewPurchaseOrderPage() {
 
   if (suppliers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title="New purchase order" />
         <EmptyState
           title="Add a supplier first"
@@ -29,7 +29,7 @@ export default async function NewPurchaseOrderPage() {
   }
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New purchase order" description="What you are ordering from a supplier. Nothing is added to stock or the books until their bill is recorded." />
       <DocumentLinesForm
         kind="purchase-order"

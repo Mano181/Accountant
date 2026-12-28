@@ -12,7 +12,7 @@ export default async function NewLoanPage() {
   const today = todayISTString()
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New loan" description="Record a bank or personal loan to track repayments." />
       <LoanForm action={createLoanAction} today={today} />
     </div>

@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
-import { formatINR } from '@/lib/gst'
+import { formatINR, formatRupees } from '@/lib/gst'
 import { istMonthRange } from '@/lib/dates'
 import { PageHeader, Card, Table, Th, Td, Input, Button, Field } from '@/components/ui'
 import Decimal from 'decimal.js'
@@ -81,7 +81,7 @@ export default async function StockMovementPage(props: {
               <Td className="font-medium">Opening</Td>
               <Td numeric /><Td numeric />
               <Td numeric className="font-medium">{openingQty.toString()} {item.unit}</Td>
-              <Td numeric className="font-medium">₹{formatINR(openingValue)}</Td>
+              <Td numeric className="font-medium">{formatRupees(openingValue)}</Td>
             </tr>
             {shown.map((r) => (
               <tr key={r.id} className="hover:bg-canvas">
@@ -90,7 +90,7 @@ export default async function StockMovementPage(props: {
                 <Td numeric className={dec(r.qtyDelta).isNegative() ? '' : 'text-positive'}>{signed(dec(r.qtyDelta))}</Td>
                 <Td numeric className="text-muted">{dec(r.valueDelta).isNegative() ? '−' : ''}₹{formatINR(dec(r.valueDelta).abs())}</Td>
                 <Td numeric>{r.qty.toString()}</Td>
-                <Td numeric>₹{formatINR(r.value)}</Td>
+                <Td numeric>{formatRupees(r.value)}</Td>
               </tr>
             ))}
           </tbody>

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { formatINR } from '@/lib/gst'
+import { formatRupees } from '@/lib/gst'
 import { PageHeader, Card, Table, Th, Td, Badge, PaginationBar, EmptyState, Button, LinkButton, Input, Select } from '@/components/ui'
 import { itemCategories } from '@/lib/item-categories'
 import { stockFiltersFromParams, stockReport, UNCATEGORISED, type StockRow } from '@/lib/stock-report'
@@ -43,9 +43,9 @@ export default async function StockReportPage(props: { searchParams: Promise<Par
       </Td>
       <Td>{it.category}</Td>
       <Td numeric>{Number(it.qty)} {it.unit}</Td>
-      <Td numeric>{it.avgCost == null ? '—' : `₹${formatINR(it.avgCost)}`}</Td>
-      <Td numeric>₹{formatINR(it.value)}</Td>
-      <Td numeric>₹{formatINR(it.salePrice)}</Td>
+      <Td numeric>{it.avgCost == null ? '—' : formatRupees(it.avgCost)}</Td>
+      <Td numeric>{formatRupees(it.value)}</Td>
+      <Td numeric>{formatRupees(it.salePrice)}</Td>
     </tr>
   )
 
@@ -53,7 +53,7 @@ export default async function StockReportPage(props: { searchParams: Promise<Par
     <div className="grid gap-6">
       <PageHeader
         title="Stock summary"
-        description={`${filtered ? 'Matching items are' : 'Stock on hand is'} worth ₹${formatINR(report.totalValue)} at cost.`}
+        description={`${filtered ? 'Matching items are' : 'Stock on hand is'} worth ${formatRupees(report.totalValue)} at cost.`}
         action={<LinkButton href={exportHref} variant="secondary">Download Excel</LinkButton>}
       />
       <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -96,7 +96,7 @@ export default async function StockReportPage(props: { searchParams: Promise<Par
                 <tr key={g.category}>
                   <Td>{g.category}</Td>
                   <Td numeric>{g.rows.length}</Td>
-                  <Td numeric>₹{formatINR(g.value)}</Td>
+                  <Td numeric>{formatRupees(g.value)}</Td>
                 </tr>
               ))}
             </tbody>
@@ -125,7 +125,7 @@ export default async function StockReportPage(props: { searchParams: Promise<Par
                     ...g.rows.map(row),
                     <tr key={`sub-${g.category}`} className="bg-canvas font-medium">
                       <Td colSpan={4}>{g.category} subtotal ({g.rows.length} item{g.rows.length === 1 ? '' : 's'})</Td>
-                      <Td numeric>₹{formatINR(g.value)}</Td>
+                      <Td numeric>{formatRupees(g.value)}</Td>
                       <Td />
                     </tr>,
                   ])

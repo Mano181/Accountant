@@ -12,6 +12,18 @@ const IST = 'Asia/Kolkata'
 const ACTION_TONE = (action: string) =>
   /\.(cancel|delete|remove)$/.test(action) ? 'danger' : /\.(create|add|record|import)$/.test(action) ? 'positive' : 'neutral'
 
+/** "saleorder.create" is stored; the owner reads "Sale order added". */
+const WORDS: Record<string, string> = {
+  creditnote: 'sales return', debitnote: 'purchase return', saleorder: 'sale order', purchaseorder: 'purchase order',
+  baddebt: 'bad debt', writeoff: 'write-off', vyapar: 'Vyapar import', create: 'added', update: 'edited', delete: 'deleted',
+  cancel: 'cancelled', apply: 'applied', record: 'recorded', add: 'added', remove: 'removed', adjust: 'corrected',
+  import: 'imported', reopen: 'reopened', bill: 'billed', convert: 'converted', lock: 'lock changed', move: 'moved',
+}
+const actionLabel = (action: string) => {
+  const text = action.split('.').map((w) => WORDS[w] ?? w).join(' ')
+  return text[0].toUpperCase() + text.slice(1)
+}
+
 export default async function ActivityPage(props: {
   searchParams: Promise<{ page?: string; user?: string; day?: string }>
 }) {
@@ -84,7 +96,7 @@ export default async function ActivityPage(props: {
                     <Td className="whitespace-nowrap text-muted">{fmt.format(r.createdAt)}</Td>
                     <Td>{r.userName}</Td>
                     <Td>
-                      <Badge tone={ACTION_TONE(r.action)} className="mr-2">{r.action}</Badge>
+                      <Badge tone={ACTION_TONE(r.action)} className="mr-2">{actionLabel(r.action)}</Badge>
                       {r.summary}
                     </Td>
                   </tr>

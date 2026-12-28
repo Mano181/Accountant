@@ -1,6 +1,6 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { profitAndLoss } from '@/lib/reports'
-import { formatINR, money } from '@/lib/gst'
+import { formatINR, money, formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportPeriod } from '@/lib/report-period'
@@ -64,7 +64,7 @@ export default async function PLPage(
           <tbody>
             <tr className="hover:bg-canvas">
               <Td>Gross sales (ex-GST)</Td>
-              <Td numeric>₹{formatINR(pl.grossRevenue)}</Td>
+              <Td numeric>{formatRupees(pl.grossRevenue)}</Td>
             </tr>
             {pl.salesReturns.greaterThan(0) && (
               <tr className="hover:bg-canvas">
@@ -74,7 +74,7 @@ export default async function PLPage(
             )}
             <tr className="font-semibold border-t border-line">
               <Td>Net revenue</Td>
-              <Td numeric>₹{formatINR(pl.netRevenue)}</Td>
+              <Td numeric>{formatRupees(pl.netRevenue)}</Td>
             </tr>
           </tbody>
         </Table>
@@ -90,7 +90,7 @@ export default async function PLPage(
           <tbody>
             <tr className="hover:bg-canvas">
               <Td>Cost of goods sold</Td>
-              <Td numeric>₹{formatINR(pl.costOfGoodsSold)}</Td>
+              <Td numeric>{formatRupees(pl.costOfGoodsSold)}</Td>
             </tr>
           </tbody>
         </Table>
@@ -101,7 +101,7 @@ export default async function PLPage(
         <div className="flex justify-between items-center">
           <span className="font-semibold">Gross profit</span>
           <span className={`money text-lg font-semibold ${pl.grossProfit.greaterThanOrEqualTo(0) ? 'text-positive' : 'text-danger'}`}>
-            ₹{formatINR(pl.grossProfit)}
+            {formatRupees(pl.grossProfit)}
           </span>
         </div>
         {pl.netRevenue.greaterThan(0) && (
@@ -137,13 +137,13 @@ export default async function PLPage(
             {pl.otherIncomeByCategory.map((c) => (
               <tr key={`inc-${c.category}`} className="hover:bg-canvas">
                 <Td>{c.category}<span className="block text-xs text-muted">Other income</span></Td>
-                <Td numeric className="text-positive">+₹{formatINR(c.amount)}</Td>
+                <Td numeric className="text-positive">+{formatRupees(c.amount)}</Td>
               </tr>
             ))}
             {pl.discountReceived.greaterThan(0) && (
               <tr className="hover:bg-canvas">
                 <Td>Discount received from suppliers</Td>
-                <Td numeric className="text-positive">+₹{formatINR(pl.discountReceived)}</Td>
+                <Td numeric className="text-positive">+{formatRupees(pl.discountReceived)}</Td>
               </tr>
             )}
             {pl.loanInterest.greaterThan(0) && (
@@ -196,16 +196,16 @@ export default async function PLPage(
         <CardHeader title="How your stock moved" description="Stock value at cost over this period." />
         <Table>
           <tbody>
-            <tr className="hover:bg-canvas"><Td>Opening stock</Td><Td numeric>₹{formatINR(pl.openingStock)}</Td></tr>
-            <tr className="hover:bg-canvas"><Td>Add: purchases, less returns to suppliers</Td><Td numeric>+₹{formatINR(pl.purchases)}</Td></tr>
+            <tr className="hover:bg-canvas"><Td>Opening stock</Td><Td numeric>{formatRupees(pl.openingStock)}</Td></tr>
+            <tr className="hover:bg-canvas"><Td>Add: purchases, less returns to suppliers</Td><Td numeric>+{formatRupees(pl.purchases)}</Td></tr>
             {!pl.newOpeningStock.isZero() && (
-              <tr className="hover:bg-canvas"><Td>Add: stock entered for new items</Td><Td numeric>+₹{formatINR(pl.newOpeningStock)}</Td></tr>
+              <tr className="hover:bg-canvas"><Td>Add: stock entered for new items</Td><Td numeric>+{formatRupees(pl.newOpeningStock)}</Td></tr>
             )}
             {!pl.stockCorrections.isZero() && (
               <tr className="hover:bg-canvas"><Td>Stock corrections</Td><Td numeric>{pl.stockCorrections.isNegative() ? '−' : '+'}₹{formatINR(pl.stockCorrections.abs())}</Td></tr>
             )}
             <tr className="hover:bg-canvas"><Td>Less: cost of goods sold</Td><Td numeric>−₹{formatINR(pl.costOfGoodsSold)}</Td></tr>
-            <tr className="font-semibold border-t border-line"><Td>Closing stock</Td><Td numeric>₹{formatINR(pl.closingStock)}</Td></tr>
+            <tr className="font-semibold border-t border-line"><Td>Closing stock</Td><Td numeric>{formatRupees(pl.closingStock)}</Td></tr>
           </tbody>
         </Table>
       </Card>

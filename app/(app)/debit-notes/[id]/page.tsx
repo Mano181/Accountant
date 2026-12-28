@@ -60,13 +60,13 @@ export default async function DebitNoteDetailPage(
               <Table>
                 <thead>
                   <tr>
-                    <Th>#</Th>
+                    <Th className="hidden sm:table-cell">#</Th>
                     <Th>Description</Th>
-                    <Th>HSN</Th>
+                    <Th className="hidden sm:table-cell">HSN</Th>
                     <Th numeric>Qty</Th>
                     <Th numeric>Rate</Th>
-                    {debitNote.isGst && <Th numeric>Taxable</Th>}
-                    {debitNote.isGst && <Th numeric>GST%</Th>}
+                    {debitNote.isGst && <Th numeric className="hidden sm:table-cell">Taxable</Th>}
+                    {debitNote.isGst && <Th numeric className="hidden sm:table-cell">GST%</Th>}
                     <Th numeric>Amount</Th>
                   </tr>
                 </thead>
@@ -75,13 +75,16 @@ export default async function DebitNoteDetailPage(
                     const lineTotal = Number(line.taxableValue) + Number(line.cgstAmt) + Number(line.sgstAmt) + Number(line.igstAmt)
                     return (
                       <tr key={line.id} className="hover:bg-canvas">
-                        <Td>{i + 1}</Td>
-                        <Td>{line.description}</Td>
-                        <Td>{line.hsnCode ?? '—'}</Td>
+                        <Td className="hidden sm:table-cell">{i + 1}</Td>
+                        <Td>
+                          {line.description}
+                          <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, debitNote.isGst && `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
+                        </Td>
+                        <Td className="hidden sm:table-cell">{line.hsnCode ?? '—'}</Td>
                         <Td numeric>{Number(line.qty)}</Td>
                         <Td numeric>₹{formatINR(line.rate)}</Td>
-                        {debitNote.isGst && <Td numeric>₹{formatINR(line.taxableValue)}</Td>}
-                        {debitNote.isGst && <Td numeric>{Number(line.gstRatePct)}%</Td>}
+                        {debitNote.isGst && <Td numeric className="hidden sm:table-cell">₹{formatINR(line.taxableValue)}</Td>}
+                        {debitNote.isGst && <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>}
                         <Td numeric>₹{formatINR(lineTotal)}</Td>
                       </tr>
                     )

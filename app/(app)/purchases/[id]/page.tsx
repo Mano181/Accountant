@@ -1,7 +1,9 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { accountOptions } from '@/lib/accounts'
-import { formatINR, money } from '@/lib/gst'
+import { formatINR, money, formatRupees } from '@/lib/gst'
 import { PAYMENT_MODE_LABEL } from '@/lib/invoice-display'
 import { recordPurchasePaymentAction, deletePurchaseAction } from '../actions'
 import { DetailHeader } from '@/components/detail-header'
@@ -27,7 +29,7 @@ export default async function PurchaseDetailPage(
 ) {
   const { id } = await props.params
   const { error } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
   const accounts = await accountOptions(business.id)
 
   const purchase = await loadPurchaseDetail(business.id, id)
@@ -84,22 +86,25 @@ export default async function PurchaseDetailPage(
               <Table>
                 <thead>
                   <tr>
-                    <Th>#</Th>
+                    <Th className="hidden sm:table-cell">#</Th>
                     <Th>Description</Th>
                     <Th numeric>Qty</Th>
                     <Th numeric>Rate</Th>
-                    <Th numeric>GST%</Th>
+                    <Th numeric className="hidden sm:table-cell">GST%</Th>
                     <Th numeric>Amount</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {purchase.lines.map((line, i) => (
                     <tr key={line.id} className="hover:bg-canvas">
-                      <Td>{i + 1}</Td>
-                      <Td>{line.description}</Td>
+                      <Td className="hidden sm:table-cell">{i + 1}</Td>
+                      <Td>
+                        {line.description}
+                        <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
+                      </Td>
                       <Td numeric>{Number(line.qty)}</Td>
                       <Td numeric>₹{formatINR(line.rate)}</Td>
-                      <Td numeric>{Number(line.gstRatePct)}%</Td>
+                      <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>
                       <Td numeric>₹{formatINR(line.lineTotal)}</Td>
                     </tr>
                   ))}
@@ -133,7 +138,7 @@ export default async function PurchaseDetailPage(
                   {!money(purchase.roundOff).isZero() && (
                     <div className="flex justify-between">
                       <span className="text-muted">Round off</span>
-                      <span>₹{formatINR(purchase.roundOff)}</span>
+                      <span>{formatRupees(purchase.roundOff)}</span>
                     </div>
                   )}
                   <div className="flex justify-between border-t border-line pt-1 font-semibold">
@@ -200,6 +205,7 @@ export default async function PurchaseDetailPage(
                     <span className="text-muted ml-2">{alloc.payment.date.toLocaleDateString('en-IN')}</span>
                     <span className="text-muted ml-1">· {PAYMENT_MODE_LABEL[alloc.payment.mode]}</span>
                     {alloc.payment.reference && <span className="text-muted"> · {alloc.payment.reference}</span>}
+                    {isOwner(role) && <Link href={`/payment-outs/${alloc.paymentId}/edit?purchase=${id}`} className="ml-2 text-brand hover:underline">Edit</Link>}
                   </div>
                 ))
               )}

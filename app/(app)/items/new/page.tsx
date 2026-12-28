@@ -13,7 +13,7 @@ export default async function NewItemPage() {
   const categories = await itemCategories(business.id)
 
   return (
-    <div className="max-w-2xl">
+    <div className="grid max-w-2xl gap-6">
       <PageHeader title="Add item" />
       <Card className="p-6">
         <ItemForm action={createItemAction} submitLabel="Add item" showOpeningStock hideCost={!isOwner(role)} categories={categories} />

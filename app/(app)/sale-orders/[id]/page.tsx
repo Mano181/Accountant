@@ -71,17 +71,17 @@ export default async function SaleOrderDetailPage(props: { params: Promise<{ id:
             <div className="grid gap-4 p-4">
               <Table>
                 <thead>
-                  <tr><Th>#</Th><Th>Description</Th><Th numeric>Ordered</Th><Th numeric>Billed</Th><Th numeric>Still to bill</Th><Th numeric>Rate</Th><Th numeric>Amount</Th></tr>
+                  <tr><Th className="hidden sm:table-cell">#</Th><Th>Description</Th><Th numeric>Ordered</Th><Th numeric className="hidden sm:table-cell">Billed</Th><Th numeric>Still to bill</Th><Th numeric className="hidden sm:table-cell">Rate</Th><Th numeric>Amount</Th></tr>
                 </thead>
                 <tbody>
                   {order.lines.map((l, i) => (
                     <tr key={l.id} className="hover:bg-canvas">
-                      <Td>{i + 1}</Td>
+                      <Td className="hidden sm:table-cell">{i + 1}</Td>
                       <Td>{l.description}</Td>
                       <Td numeric>{Number(l.qty)} {l.unit}</Td>
-                      <Td numeric>{Number(l.fulfilledQty)}</Td>
+                      <Td numeric className="hidden sm:table-cell">{Number(l.fulfilledQty)}</Td>
                       <Td numeric className={pending[i].isZero() ? 'text-muted' : 'font-medium'}>{pending[i].toNumber()}</Td>
-                      <Td numeric>₹{formatINR(l.rate)}</Td>
+                      <Td numeric className="hidden sm:table-cell">₹{formatINR(l.rate)}</Td>
                       <Td numeric>₹{formatINR(l.lineTotal)}</Td>
                     </tr>
                   ))}

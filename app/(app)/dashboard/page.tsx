@@ -3,7 +3,7 @@ import { requireBusiness } from '@/lib/tenant'
 import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { totalReceivable, totalPayable, totalLoanOutstanding } from '@/lib/balances'
-import { formatINR, money } from '@/lib/gst'
+import { money, formatRupees } from '@/lib/gst'
 import { todayIST, istMonthRange, todayISTString } from '@/lib/dates'
 import { whatsappLink } from '@/lib/whatsapp'
 import { accountBalances } from '@/lib/accounts'
@@ -29,8 +29,6 @@ export default async function DashboardPage() {
   const buckets = monthBuckets({ from: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 11, 1)).toISOString().slice(0, 10), to: new Date(monthEnd.getTime() - 86_400_000).toISOString().slice(0, 10) })
   const chartFrom = buckets[0].start
   const todayStr = todayISTString()
-  const monthLabel = monthStart.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-  // The headline tiles share their top row with a sparkline, so they use the short month.
   const monthShort = monthStart.toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
   const [
@@ -41,7 +39,7 @@ export default async function DashboardPage() {
     payable,
     loanOutstanding,
     recentInvoices,
-    stockValueResult,
+    stockAgg,
     lowStockItems,
     negativeStockCount,
     salesByMonth,
@@ -71,13 +69,7 @@ export default async function DashboardPage() {
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 5,
     }),
-    prisma.$queryRaw<[{ stock_value: string | null }]>`
-      SELECT SUM("stockQty"::numeric * "purchasePrice"::numeric)::text AS stock_value
-      FROM "Item"
-      WHERE "businessId" = ${business.id}
-        AND "purchasePrice" IS NOT NULL
-        AND "stockQty"::numeric > 0
-    `,
+    prisma.item.aggregate({ where: { businessId: business.id }, _sum: { stockValue: true } }),
     prisma.$queryRaw<Array<{ id: string; name: string; stockQty: string; unit: string; lowStockAt: string }>>`
       SELECT id, name, "stockQty"::text, unit, "lowStockAt"::text
       FROM "Item"
@@ -218,7 +210,7 @@ export default async function DashboardPage() {
 
   const sales = money(salesAgg._sum.total ?? 0)
   const expenses = money(expensesAgg._sum.amount ?? 0)
-  const stockValue = money(stockValueResult[0]?.stock_value ?? 0)
+  const stockValue = money(stockAgg._sum.stockValue ?? 0)
 
   const owner = isOwner(role)
   const monthRange = `from=${monthStart.toISOString().slice(0, 10)}&to=${new Date(monthEnd.getTime() - 86_400_000).toISOString().slice(0, 10)}`
@@ -226,18 +218,20 @@ export default async function DashboardPage() {
 
   // Plain tiles with no history. Staff don't see expenses, loans or stock value (cost-based).
   const extraStats: { label: string; value: string; href: string; danger?: boolean }[] = [
-    { label: 'Invoices this month', value: String(invoiceCount), href: `/invoices?${monthRange}` },
-    ...(monthPL ? [{ label: `Profit · ${monthLabel}`, value: `₹${formatINR(monthPL.netProfit)}`, href: '/reports/pl', danger: monthPL.netProfit.isNegative() }] : []),
-    ...(owner ? [{ label: `Expenses · ${monthLabel}`, value: `₹${formatINR(expenses)}`, href: '/expenses' }] : []),
+    ...(monthPL ? [{ label: `Profit · ${monthShort}`, value: formatRupees(monthPL.netProfit), href: '/reports/pl', danger: monthPL.netProfit.isNegative() }] : []),
+    ...(owner ? [{ label: `Expenses · ${monthShort}`, value: formatRupees(expenses), href: '/expenses' }] : []),
     ...(saleOrdersOpen > 0 ? [{ label: 'Sale orders to bill', value: String(saleOrdersOpen), href: '/sale-orders?status=OPEN' }] : []),
     ...(purchaseOrdersOpen > 0 ? [{ label: 'Purchase orders to receive', value: String(purchaseOrdersOpen), href: '/purchase-orders?status=OPEN' }] : []),
     ...(owner ? [
-      { label: 'Loan outstanding', value: `₹${formatINR(loanOutstanding)}`, href: '/loans' },
-      { label: 'Stock value (at cost)', value: `₹${formatINR(stockValue)}`, href: '/items' },
+      { label: 'Loan outstanding', value: formatRupees(loanOutstanding), href: '/loans' },
+      { label: 'Stock value (at cost)', value: formatRupees(stockValue), href: '/reports/stock' },
     ] : []),
   ]
 
+  // Cash in hand can't really be negative: an entry is missing
+  const cashBelowZero = balances?.cash.isNegative() ?? false
   const hasAttention =
+    cashBelowZero ||
     overdueCustomers.length > 0 || dueSoonPurchases.length > 0 || chequesToDeposit.length > 0 ||
     lowStockItems.length > 0 || negativeStockCount > 0
   const dateFmt = (d: Date) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'UTC' })
@@ -274,7 +268,7 @@ export default async function DashboardPage() {
           <p className="text-xs font-medium text-muted">Today</p>
           <div className="mt-1 flex flex-wrap items-end gap-x-8 gap-y-2">
             <div>
-              <p className="money text-2xl font-bold">₹{formatINR(todaySales)}</p>
+              <p className="money text-2xl font-bold">{formatRupees(todaySales)}</p>
               <p className="text-xs text-muted">{todaySalesAgg._count.id} {todaySalesAgg._count.id === 1 ? 'sale' : 'sales'}</p>
             </div>
             {receivedToday.length === 0 ? (
@@ -282,7 +276,7 @@ export default async function DashboardPage() {
             ) : (
               receivedToday.map((r) => (
                 <div key={r.label}>
-                  <p className="money text-lg font-semibold">₹{formatINR(r.amount)}</p>
+                  <p className="money text-lg font-semibold">{formatRupees(r.amount)}</p>
                   <p className="text-xs text-muted">{r.label} received</p>
                 </div>
               ))
@@ -292,40 +286,40 @@ export default async function DashboardPage() {
       </Link>
 
       {/* Headline numbers with a small trend */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label={`Sales · ${monthShort}`}
-          value={`₹${formatINR(sales)}`}
-          hint="Running total this month"
+          value={formatRupees(sales)}
+          hint={`${invoiceCount} ${invoiceCount === 1 ? 'invoice' : 'invoices'}`}
           href={`/invoices?${monthRange}`}
           trend={<Sparkline values={salesSpark} />}
         />
         <StatCard
           label={`Received · ${monthShort}`}
-          value={`₹${formatINR(receivedMonth)}`}
-          hint="Running total this month"
-          href="/payments"
+          value={formatRupees(receivedMonth)}
+          hint="From customers"
+          href={`/payments?${monthRange}`}
           trend={<Sparkline values={receivedSpark} color="var(--color-positive)" />}
         />
         <StatCard
-          label="Total receivable"
-          value={<span className={overdueCustomers.length > 0 ? 'text-danger' : undefined}>₹{formatINR(receivable)}</span>}
-          hint="Month-end, last 5 months"
+          label="Customers owe you"
+          value={<span className={overdueCustomers.length > 0 ? 'text-danger' : undefined}>{formatRupees(receivable)}</span>}
+          hint={overdueCustomers.length > 0 ? 'Some of it is overdue' : 'Nothing overdue'}
           href="/receivables"
           trend={<Sparkline values={[...receivableHistory.map((d) => d.toNumber())]} />}
         />
         <StatCard
           label="You owe suppliers"
-          value={<span className={overdueSuppliers > 0 ? 'text-danger' : undefined}>₹{formatINR(payable)}</span>}
-          hint="Month-end, last 5 months"
+          value={<span className={overdueSuppliers > 0 ? 'text-danger' : undefined}>{formatRupees(payable)}</span>}
+          hint={overdueSuppliers > 0 ? `${overdueSuppliers} overdue ${overdueSuppliers === 1 ? 'bill' : 'bills'}` : 'Nothing overdue'}
           href="/payables"
           trend={<Sparkline values={[...payableHistory.map((d) => d.toNumber())]} color="var(--color-muted)" />}
         />
         {cashNow && balances && (
           <StatCard
             label="Cash & bank"
-            value={`₹${formatINR(cashNow)}`}
-            hint={`Cash ₹${formatINR(balances.cash)} · Bank ₹${formatINR(balances.bank)}`}
+            value={formatRupees(cashNow)}
+            hint={`Cash ${formatRupees(balances.cash)} · Bank ${formatRupees(balances.bank)}`}
             href="/accounts"
             trend={<Sparkline values={cashHistory.map((b) => b.cash.plus(b.bank).toNumber())} color="var(--color-positive)" />}
           />
@@ -333,7 +327,7 @@ export default async function DashboardPage() {
       </div>
 
       {extraStats.length > 0 && (
-        <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
           {extraStats.map((stat) => (
             <StatCard
               key={stat.label}
@@ -345,25 +339,113 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {/* 12-month chart */}
-      <Card className="p-4">
-        <p className="mb-3 text-sm font-medium">{owner ? 'Sales and purchases' : 'Sales'}, last 12 months</p>
-        {trendRows.some((r) => r.sales > 0 || (r.purchases ?? 0) > 0) ? (
-          <BarsChart
-            rows={trendRows}
-            series={[
-              { key: 'sales', name: 'Sales', color: 'var(--color-brand)' },
-              ...(owner ? [{ key: 'purchases', name: 'Purchases', color: 'var(--color-muted)' }] : []),
-            ]}
-            summary={`${owner ? 'Sales and purchases' : 'Sales'} for each of the last 12 months, including GST.`}
-          />
-        ) : (
-          <p className="text-sm text-muted">No sales in the last 12 months yet. The chart appears once you raise an invoice.</p>
-        )}
-      </Card>
-
-      {/* Recent invoices + Needs attention */}
+      {/* Needs attention (first on phones) + recent invoices */}
       <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="content-start self-start lg:order-last">
+          <CardHeader title="Needs attention" description="Money to chase, pay or deposit, and stock running out." />
+          {!hasAttention ? (
+            <p className="px-4 py-3 text-sm text-muted">All clear: nobody overdue, nothing due this week, no cheques waiting, no stock low.</p>
+          ) : (
+            <div>
+              {cashBelowZero && balances && (
+                <section aria-label="Cash below zero">
+                  {sectionHead('Cash in hand', '/accounts')}
+                  <p className="px-4 py-2 text-sm">
+                    <Link href="/accounts" className="font-medium text-danger hover:underline">Cash shows {formatRupees(balances.cash)}</Link>
+                    <span className="text-muted">. It can&apos;t be below zero: a bank or UPI payment may be entered as cash, or money in is missing.</span>
+                  </p>
+                </section>
+              )}
+              {overdueCustomers.length > 0 && (
+                <section aria-label="Overdue customers">
+                  {sectionHead('Overdue customers', '/receivables')}
+                  <div className="divide-y divide-line">
+                    {overdueCustomers.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        <div className="min-w-0">
+                          <Link href={`/receivables/${c.id}`} className="block truncate font-medium text-brand hover:underline">{c.name}</Link>
+                          <span className="text-xs text-muted">since {dateFmt(c.oldest)}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className="money font-medium text-danger">{formatRupees(money(c.due))}</span>
+                          <a
+                            href={whatsappLink(
+                              c.phone,
+                              `Hello ${c.name}, a gentle reminder from ${business.name}: ${formatRupees(money(c.due))} is overdue. Please pay when you can. Thank you.`,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-11 items-center text-brand hover:underline sm:min-h-0"
+                            aria-label={`Send ${c.name} a WhatsApp reminder`}
+                          >
+                            Remind
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {dueSoonPurchases.length > 0 && (
+                <section aria-label="Supplier dues this week">
+                  {sectionHead('Supplier dues this week', '/payables')}
+                  <div className="divide-y divide-line">
+                    {dueSoonPurchases.map((p) => (
+                      <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        <div className="min-w-0">
+                          <Link href={`/purchases/${p.id}`} className="block truncate font-medium text-brand hover:underline">{p.party.name}</Link>
+                          <span className="text-xs text-muted">due {dateFmt(p.dueDate!)} · bill {p.billNo}</span>
+                        </div>
+                        <span className="money shrink-0 font-medium">{formatRupees(money(p.total).minus(money(p.amountPaid)))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {chequesToDeposit.length > 0 && (
+                <section aria-label="Cheques to deposit">
+                  {sectionHead(`Cheques to deposit (${chequeCount})`, '/cheques')}
+                  <div className="divide-y divide-line">
+                    {chequesToDeposit.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        <div className="min-w-0">
+                          <Link href="/cheques" className="block truncate font-medium text-brand hover:underline">{c.party?.name ?? 'Walk-in customer'}</Link>
+                          <span className="text-xs text-muted">dated {dateFmt(c.date)}</span>
+                        </div>
+                        <span className="money shrink-0 font-medium">{formatRupees(money(c.amount))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(lowStockItems.length > 0 || negativeStockCount > 0) && (
+                <section aria-label="Low stock">
+                  {sectionHead('Low stock', '/items?stock=low')}
+                  {negativeStockCount > 0 && (
+                    <p className="border-b border-line px-4 py-2 text-sm">
+                      <Link href="/items?stock=negative" className="font-medium text-danger hover:underline">
+                        {negativeStockCount} {negativeStockCount === 1 ? 'item is' : 'items are'} below zero stock
+                      </Link>
+                      <span className="text-muted"> — record the purchase or adjust stock.</span>
+                    </p>
+                  )}
+                  <div className="divide-y divide-line">
+                    {lowStockItems.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between px-4 py-2 text-sm">
+                        <Link href={`/items/${item.id}`} className="font-medium text-brand hover:underline">{item.name}</Link>
+                        <span className="font-medium text-warning">{Number(item.stockQty)} {item.unit}</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+        </Card>
+
         <div className="lg:col-span-2">
           <Card>
             <CardHeader
@@ -399,7 +481,7 @@ export default async function DashboardPage() {
                           </Td>
                           <Td>{inv.party?.name ?? 'Walk-in Customer'}</Td>
                           <Td>{inv.date.toLocaleDateString('en-IN')}</Td>
-                          <Td numeric>₹{formatINR(inv.total)}</Td>
+                          <Td numeric>{formatRupees(inv.total)}</Td>
                           <Td><StatusBadge status={inv.status} /></Td>
                         </ClickableRow>
                       ))}
@@ -414,7 +496,7 @@ export default async function DashboardPage() {
                         <span className="text-xs text-muted">{inv.date.toLocaleDateString('en-IN')}</span>
                       </div>
                       <div className="mt-0.5 text-sm text-ink">{inv.party?.name ?? 'Walk-in Customer'}</div>
-                      <div className="money mt-1 text-sm font-semibold">₹{formatINR(inv.total)}</div>
+                      <div className="money mt-1 text-sm font-semibold">{formatRupees(inv.total)}</div>
                     </Link>
                   ))}
                 </div>
@@ -422,103 +504,24 @@ export default async function DashboardPage() {
             )}
           </Card>
         </div>
-
-        <Card className="content-start self-start">
-          <CardHeader title="Needs attention" description="Money to chase, pay or deposit, and stock running out." />
-          {!hasAttention ? (
-            <p className="px-4 py-3 text-sm text-muted">All clear: nobody overdue, nothing due this week, no cheques waiting, no stock low.</p>
-          ) : (
-            <div>
-              {overdueCustomers.length > 0 && (
-                <section aria-label="Overdue customers">
-                  {sectionHead('Overdue customers', '/receivables')}
-                  <div className="divide-y divide-line">
-                    {overdueCustomers.map((c) => (
-                      <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                        <div className="min-w-0">
-                          <Link href={`/receivables/${c.id}`} className="block truncate font-medium text-brand hover:underline">{c.name}</Link>
-                          <span className="text-xs text-muted">since {dateFmt(c.oldest)}</span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-3">
-                          <span className="money font-medium text-danger">₹{formatINR(money(c.due))}</span>
-                          <a
-                            href={whatsappLink(
-                              c.phone,
-                              `Hello ${c.name}, a gentle reminder from ${business.name}: ₹${formatINR(money(c.due))} is overdue. Please pay when you can. Thank you.`,
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-brand hover:underline"
-                            aria-label={`Send ${c.name} a WhatsApp reminder`}
-                          >
-                            Remind
-                          </a>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {dueSoonPurchases.length > 0 && (
-                <section aria-label="Supplier dues this week">
-                  {sectionHead('Supplier dues this week', '/payables')}
-                  <div className="divide-y divide-line">
-                    {dueSoonPurchases.map((p) => (
-                      <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                        <div className="min-w-0">
-                          <Link href={`/purchases/${p.id}`} className="block truncate font-medium text-brand hover:underline">{p.party.name}</Link>
-                          <span className="text-xs text-muted">due {dateFmt(p.dueDate!)} · bill {p.billNo}</span>
-                        </div>
-                        <span className="money shrink-0 font-medium">₹{formatINR(money(p.total).minus(money(p.amountPaid)))}</span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {chequesToDeposit.length > 0 && (
-                <section aria-label="Cheques to deposit">
-                  {sectionHead(`Cheques to deposit (${chequeCount})`, '/cheques')}
-                  <div className="divide-y divide-line">
-                    {chequesToDeposit.map((c) => (
-                      <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                        <div className="min-w-0">
-                          <Link href="/cheques" className="block truncate font-medium text-brand hover:underline">{c.party?.name ?? 'Walk-in customer'}</Link>
-                          <span className="text-xs text-muted">dated {dateFmt(c.date)}</span>
-                        </div>
-                        <span className="money shrink-0 font-medium">₹{formatINR(money(c.amount))}</span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {(lowStockItems.length > 0 || negativeStockCount > 0) && (
-                <section aria-label="Low stock">
-                  {sectionHead('Low stock', '/items?stock=low')}
-                  {negativeStockCount > 0 && (
-                    <p className="border-b border-line px-4 py-2 text-sm">
-                      <Link href="/items?stock=negative" className="font-medium text-danger hover:underline">
-                        {negativeStockCount} {negativeStockCount === 1 ? 'item is' : 'items are'} below zero stock
-                      </Link>
-                      <span className="text-muted"> — record the purchase or adjust stock.</span>
-                    </p>
-                  )}
-                  <div className="divide-y divide-line">
-                    {lowStockItems.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between px-4 py-2 text-sm">
-                        <Link href={`/items/${item.id}`} className="font-medium text-brand hover:underline">{item.name}</Link>
-                        <span className="font-medium text-warning">{Number(item.stockQty)} {item.unit}</span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-        </Card>
       </div>
+
+      {/* 12-month chart */}
+      <Card className="p-4">
+        <p className="mb-3 text-sm font-medium">{owner ? 'Sales and purchases' : 'Sales'}, last 12 months</p>
+        {trendRows.some((r) => r.sales > 0 || (r.purchases ?? 0) > 0) ? (
+          <BarsChart
+            rows={trendRows}
+            series={[
+              { key: 'sales', name: 'Sales', color: 'var(--color-brand)' },
+              ...(owner ? [{ key: 'purchases', name: 'Purchases', color: 'var(--color-muted)' }] : []),
+            ]}
+            summary={`${owner ? 'Sales and purchases' : 'Sales'} for each of the last 12 months, including GST.`}
+          />
+        ) : (
+          <p className="text-sm text-muted">No sales in the last 12 months yet. The chart appears once you raise an invoice.</p>
+        )}
+      </Card>
     </div>
   )
 }

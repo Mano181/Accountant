@@ -17,7 +17,7 @@ export default async function NewSaleOrderPage() {
 
   if (customers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title="New sale order" />
         <EmptyState
           title="Add a customer first"
@@ -29,7 +29,7 @@ export default async function NewSaleOrderPage() {
   }
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New sale order" description="What a customer has ordered. Nothing is billed or taken from stock yet." />
       <DocumentLinesForm
         kind="sale-order"

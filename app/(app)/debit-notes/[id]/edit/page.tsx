@@ -32,7 +32,7 @@ export default async function EditDebitNotePage(props: { params: Promise<{ id: s
   const action = updateDebitNoteAction.bind(null, id)
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title={`Edit debit note ${debitNote.number}`} />
       <DocumentLinesForm
         kind="debit-note"

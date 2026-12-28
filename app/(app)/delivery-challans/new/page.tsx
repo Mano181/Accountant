@@ -16,14 +16,14 @@ export default async function NewChallanPage() {
   ])
   if (customers.length === 0) {
     return (
-      <div>
+      <div className="grid gap-6">
         <PageHeader title="New delivery challan" />
         <EmptyState title="Add a customer first" description="A challan needs a customer. Add one and come back." action={<LinkButton href="/parties/new" variant="secondary">Add a customer</LinkButton>} />
       </div>
     )
   }
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader title="New delivery challan" description="Goods sent to a customer before billing. Stock and books change only when you invoice it." />
       <ChallanForm
         action={createChallanAction}

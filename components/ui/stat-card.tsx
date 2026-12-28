@@ -16,12 +16,12 @@ interface StatCardProps {
 
 export function StatCard({ label, value, hint, href, trend, className }: StatCardProps) {
   const body = (
-    <div className="p-4">
+    <div className="p-3 sm:p-4">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-muted">{label}</p>
-        {trend}
+        {trend && <div className="hidden sm:block">{trend}</div>}
       </div>
-      <p className="money mt-1 text-xl font-semibold tracking-tight">{value}</p>
+      <p className="money mt-1 text-lg font-semibold tracking-tight sm:text-xl">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
     </div>
   )

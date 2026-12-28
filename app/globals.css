@@ -39,6 +39,14 @@
   --shadow-xl: 0 20px 40px -8px rgb(16 24 40 / 0.18), 0 8px 16px -8px rgb(16 24 40 / 0.08);
 }
 
+/* A grid child may shrink below its content, so a wide table scrolls inside its card
+   instead of pushing the whole page past the edge of a phone. */
+@layer base {
+  .grid > * {
+    min-width: 0;
+  }
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
@@ -55,7 +63,9 @@ body {
 
 /* ---------- Dark mode ---------- */
 
+/* color-scheme: native date pickers, selects and scrollbars follow the theme */
 .dark {
+  color-scheme: dark;
   --color-canvas: #0e1110;
   --color-surface: #171a19;
   --color-sidebar: #121514;

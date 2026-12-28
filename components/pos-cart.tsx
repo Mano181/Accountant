@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { Trash2, Plus, Minus } from 'lucide-react'
 import { formatINR } from '@/lib/gst'
 import type { CartLine, InvoiceTotals } from './pos-terminal'
@@ -72,6 +73,7 @@ export function PosCart({
                   key={line.key}
                   line={line}
                   onQtyChange={onQtyChange}
+                  onRateChange={onRateChange}
                   onRemove={onRemove}
                 />
               ))}
@@ -100,16 +102,47 @@ export function PosCart({
           )}
           <div className="flex justify-between pt-1 border-t border-line font-semibold text-base">
             <span>Total</span>
-            <span className="money">{formatINR(totals.total)}</span>
+            <span className="money">₹{formatINR(totals.total)}</span>
           </div>
         </div>
       )}
 
       {/* Checkout button */}
       <div className="border-t border-line p-3">
-        <Button onClick={onCheckout} disabled={lines.length === 0} size="lg" className="w-full">Proceed to Payment →</Button>
+        <Button onClick={onCheckout} disabled={lines.length === 0} size="lg" className="w-full">Proceed to payment →</Button>
       </div>
     </div>
+  )
+}
+
+/**
+ * A number typed straight into the cart. What is being typed is kept as text until the box is left,
+ * so "0.5" can be typed even though "0" on its own is not a valid quantity.
+ */
+function NumberBox({ value, label, valid, onChange, className }: {
+  value: number
+  label: string
+  valid: (v: number) => boolean
+  onChange: (v: number) => void
+  className?: string
+}) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      step="any"
+      aria-label={label}
+      value={text ?? String(value)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        setText(e.target.value)
+        const v = parseFloat(e.target.value)
+        if (valid(v)) onChange(v)
+      }}
+      onBlur={() => setText(null)}
+      className={cn(inputStyles, className)}
+    />
   )
 }
 
@@ -136,6 +169,7 @@ function CartRow({
         {line.qty > line.stockQty && line.stockQty > 0 && (
           <div className="text-xs text-warning">Low stock: {line.stockQty} available</div>
         )}
+        {line.rate === 0 && <div className="text-xs text-warning">No price. Enter a rate.</div>}
       </td>
       <td className="px-2 py-2">
         <div className="flex items-center justify-center gap-1">
@@ -146,16 +180,12 @@ function CartRow({
           >
             <Minus className="h-3 w-3" />
           </button>
-          <input
-            type="number"
+          <NumberBox
             value={line.qty}
-            min={1}
-            step={0.001}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value)
-              if (v > 0) onQtyChange(line.key, v)
-            }}
-            className={cn(inputStyles, 'h-7 w-14 text-center')}
+            label={`Quantity of ${line.name}`}
+            valid={(v) => v > 0}
+            onChange={(v) => onQtyChange(line.key, v)}
+            className="h-7 w-14 text-center sm:h-7"
           />
           <button
             onClick={() => onQtyChange(line.key, line.qty + 1)}
@@ -167,30 +197,21 @@ function CartRow({
         </div>
       </td>
       <td className="px-2 py-2">
-        <input
-          type="number"
+        <NumberBox
           value={line.rate}
-          min={0}
-          step={0.01}
-          onChange={(e) => {
-            const v = parseFloat(e.target.value)
-            if (v >= 0) onRateChange(line.key, v)
-          }}
-          className={cn(inputStyles, 'h-7 text-right')}
+          label={`Rate of ${line.name}`}
+          valid={(v) => v >= 0}
+          onChange={(v) => onRateChange(line.key, v)}
+          className="h-7 text-right sm:h-7"
         />
       </td>
       <td className="px-2 py-2">
-        <input
-          type="number"
+        <NumberBox
           value={line.discountPct}
-          min={0}
-          max={100}
-          step={0.1}
-          onChange={(e) => {
-            const v = parseFloat(e.target.value)
-            if (v >= 0 && v <= 100) onDiscountChange(line.key, v)
-          }}
-          className={cn(inputStyles, 'h-7 text-right')}
+          label={`Discount % on ${line.name}`}
+          valid={(v) => v >= 0 && v <= 100}
+          onChange={(v) => onDiscountChange(line.key, v)}
+          className="h-7 text-right sm:h-7"
         />
       </td>
       <Td numeric className="font-medium">
@@ -212,53 +233,62 @@ function CartRow({
 function CartCard({
   line,
   onQtyChange,
+  onRateChange,
   onRemove,
 }: {
   line: CartLine
   onQtyChange: (key: number, qty: number) => void
+  onRateChange: (key: number, rate: number) => void
   onRemove: (key: number) => void
 }) {
   const lineTotal = line.rate * line.qty * (1 - line.discountPct / 100)
+  const stepBtn = 'flex h-11 w-11 shrink-0 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand'
 
   return (
-    <div className={`flex items-center gap-3 px-3 py-3 ${line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning-tint' : ''}`}>
-      <div className="flex-1 min-w-0">
-        <div className="font-medium text-sm leading-tight truncate">{line.name}</div>
-        <div className="text-xs text-muted mt-0.5 money">
-          ₹{line.rate.toLocaleString('en-IN')}
-          {line.discountPct > 0 && ` · ${line.discountPct}% off`}
+    <div className={cn('grid gap-1 px-3 py-2', line.qty > line.stockQty && line.stockQty > 0 && 'bg-warning-tint')}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-medium leading-tight">{line.name}</div>
+          {line.discountPct > 0 && <div className="text-xs text-muted">{line.discountPct}% off</div>}
+          {line.qty > line.stockQty && line.stockQty > 0 && (
+            <div className="text-xs text-warning">Low: {line.stockQty} left</div>
+          )}
+          {line.rate === 0 && <div className="text-xs text-warning">No price. Enter a rate.</div>}
         </div>
-        {line.qty > line.stockQty && line.stockQty > 0 && (
-          <div className="text-xs text-warning">Low: {line.stockQty} left</div>
-        )}
+        <button
+          onClick={() => onRemove(line.key)}
+          aria-label={`Remove ${line.name} from the bill`}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted hover:bg-danger-tint hover:text-danger focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
       <div className="flex items-center gap-1">
-        <button
-          onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))}
-            aria-label={`Decrease quantity of ${line.name}`}
-          className="flex h-11 w-11 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
-        >
+        <button onClick={() => onQtyChange(line.key, Math.max(1, line.qty - 1))} aria-label={`Decrease quantity of ${line.name}`} className={stepBtn}>
           <Minus className="h-3.5 w-3.5" />
         </button>
-        <span className="w-8 text-center text-sm font-medium">{line.qty}</span>
-        <button
-          onClick={() => onQtyChange(line.key, line.qty + 1)}
-            aria-label={`Increase quantity of ${line.name}`}
-          className="flex h-11 w-11 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand"
-        >
+        <NumberBox
+          value={line.qty}
+          label={`Quantity of ${line.name}`}
+          valid={(v) => v > 0}
+          onChange={(v) => onQtyChange(line.key, v)}
+          className="w-14 px-1 text-center"
+        />
+        <button onClick={() => onQtyChange(line.key, line.qty + 1)} aria-label={`Increase quantity of ${line.name}`} className={stepBtn}>
           <Plus className="h-3.5 w-3.5" />
         </button>
+        <span className="mx-1 text-sm text-muted">× ₹</span>
+        <NumberBox
+          value={line.rate}
+          label={`Rate of ${line.name}`}
+          valid={(v) => v >= 0}
+          onChange={(v) => onRateChange(line.key, v)}
+          className="w-20 px-2 text-right"
+        />
+        <div className="money ml-auto text-right text-sm font-semibold">
+          ₹{lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+        </div>
       </div>
-      <div className="text-sm font-semibold w-20 text-right money">
-        ₹{lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
-      </div>
-      <button
-        onClick={() => onRemove(line.key)}
-            aria-label={`Remove ${line.name} from the bill`}
-        className="flex h-11 w-11 items-center justify-center rounded text-muted hover:bg-danger-tint hover:text-danger focus-visible:outline-2 focus-visible:outline-brand"
-      >
-        <Trash2 className="h-4 w-4" />
-      </button>
     </div>
   )
 }

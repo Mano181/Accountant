@@ -12,7 +12,7 @@ export default async function ImportItemsPage() {
   await requireBusiness()
 
   return (
-    <div className="max-w-2xl">
+    <div className="grid max-w-2xl gap-6">
       <PageHeader
         title="Import items"
         description="Add many items at once from an Excel or CSV file."

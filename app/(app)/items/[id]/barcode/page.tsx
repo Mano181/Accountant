@@ -55,7 +55,7 @@ export default async function PrintBarcodePage(
   return (
     <>
       {/* Controls — hidden when printing */}
-      <div className="no-print fixed inset-x-0 top-0 z-10 flex items-center gap-4 border-b border-line bg-surface px-4 py-2 shadow-sm">
+      <div className="no-print flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface px-4 py-2">
         <a href={`/items/${id}`} className="text-sm text-brand hover:underline">
           ← Back to item
         </a>
@@ -87,7 +87,7 @@ export default async function PrintBarcodePage(
 
       {/* Label grid */}
       <div
-        className="mt-16 grid gap-2 p-4"
+        className="mt-4 grid gap-2"
         style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
       >
         {Array.from({ length: copies }).map((_, i) => (
@@ -100,7 +100,7 @@ export default async function PrintBarcodePage(
               {item.name}
             </p>
             <div
-              className="my-1 overflow-hidden rounded-sm bg-white"
+              className="my-1 w-full max-w-72 bg-white [&>svg]:w-full"
               dangerouslySetInnerHTML={{ __html: barcodeSvg }}
             />
             <p className="font-mono text-[10px] tracking-widest text-muted print:text-black">
@@ -121,7 +121,7 @@ export default async function PrintBarcodePage(
           body { margin: 0; }
           .no-print { display: none !important; }
           div[style*="margin-top: 64px"],
-          div[class*="mt-16"] { margin-top: 0 !important; }
+          div[class*="mt-4"] { margin-top: 0 !important; }
           .grid { gap: 4px !important; padding: 4px !important; }
           .border-dashed { border-style: dashed !important; }
         }

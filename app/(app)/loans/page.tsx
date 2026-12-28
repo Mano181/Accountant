@@ -2,7 +2,7 @@ import Link from 'next/link'
 import Decimal from 'decimal.js'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
-import { formatINR, money } from '@/lib/gst'
+import { money, formatRupees } from '@/lib/gst'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar } from '@/components/ui'
 import type { Metadata } from 'next'
 
@@ -70,10 +70,10 @@ export default async function LoansPage(props: { searchParams: Promise<{ page?: 
                     </Td>
                     <Td>{loan.lenderName}</Td>
                     <Td>{loan.disbursalDate.toLocaleDateString('en-IN')}</Td>
-                    <Td numeric>₹{formatINR(loan.principalAmt)}</Td>
-                    <Td numeric>₹{formatINR(paid)}</Td>
+                    <Td numeric>{formatRupees(loan.principalAmt)}</Td>
+                    <Td numeric>{formatRupees(paid)}</Td>
                     <Td numeric className={outstanding.greaterThan(0) ? 'text-danger' : ''}>
-                      ₹{formatINR(outstanding)}
+                      {formatRupees(outstanding)}
                     </Td>
                     <Td>
                       <Badge tone={loan.status === 'ACTIVE' ? 'warning' : 'positive'}>

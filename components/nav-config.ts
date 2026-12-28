@@ -96,7 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: 'parties',
     label: 'Parties',
     items: [
-      { label: 'Customers & suppliers', href: '/parties', icon: Users },
+      { label: 'All parties', href: '/parties', icon: Users },
       { label: 'Customer dues', href: '/receivables', icon: UserCheck },
       { label: 'Supplier dues', href: '/payables', icon: UserMinus },
     ],

@@ -38,7 +38,7 @@ export default async function EditCreditNotePage(
   const action = updateCreditNoteAction.bind(null, id)
 
   return (
-    <div>
+    <div className="grid gap-6">
       <PageHeader
         title={`Edit credit note ${creditNote.number}`}
         action={<LinkButton href={`/credit-notes/${id}`} variant="secondary">Cancel</LinkButton>}

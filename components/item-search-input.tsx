@@ -150,6 +150,7 @@ export function ItemSearchInput({
         <input
           type="text"
           data-line-field="desc"
+          aria-label="Item or description"
           value={description}
           onChange={handleChange}
           onFocus={() => description.length > 0 && setOpen(true)}

@@ -1,6 +1,6 @@
 import { requireOwnerBusiness } from '@/lib/roles'
 import { computeGstr3b } from '@/lib/gstr3b'
-import { formatINR } from '@/lib/gst'
+import { formatINR, formatRupees } from '@/lib/gst'
 import { todayIST } from '@/lib/dates'
 import { presetPeriod } from '@/lib/period-range'
 import { reportMonth } from '@/lib/report-period'
@@ -34,11 +34,11 @@ export default async function Gstr3bPage(
     return (
       <tr className={`hover:bg-canvas${muted ? ' text-muted' : ''}`}>
         <Td>{label}</Td>
-        <Td numeric>₹{formatINR(split.taxableValue)}</Td>
-        <Td numeric>₹{formatINR(split.igst)}</Td>
-        <Td numeric>₹{formatINR(split.cgst)}</Td>
-        <Td numeric>₹{formatINR(split.sgst)}</Td>
-        <Td numeric className="font-medium">₹{formatINR(total)}</Td>
+        <Td numeric>{formatRupees(split.taxableValue)}</Td>
+        <Td numeric>{formatRupees(split.igst)}</Td>
+        <Td numeric>{formatRupees(split.cgst)}</Td>
+        <Td numeric>{formatRupees(split.sgst)}</Td>
+        <Td numeric className="font-medium">{formatRupees(total)}</Td>
       </tr>
     )
   }
@@ -89,21 +89,21 @@ export default async function Gstr3bPage(
             {taxRow('3.1(a) B2C — Unregistered / walk-in', data.outwardB2C)}
             <tr className="font-semibold border-t border-line">
               <Td>Gross outward</Td>
-              <Td numeric>₹{formatINR(data.outwardTotal.taxableValue)}</Td>
-              <Td numeric>₹{formatINR(data.outwardTotal.igst)}</Td>
-              <Td numeric>₹{formatINR(data.outwardTotal.cgst)}</Td>
-              <Td numeric>₹{formatINR(data.outwardTotal.sgst)}</Td>
-              <Td numeric>₹{formatINR(data.outwardTotal.igst.plus(data.outwardTotal.cgst).plus(data.outwardTotal.sgst))}</Td>
+              <Td numeric>{formatRupees(data.outwardTotal.taxableValue)}</Td>
+              <Td numeric>{formatRupees(data.outwardTotal.igst)}</Td>
+              <Td numeric>{formatRupees(data.outwardTotal.cgst)}</Td>
+              <Td numeric>{formatRupees(data.outwardTotal.sgst)}</Td>
+              <Td numeric>{formatRupees(data.outwardTotal.igst.plus(data.outwardTotal.cgst).plus(data.outwardTotal.sgst))}</Td>
             </tr>
             {data.salesReturns.taxableValue.greaterThan(0) &&
               taxRow('Less: Credit notes (sales returns)', data.salesReturns, true)}
             <tr className="font-semibold bg-canvas">
               <Td>Net outward (3.1a)</Td>
-              <Td numeric>₹{formatINR(data.netOutward.taxableValue)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.igst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.cgst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.sgst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.igst.plus(data.netOutward.cgst).plus(data.netOutward.sgst))}</Td>
+              <Td numeric>{formatRupees(data.netOutward.taxableValue)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.igst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.cgst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.sgst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.igst.plus(data.netOutward.cgst).plus(data.netOutward.sgst))}</Td>
             </tr>
           </tbody>
         </Table>
@@ -136,11 +136,11 @@ export default async function Gstr3bPage(
               taxRow('Less: Debit notes (purchase returns)', data.purchaseReturns, true)}
             <tr className="font-semibold bg-canvas">
               <Td>Net ITC available</Td>
-              <Td numeric>₹{formatINR(data.netItc.taxableValue)}</Td>
-              <Td numeric>₹{formatINR(data.netItc.igst)}</Td>
-              <Td numeric>₹{formatINR(data.netItc.cgst)}</Td>
-              <Td numeric>₹{formatINR(data.netItc.sgst)}</Td>
-              <Td numeric>₹{formatINR(data.netItc.igst.plus(data.netItc.cgst).plus(data.netItc.sgst))}</Td>
+              <Td numeric>{formatRupees(data.netItc.taxableValue)}</Td>
+              <Td numeric>{formatRupees(data.netItc.igst)}</Td>
+              <Td numeric>{formatRupees(data.netItc.cgst)}</Td>
+              <Td numeric>{formatRupees(data.netItc.sgst)}</Td>
+              <Td numeric>{formatRupees(data.netItc.igst.plus(data.netItc.cgst).plus(data.netItc.sgst))}</Td>
             </tr>
           </tbody>
         </Table>
@@ -165,10 +165,10 @@ export default async function Gstr3bPage(
           <tbody>
             <tr className="hover:bg-canvas">
               <Td>Outward tax</Td>
-              <Td numeric>₹{formatINR(data.netOutward.igst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.cgst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.sgst)}</Td>
-              <Td numeric>₹{formatINR(data.netOutward.igst.plus(data.netOutward.cgst).plus(data.netOutward.sgst))}</Td>
+              <Td numeric>{formatRupees(data.netOutward.igst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.cgst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.sgst)}</Td>
+              <Td numeric>{formatRupees(data.netOutward.igst.plus(data.netOutward.cgst).plus(data.netOutward.sgst))}</Td>
             </tr>
             <tr className="hover:bg-canvas text-muted">
               <Td>Less: ITC</Td>
@@ -179,10 +179,10 @@ export default async function Gstr3bPage(
             </tr>
             <tr className={`font-bold text-base border-t border-line ${totalNetTax.greaterThan(0) ? 'text-danger' : 'text-positive'}`}>
               <Td>Net tax payable</Td>
-              <Td numeric>₹{formatINR(data.netTaxPayable.igst)}</Td>
-              <Td numeric>₹{formatINR(data.netTaxPayable.cgst)}</Td>
-              <Td numeric>₹{formatINR(data.netTaxPayable.sgst)}</Td>
-              <Td numeric>₹{formatINR(totalNetTax)}</Td>
+              <Td numeric>{formatRupees(data.netTaxPayable.igst)}</Td>
+              <Td numeric>{formatRupees(data.netTaxPayable.cgst)}</Td>
+              <Td numeric>{formatRupees(data.netTaxPayable.sgst)}</Td>
+              <Td numeric>{formatRupees(totalNetTax)}</Td>
             </tr>
           </tbody>
         </Table>
