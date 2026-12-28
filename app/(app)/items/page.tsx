@@ -3,10 +3,14 @@ import { Suspense } from 'react'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
-import type { Prisma } from '@prisma/client'
 import { PageHeader, LinkButton, Card, Table, Th, Td, EmptyState, Badge, PaginationBar, SortableHeader } from '@/components/ui'
 import { ListToolbar, ParamSelect } from '@/components/list-toolbar'
 import { itemCategories } from '@/lib/item-categories'
+import { itemListWhere, lowStockIds } from '@/lib/item-filters'
+import { UNCATEGORISED } from '@/lib/stock-report'
+import { isOwner } from '@/lib/roles'
+import { BulkForm, BulkRowCheckbox, BulkSelectAll, BulkCategoryBar } from '@/components/bulk-select'
+import { setItemCategoryAction } from './categories/actions'
 import { formatINR } from '@/lib/gst'
 import { listSort } from '@/lib/list-sort'
 import { NoMatches } from '@/components/no-matches'
@@ -24,27 +28,11 @@ export default async function ItemsPage(
   const lowOnly = stockFilter === 'low'
   const sorted = listSort(sort, dir, ['name', 'salePrice', 'stockQty'] as const, 'name', 'asc')
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
+  const owner = isOwner(role)
 
-  const lowIds = (await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "Item"
-    WHERE "businessId" = ${business.id}
-      AND "lowStockAt" IS NOT NULL
-      AND "stockQty"::numeric <= "lowStockAt"::numeric
-  `).map((r) => r.id)
-
-  const where: Prisma.ItemWhereInput = {
-    businessId: business.id,
-    ...(lowOnly ? { id: { in: lowIds } } : {}),
-    ...(negativeOnly ? { stockQty: { lt: 0 } } : {}),
-    ...(category ? { category } : {}),
-    ...(q ? {
-      OR: [
-        { name: { contains: q, mode: 'insensitive' } },
-        { hsnCode: { contains: q, mode: 'insensitive' } },
-      ],
-    } : {}),
-  }
+  const lowIds = await lowStockIds(business.id)
+  const where = itemListWhere(business.id, { q, stock: stockFilter, category }, lowIds)
 
   const categories = await itemCategories(business.id)
   const [items, total, negativeCount] = await Promise.all([
@@ -99,9 +87,10 @@ export default async function ItemsPage(
         title="Items"
         description="Products and services you sell."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {owner && <LinkButton href="/items/categories" variant="secondary">Categories</LinkButton>}
             <LinkButton href="/items/import" variant="secondary">Import</LinkButton>
-            <LinkButton href={`/items/labels${category ? `?category=${encodeURIComponent(category)}` : ''}`} variant="secondary">Print labels</LinkButton>
+            <LinkButton href={`/items/labels${category && category !== UNCATEGORISED ? `?category=${encodeURIComponent(category)}` : ''}`} variant="secondary">Print labels</LinkButton>
             <LinkButton href="/items/new">Add item</LinkButton>
           </div>
         }
@@ -114,7 +103,7 @@ export default async function ItemsPage(
               param="category"
               label="Category"
               allLabel="All categories"
-              options={categories.map((c) => ({ value: c, label: c }))}
+              options={[...categories.map((c) => ({ value: c, label: c })), { value: UNCATEGORISED, label: 'No category' }]}
             />
           )}
         </ListToolbar>
@@ -149,10 +138,20 @@ export default async function ItemsPage(
           />
         ) : (
           <>
+            <MaybeBulk
+              // Ticks are dropped when the filters or the rows' categories change
+              key={JSON.stringify([q, stockFilter, category, page, items.map((i) => i.category)])}
+              enabled={owner}
+              ids={pageIds}
+              categories={categories}
+              total={total}
+              filters={{ q, stock: stockFilter, filterCategory: category }}
+            >
             <div className="hidden md:block">
               <Table>
                 <thead>
                   <tr>
+                    {owner && <Th><BulkSelectAll /></Th>}
                     <SortableHeader label="Item" column="name" sort={sorted.col} dir={sorted.dir} basePath="/items" extraParams={sortExtra} />
                     <Th>HSN</Th>
                     <SortableHeader label="Sale price" column="salePrice" sort={sorted.col} dir={sorted.dir} basePath="/items" extraParams={sortExtra} numeric />
@@ -166,6 +165,7 @@ export default async function ItemsPage(
                     const lowStock = item.lowStockAt != null && stock.lessThanOrEqualTo(item.lowStockAt)
                     return (
                       <tr key={item.id} className="hover:bg-canvas">
+                        {owner && <Td><BulkRowCheckbox id={item.id} label={`Select ${item.name}`} /></Td>}
                         <Td>
                           <Link
                             href={`/items/${item.id}`}
@@ -200,7 +200,9 @@ export default async function ItemsPage(
                 const stock = new Decimal(item.stockQty)
                 const lowStock = item.lowStockAt != null && stock.lessThanOrEqualTo(item.lowStockAt)
                 return (
-                  <Link key={item.id} href={`/items/${item.id}`} className="block px-4 py-3 hover:bg-canvas">
+                  <div key={item.id} className="flex items-start gap-3 px-4 py-3 hover:bg-canvas">
+                  {owner && <BulkRowCheckbox id={item.id} label={`Select ${item.name}`} />}
+                  <Link href={`/items/${item.id}`} className="block min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-brand">{item.name}</span>
                       <span className="money text-sm font-semibold">₹{formatINR(item.salePrice)}</span>
@@ -214,9 +216,11 @@ export default async function ItemsPage(
                     </div>
                     {onOrder(item.id, item.unit)}
                   </Link>
+                  </div>
                 )
               })}
             </div>
+            </MaybeBulk>
           </>
         )}
         <PaginationBar
@@ -228,5 +232,23 @@ export default async function ItemsPage(
         />
       </Card>
     </div>
+  )
+}
+
+/** Staff see the plain list: only the owner can change many items at once. */
+function MaybeBulk({ enabled, ids, categories, total, filters, children }: {
+  enabled: boolean
+  ids: string[]
+  categories: string[]
+  total: number
+  filters: { q?: string; stock?: string; filterCategory?: string }
+  children: React.ReactNode
+}) {
+  if (!enabled) return children
+  return (
+    <BulkForm action={setItemCategoryAction} eligibleIds={ids}>
+      <BulkCategoryBar categories={categories} total={total} filters={filters} />
+      {children}
+    </BulkForm>
   )
 }

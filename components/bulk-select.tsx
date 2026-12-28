@@ -3,7 +3,7 @@
 import { createContext, useContext, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { cn } from '@/lib/utils'
-import { Button, Checkbox, Select } from './ui'
+import { Button, Checkbox, Input, Select } from './ui'
 
 interface Ctx {
   selected: Set<string>
@@ -102,8 +102,51 @@ export function BulkBar({ label, hint }: { label: string; hint: string }) {
 }
 
 /**
+ * Set a category on the ticked rows, or on every item matching the list's filters. Always shown,
+ * so "all matching" can be used without ticking anything.
+ */
+export function BulkCategoryBar({ categories, total, filters }: {
+  categories: string[]
+  total: number
+  filters: { q?: string; stock?: string; filterCategory?: string }
+}) {
+  const { selected, eligible } = useBulk()
+  const [all, setAll] = useState(false)
+  const n = eligible.filter((id) => selected.has(id)).length
+  const target = all ? total : n
+  return (
+    // On a phone it would push the list down a screen, so there it waits for the first tick
+    <div className={cn('flex-wrap items-center gap-3 border-b border-line bg-canvas px-3 py-2 text-sm md:flex', target > 0 ? 'flex' : 'hidden')}>
+      {Object.entries(filters).map(([k, v]) => v ? <input key={k} type="hidden" name={k} value={v} /> : null)}
+      <span className="font-medium">{target} selected</span>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" name="all" checked={all} onChange={(e) => setAll(e.target.checked)} />
+        All {total} matching
+      </label>
+      <Input name="newCategory" list="bulk-categories" maxLength={60} aria-label="Category to set" onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} placeholder="Category (blank removes)" className="w-56" />
+      <datalist id="bulk-categories">
+        {categories.map((c) => <option key={c} value={c} />)}
+      </datalist>
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        disabled={target === 0}
+        onClick={(e) => {
+          const name = String(new FormData(e.currentTarget.form!).get('newCategory')).trim()
+          const what = name ? `Set category "${name}" on` : 'Remove the category from'
+          if (!window.confirm(`${what} ${target} item${target === 1 ? '' : 's'}?`)) e.preventDefault()
+        }}
+      >
+        Set category
+      </Button>
+    </div>
+  )
+}
+
+/**
  * Put the ticked payments, or every one matching the list's filters, in another mode and account.
- * On a phone it waits for the first tick, so it does not push the list down.
+ * Like the category bar, on a phone it waits for the first tick.
  */
 export function PaymentMoveBar({ total, filters, accounts }: {
   total: number

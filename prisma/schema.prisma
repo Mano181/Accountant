@@ -146,6 +146,7 @@ model Business {
   saleOrders       SaleOrder[]
   purchaseOrders   PurchaseOrder[]
   vyaparImportMaps VyaparImportMap[]
+  itemCategories   ItemCategory[]
 }
 
 model Membership {
@@ -1153,4 +1154,14 @@ model VyaparImportMap {
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@unique([businessId, kind, vyaparId])
+}
+
+// Categories added on their own, so one can exist before any item uses it. Items hold the name as text.
+model ItemCategory {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, name])
 }

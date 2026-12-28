@@ -38,6 +38,10 @@ const MESSAGES: Record<string, string> = {
   'item-deleted': 'Item deleted.',
   'invoices-marked-paid': 'Selected invoices marked as paid.',
   'purchases-marked-paid': 'Selected bills marked as paid.',
+  'category-set': 'Category updated.',
+  'category-renamed': 'Category renamed.',
+  'category-merged': 'Categories merged.',
+  'category-deleted': 'Category deleted.',
   'staff-reset': 'Password reset. They must change it when they sign in.',
   'staff-removed': 'Staff member removed.',
   'opening-saved': 'Opening balance saved.',
@@ -57,6 +61,7 @@ const WARNING_MESSAGES: Record<string, string> = {
 
 // Errors that can come from any page (the rest are shown by the page itself)
 const ERROR_MESSAGES: Record<string, string> = {
+  'invalid-category': 'Choose another category name (up to 60 characters).',
   'nothing-selected': 'Tick some rows, or choose all matching.',
   'pick-mode': 'Choose where to move the payments: cash, UPI or bank.',
   'owner-only': 'Only the owner can do that.',
