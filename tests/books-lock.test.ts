@@ -21,6 +21,7 @@ const exp = await import('@/app/(app)/expenses/actions')
 const loans = await import('@/app/(app)/loans/actions')
 const payIn = await import('@/app/(app)/payments/actions')
 const payOut = await import('@/app/(app)/payment-outs/actions')
+const cheques = await import('@/app/(app)/cheques/actions')
 const { verifyLedger } = await import('@/lib/ledger')
 
 const idle = { status: 'idle' } as const
@@ -186,6 +187,53 @@ describe('deleting payments in a locked period', () => {
     await run(() => payOut.deletePurchasePaymentAction(form({ id: open.id })))
     expect(redirects.at(-1)).toBe('/payment-outs')
     expect(await prisma.purchasePayment.count({ where: { id: open.id } })).toBe(0)
+    expect(await verifyLedger(bizId)).toEqual([])
+  })
+})
+
+describe('cheques dated in a locked period', () => {
+  const received = (date: string) => form({ partyId: customer, date, amount: '400', mode: 'CHEQUE', reference: '000123' })
+  const issued = (date: string) => form({ partyId: supplier, date, amount: '400', mode: 'CHEQUE', reference: '000456' })
+  const setStatus = (paymentId: string, status: string) => run(() => cheques.chequeStatusAction(form({ paymentId, status })))
+
+  it('can be marked deposited (the ledger does not change), but not cleared or bounced', async () => {
+    await unlocked(() => payIn.createPaymentAction(idle, received(IN_LOCK)))
+    const c = await prisma.payment.findFirstOrThrow({ where: { businessId: bizId } })
+    await setStatus(c.id, 'DEPOSITED')
+    expect(redirects.at(-1)).toBe('/cheques?success=cheque-deposited')
+
+    for (const status of ['CLEARED', 'BOUNCED']) {
+      await setStatus(c.id, status)
+      expect(redirects.at(-1)).toBe('/cheques?error=period-locked')
+      expect((await prisma.payment.findUniqueOrThrow({ where: { id: c.id } })).chequeStatus).toBe('DEPOSITED')
+    }
+    expect(await verifyLedger(bizId)).toEqual([])
+  })
+
+  it('refuses to clear a cheque issued to a supplier', async () => {
+    await unlocked(() => payOut.createPurchasePaymentAction(idle, issued(IN_LOCK)))
+    const c = await prisma.purchasePayment.findFirstOrThrow({ where: { businessId: bizId } })
+    await run(() => cheques.issuedChequeClearedAction(form({ paymentId: c.id })))
+    expect(redirects.at(-1)).toBe('/cheques?error=period-locked')
+    expect((await prisma.purchasePayment.findUniqueOrThrow({ where: { id: c.id } })).chequeStatus).toBe('ISSUED')
+    expect(await verifyLedger(bizId)).toEqual([])
+  })
+
+  it('clears and bounces cheques dated after the lock', async () => {
+    await run(() => payIn.createPaymentAction(idle, received(AFTER_LOCK)))
+    const a = await prisma.payment.findFirstOrThrow({ where: { businessId: bizId } })
+    await setStatus(a.id, 'CLEARED')
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: a.id } })).chequeStatus).toBe('CLEARED')
+
+    await run(() => payIn.createPaymentAction(idle, received(AFTER_LOCK)))
+    const b = await prisma.payment.findFirstOrThrow({ where: { businessId: bizId, id: { not: a.id } } })
+    await setStatus(b.id, 'BOUNCED')
+    expect(await prisma.payment.count({ where: { id: b.id } })).toBe(0)
+
+    await run(() => payOut.createPurchasePaymentAction(idle, issued(AFTER_LOCK)))
+    const c = await prisma.purchasePayment.findFirstOrThrow({ where: { businessId: bizId } })
+    await run(() => cheques.issuedChequeClearedAction(form({ paymentId: c.id })))
+    expect((await prisma.purchasePayment.findUniqueOrThrow({ where: { id: c.id } })).chequeStatus).toBe('CLEARED')
     expect(await verifyLedger(bizId)).toEqual([])
   })
 })

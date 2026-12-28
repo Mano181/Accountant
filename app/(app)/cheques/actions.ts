@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/db'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { audit } from '@/lib/audit'
+import { periodLockError } from '@/lib/period'
 import { recalcInvoice } from '@/lib/recalc'
 import { money } from '@/lib/gst'
 
@@ -25,6 +26,8 @@ export async function chequeStatusAction(formData: FormData) {
     include: { party: { select: { name: true } }, allocations: { select: { invoiceId: true } } },
   })
   if (!cheque || cheque.chequeStatus === 'CLEARED') redirect('/cheques')
+  // Clearing and bouncing change the entry at the cheque's own date; depositing changes nothing in the books
+  if (next !== 'DEPOSITED' && periodLockError(business, cheque.date)) redirect('/cheques?error=period-locked')
 
   const who = cheque.party?.name ?? 'a walk-in customer'
   const label = `${cheque.reference ? `cheque ${cheque.reference}` : 'cheque'} of ₹${money(cheque.amount).toFixed(2)} from ${who}`
@@ -80,6 +83,7 @@ export async function issuedChequeClearedAction(formData: FormData) {
     include: { party: { select: { name: true } } },
   })
   if (!cheque) redirect('/cheques')
+  if (periodLockError(business, cheque.date)) redirect('/cheques?error=period-locked')
 
   await prisma.$transaction(async (tx) => {
     await tx.purchasePayment.update({ where: { id }, data: { chequeStatus: 'CLEARED' } })
