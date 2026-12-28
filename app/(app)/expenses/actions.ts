@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { accountForMode } from '@/lib/accounts'
+import { periodLockError } from '@/lib/period'
 import { expenseSchema } from '@/lib/schemas/expense'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -25,6 +26,8 @@ export async function createExpenseAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const accountId = await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null)
   await prisma.$transaction(async (tx) => {
@@ -71,6 +74,8 @@ export async function updateExpenseAction(
     where: { id: expenseId, businessId: business.id },
   })
   if (!existing) return actionError('Expense not found.')
+  const lock = periodLockError(business, existing.date, d.date)
+  if (lock) return actionError(lock)
 
   const accountId = await accountForMode(prisma, business.id, d.mode, formData.get('accountId') as string | null)
   await prisma.$transaction(async (tx) => {
@@ -98,6 +103,9 @@ export async function updateExpenseAction(
 export async function deleteExpenseAction(formData: FormData) {
   const { business } = await requireOwnerBusiness()
   const expenseId = formData.get('expenseId') as string
+
+  const existing = await prisma.expense.findFirst({ where: { id: expenseId, businessId: business.id }, select: { date: true } })
+  if (periodLockError(business, existing?.date)) redirect(`/expenses/${expenseId}?error=period-locked`)
 
   await prisma.$transaction(async (tx) => {
     await tx.expense.deleteMany({ where: { id: expenseId, businessId: business.id } })
