@@ -4,6 +4,7 @@ import { useReducer, useCallback, useEffect, useState } from 'react'
 import Decimal from 'decimal.js'
 import { computeInvoice, formatINR, isInterState } from '@/lib/gst'
 import { completePOSSaleAction } from '@/app/(pos)/pos/actions'
+import { switchUnit, type PricedItem } from '@/lib/units'
 import { PartyPicker } from './party-picker'
 import { Button } from './ui'
 import { toast } from 'sonner'
@@ -24,7 +25,10 @@ export interface CartLine {
   rate: number
   discountPct: number
   gstRatePct: number
+  /** In the loose unit. */
   stockQty: number
+  /** Its units and prices, to switch between loose and the box. Missing on bills held before this existed. */
+  item?: PricedItem
 }
 
 export interface Tender {
@@ -96,6 +100,7 @@ type POSAction =
   | { type: 'SET_QTY'; key: number; qty: number }
   | { type: 'SET_RATE'; key: number; rate: number }
   | { type: 'SET_DISCOUNT'; key: number; pct: number }
+  | { type: 'SET_UNIT'; key: number; unit: string }
   | { type: 'REMOVE_LINE'; key: number }
   | { type: 'GOTO_PAYMENT' }
   | { type: 'BACK_TO_CART' }
@@ -131,6 +136,7 @@ function reducer(state: POSState, action: POSAction): POSState {
         discountPct: 0,
         gstRatePct: parseFloat(action.item.gstRatePct),
         stockQty: parseFloat(action.item.stockQty),
+        item: { unit: action.item.unit, packUnit: action.item.packUnit, packSize: action.item.packSize, packPrice: action.item.packPrice, price: action.item.salePrice },
       }
       return { ...state, lines: [...state.lines, newLine], nextKey: state.nextKey + 1 }
     }
@@ -140,6 +146,12 @@ function reducer(state: POSState, action: POSAction): POSState {
       return { ...state, lines: state.lines.map((l) => l.key === action.key ? { ...l, rate: action.rate } : l) }
     case 'SET_DISCOUNT':
       return { ...state, lines: state.lines.map((l) => l.key === action.key ? { ...l, discountPct: action.pct } : l) }
+    case 'SET_UNIT':
+      return { ...state, lines: state.lines.map((l) => {
+        if (l.key !== action.key) return l
+        const next = switchUnit(l.item, { unit: l.unit, rate: String(l.rate) }, action.unit)
+        return { ...l, unit: next.unit, rate: Number(next.rate) }
+      }) }
     case 'REMOVE_LINE':
       return { ...state, lines: state.lines.filter((l) => l.key !== action.key) }
     case 'GOTO_PAYMENT':
@@ -484,6 +496,7 @@ export function PosTerminal({ business, customers }: Props) {
             onQtyChange={(key, qty) => dispatch({ type: 'SET_QTY', key, qty })}
             onRateChange={(key, rate) => dispatch({ type: 'SET_RATE', key, rate })}
             onDiscountChange={(key, pct) => dispatch({ type: 'SET_DISCOUNT', key, pct })}
+            onUnitChange={(key, unit) => dispatch({ type: 'SET_UNIT', key, unit })}
             onRemove={(key) => dispatch({ type: 'REMOVE_LINE', key })}
             onCheckout={() => dispatch({ type: 'GOTO_PAYMENT' })}
           />

@@ -20,7 +20,7 @@ export function WriteOffForm({ action, partyId, dueAmount, today }: {
   }, [state])
 
   return (
-    <form action={formAction} className="grid gap-3">
+    <form action={formAction} data-status={state.status} className="grid gap-3">
       <input type="hidden" name="partyId" value={partyId} />
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       <Field label="Amount to write off (₹)" htmlFor="wo-amount" error={errors?.amount} hint={`At most ₹${dueAmount}. It settles the oldest invoices and counts as a loss.`}>

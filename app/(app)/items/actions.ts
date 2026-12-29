@@ -8,10 +8,11 @@ import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { audit } from '@/lib/audit'
 import { requireOwnerBusiness } from '@/lib/roles'
-import { itemSchema, itemUpdateSchema } from '@/lib/schemas/item'
+import { itemSchema, itemUnitsSchema, itemUpdateSchema } from '@/lib/schemas/item'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 import { todayIST } from '@/lib/dates'
 import { moveStock } from '@/lib/stock'
+import { packError, setItemUnitsTx } from '@/lib/item-units'
 import { insertItemWithOpening } from '@/lib/item-create'
 import { MAX_IMPORT_BYTES, parseItemSheet, type ImportState, type SkippedRow } from '@/lib/item-import'
 
@@ -31,6 +32,8 @@ export async function createItemAction(
   }
 
   const d = parsed.data
+  const bad = packError(d)
+  if (bad) return actionError(bad.message, { [bad.field]: bad.message })
   await prisma.$transaction((tx) => insertItemWithOpening(tx, business.id, d, role))
 
   await audit({
@@ -140,13 +143,15 @@ export async function updateItemAction(
   }
 
   const d = parsed.data
+  // With two units, stock is counted in the loose one; it changes only through setItemUnitsAction
+  const hasPack = await prisma.item.count({ where: { id: itemId, businessId: business.id, packUnit: { not: null } } })
   const result = await prisma.item.updateMany({
     where: { id: itemId, businessId: business.id },
     data: {
       name: d.name,
       hsnCode: d.hsnCode ?? null,
       barcode: d.barcode ?? null,
-      unit: d.unit,
+      ...(hasPack ? {} : { unit: d.unit }),
       salePrice: String(d.salePrice),
       wholesalePrice: d.wholesalePrice != null ? String(d.wholesalePrice) : null,
       category: d.category ?? null,
@@ -172,6 +177,32 @@ export async function updateItemAction(
 
   revalidatePath('/items')
   redirect('/items')
+}
+
+/** Set the loose unit, the bigger one, and how many the bigger one holds. May restate the stock count. */
+export async function setItemUnitsAction(itemId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const { business, userId } = await requireOwnerBusiness()
+  const parsed = itemUnitsSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
+  const d = parsed.data
+  const bad = packError(d)
+  if (bad) return actionError(bad.message, { [bad.field]: bad.message })
+
+  const result = await prisma.$transaction(async (tx) => {
+    const r = await setItemUnitsTx(tx, business.id, itemId, {
+      unit: d.unit, packUnit: d.packUnit ?? null, packSize: d.packSize ?? null, packPrice: d.packPrice ?? null, salePrice: d.salePrice ?? null,
+    })
+    if ('error' in r) return r
+    await audit({
+      businessId: business.id, userId, action: 'item.units', entity: 'Item', entityId: itemId,
+      summary: d.packUnit ? `Set units: 1 ${d.packUnit} = ${d.packSize} ${d.unit}${r.convertedBy > 1 ? ', stock restated' : ''}` : `Set one unit: ${d.unit}`,
+    }, tx)
+    return r
+  }, { timeout: 60_000 })
+  if ('error' in result) return actionError(result.error)
+
+  revalidatePath('/items')
+  redirect(`/items/${itemId}?success=units-saved`)
 }
 
 export async function adjustStockAction(

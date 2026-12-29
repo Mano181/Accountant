@@ -1,3 +1,4 @@
+import { packFields, stockText } from '@/lib/units'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import Decimal from 'decimal.js'
@@ -50,7 +51,7 @@ export default async function ItemsPage(
   const pageIds = items.map((i) => i.id)
   const pendingBy = async (table: 'SaleOrderLine' | 'PurchaseOrderLine', parent: 'SaleOrder' | 'PurchaseOrder') => {
     const rows = await prisma.$queryRawUnsafe<{ itemId: string; pending: string }[]>(
-      `SELECT l."itemId", SUM(l."qty" - l."fulfilledQty")::text AS pending
+      `SELECT l."itemId", SUM((l."qty" - l."fulfilledQty") * l."unitFactor")::text AS pending
        FROM "${table}" l JOIN "${parent}" o ON o."id" = l."orderId"
        WHERE o."businessId" = $1 AND o."status"::text IN ('OPEN', 'PARTIAL') AND l."itemId" = ANY($2)
        GROUP BY l."itemId"`,
@@ -180,7 +181,7 @@ export default async function ItemsPage(
                         <Td numeric>{Number(item.gstRatePct)}%</Td>
                         <Td>
                           <span className={stock.isNegative() ? 'text-danger' : lowStock ? 'text-warning' : ''}>
-                            {Number(item.stockQty)} {item.unit}
+                            {stockText(String(item.stockQty), { unit: item.unit, ...packFields(item) })}
                           </span>
                           {stock.isNegative() ? (
                             <Badge tone="danger" className="ml-2">Negative</Badge>
@@ -212,7 +213,7 @@ export default async function ItemsPage(
                       <span>{Number(item.gstRatePct)}% GST</span>
                     </div>
                     <div className={`mt-0.5 text-xs ${stock.isNegative() ? 'font-medium text-danger' : lowStock ? 'font-medium text-warning' : 'text-muted'}`}>
-                      {Number(item.stockQty)} {item.unit} in stock{stock.isNegative() ? ' — negative' : lowStock ? ' — low' : ''}
+                      {stockText(String(item.stockQty), { unit: item.unit, ...packFields(item) })} in stock{stock.isNegative() ? ' — negative' : lowStock ? ' — low' : ''}
                     </div>
                     {onOrder(item.id, item.unit)}
                   </Link>

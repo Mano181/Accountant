@@ -1,3 +1,5 @@
+import { ItemUnitsForm } from '@/components/item-units-form'
+import { packFields, stockText } from '@/lib/units'
 import { notFound } from 'next/navigation'
 import Decimal from 'decimal.js'
 import { requireBusiness } from '@/lib/tenant'
@@ -5,7 +7,7 @@ import { itemCategories } from '@/lib/item-categories'
 import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { STOCK_REASON_LABEL } from '@/lib/invoice-display'
-import { updateItemAction, adjustStockAction, deleteItemAction } from '../actions'
+import { updateItemAction, setItemUnitsAction, adjustStockAction, deleteItemAction } from '../actions'
 import { ItemForm } from '@/components/item-form'
 import { StockAdjustForm } from '@/components/stock-adjust-form'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
@@ -50,7 +52,7 @@ export default async function ItemDetailPage(
     <div className="grid gap-6">
       <PageHeader
         title={item.name}
-        description={`${Number(item.stockQty)} ${item.unit} in stock`}
+        description={`${stockText(String(item.stockQty), { unit: item.unit, ...packFields(item) })} in stock`}
         action={item.barcode ? <LinkButton href={`/items/${id}/barcode`}>Print barcode</LinkButton> : undefined}
       />
 
@@ -71,6 +73,7 @@ export default async function ItemDetailPage(
             hsnCode: item.hsnCode ?? '',
             barcode: item.barcode ?? '',
             unit: item.unit,
+            packUnit: item.packUnit ?? '',
             salePrice: String(item.salePrice),
             wholesalePrice: item.wholesalePrice ? String(item.wholesalePrice) : '',
             category: item.category ?? '',
@@ -80,6 +83,21 @@ export default async function ItemDetailPage(
           }}
         />
       </Card>
+
+      {/* Loose and bigger unit (owner only) */}
+      {isOwner(role) && (
+        <Card id="units" className="scroll-mt-20">
+          <CardHeader title="Sell loose and by the box" description="Give the item a second, bigger unit, then choose either one on any bill." />
+          <div className="p-4">
+            <ItemUnitsForm
+              // Start over from the saved units after a change
+              key={`${item.unit}|${item.packUnit}|${item.packSize}`}
+              action={setItemUnitsAction.bind(null, id)}
+              item={{ unit: item.unit, ...packFields(item), salePrice: String(item.salePrice), stockQty: String(Number(item.stockQty)) }}
+            />
+          </div>
+        </Card>
+      )}
 
       {/* Stock adjust (owner only) */}
       {isOwner(role) && (
@@ -123,24 +141,26 @@ export default async function ItemDetailPage(
       </Card>
 
       {/* Delete */}
-      <Card className="p-6">
-        <h2 className="mb-1 text-sm font-semibold">Delete this item</h2>
-        <p className="mb-4 text-xs text-muted">
-          {invoiceLineCount > 0
-            ? 'Not available while invoices reference this item.'
-            : 'This cannot be undone.'}
-        </p>
-        <ConfirmDeleteButton
-          action={deleteItemAction}
-          hiddenFields={{ itemId: id }}
-          triggerLabel="Delete item"
-          title="Delete this item?"
-          description="Permanently removes the item from your catalogue. This cannot be undone."
-          confirmLabel="Delete item"
-          cancelLabel="Keep item"
-          disabled={invoiceLineCount > 0}
-        />
-      </Card>
+      {isOwner(role) && (
+        <Card className="p-6">
+          <h2 className="mb-1 text-sm font-semibold">Delete this item</h2>
+          <p className="mb-4 text-xs text-muted">
+            {invoiceLineCount > 0
+              ? 'Not available while invoices reference this item.'
+              : 'This cannot be undone.'}
+          </p>
+          <ConfirmDeleteButton
+            action={deleteItemAction}
+            hiddenFields={{ itemId: id }}
+            triggerLabel="Delete item"
+            title="Delete this item?"
+            description="Permanently removes the item from your catalogue. This cannot be undone."
+            confirmLabel="Delete item"
+            cancelLabel="Keep item"
+            disabled={invoiceLineCount > 0}
+          />
+        </Card>
+      )}
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { Search, ScanBarcode } from 'lucide-react'
 import { BarcodeScanner } from './barcode-scanner'
 import { Button, inputStyles } from './ui'
 import { cn } from '@/lib/utils'
+import { stockText } from '@/lib/units'
 
 export interface POSItem {
   id: string
@@ -12,6 +13,9 @@ export interface POSItem {
   hsnCode: string | null
   barcode: string | null
   unit: string
+  packUnit?: string
+  packSize?: string
+  packPrice?: string
   salePrice: string
   gstRatePct: string
   stockQty: string
@@ -169,7 +173,7 @@ export function PosItemSearch({ onItemPick }: Props) {
                 )}
               </div>
               <div className="flex items-center gap-3 text-right">
-                <span className="text-xs text-muted">{Number(item.stockQty)} {item.unit}</span>
+                <span className="text-xs text-muted">{stockText(item.stockQty, item)}</span>
                 <span className="font-semibold">₹{Number(item.salePrice).toLocaleString('en-IN')}</span>
                 <span className="text-xs text-muted">{Number(item.gstRatePct)}%</span>
               </div>

@@ -1,10 +1,11 @@
 'use client'
 
+import { switchUnit, unitsFor } from '@/lib/units'
 import { useState, useActionState } from 'react'
 import { useFormGuard } from '@/components/use-form-guard'
 import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
-import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
+import { GST_STATES, GST_RATES } from '@/lib/states'
 import { stateLabel } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR } from '@/lib/gst'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
@@ -20,6 +21,9 @@ interface ItemOption {
   name: string
   hsnCode: string
   unit: string
+  packUnit?: string
+  packSize?: string
+  packPrice?: string
   salePrice: string
   gstRatePct: string
 }
@@ -135,6 +139,9 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
     name: i.name,
     hsnCode: i.hsnCode,
     unit: i.unit,
+    packUnit: i.packUnit,
+    packSize: i.packSize,
+    packPrice: i.packPrice,
     price: i.salePrice,
     gstRatePct: i.gstRatePct,
     stockQty: '0',
@@ -175,7 +182,7 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
   const taxHint = interState ? 'Different state — IGST applies.' : 'Same state — CGST + SGST apply.'
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-5">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-5">
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
@@ -294,9 +301,9 @@ export function DocumentLinesForm({ kind, action, parties, items, businessStateC
                 <label className="flex w-[31%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span><Select
                   className="!w-full shrink-0 md:!w-24"
                   value={line.unit}
-                  onChange={(e) => updateLine(line.key, { unit: e.target.value })}
+                  onChange={(e) => updateLine(line.key, switchUnit(catalogItems.find((i) => i.id === line.itemId), line, e.target.value))}
                 >
-                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {unitsFor(catalogItems.find((i) => i.id === line.itemId), line.unit).map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select></label>
                 <label className="flex w-[32%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span><Input
                   data-line-field="rate"

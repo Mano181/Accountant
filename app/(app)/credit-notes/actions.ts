@@ -1,5 +1,7 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
+import { baseQty } from '@/lib/units'
 import { postSource, removeSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -41,7 +43,7 @@ export async function createCreditNoteAction(
   const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
   if (ownership) return actionError(ownership)
 
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
   const totals = computeInvoice(lines.map((l) => ({ ...l, discountPct: 0 })), interState)
 
@@ -82,6 +84,7 @@ export async function createCreditNoteAction(
             hsnCode: line.hsnCode ?? null,
             qty: String(line.qty),
             unit: line.unit,
+            unitFactor: line.unitFactor,
             rate: String(line.rate),
             gstRatePct: String(line.gstRatePct),
             taxableValue: totals.lines[i].taxableValue.toString(),
@@ -103,7 +106,7 @@ export async function createCreditNoteAction(
         businessId: business.id,
         itemId: line.itemId,
         date: d.date,
-        qtyDelta: String(line.qty),
+        qtyDelta: baseQty(line),
         reason: 'SALES_RETURN',
         refType: 'CREDIT_NOTE',
         refId: creditNote.id,
@@ -156,7 +159,7 @@ export async function updateCreditNoteAction(
   const ownership = await checkOwnership(business.id, { itemIds: d.lines.map((l) => l.itemId) })
   if (ownership) return actionError(ownership)
 
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
   const totals = computeInvoice(lines.map((l) => ({ ...l, discountPct: 0 })), interState)
 
@@ -182,6 +185,7 @@ export async function updateCreditNoteAction(
         hsnCode: line.hsnCode ?? null,
         qty: String(line.qty),
         unit: line.unit,
+        unitFactor: line.unitFactor,
         rate: String(line.rate),
         gstRatePct: String(line.gstRatePct),
         taxableValue: totals.lines[i].taxableValue.toString(),
@@ -200,7 +204,7 @@ export async function updateCreditNoteAction(
         businessId: business.id,
         itemId: line.itemId,
         date: d.date,
-        qtyDelta: String(line.qty),
+        qtyDelta: baseQty(line),
         reason: 'SALES_RETURN',
         refType: 'CREDIT_NOTE',
         refId: creditNoteId,

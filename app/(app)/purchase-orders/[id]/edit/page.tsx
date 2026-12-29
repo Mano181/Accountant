@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { notFound, redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
@@ -27,7 +28,7 @@ export default async function EditPurchaseOrderPage(props: { params: Promise<{ i
         kind="purchase-order"
         action={updatePurchaseOrderAction.bind(null, id)}
         parties={suppliers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
-        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, salePrice: role !== 'STAFF' && i.purchasePrice ? String(i.purchasePrice) : '', gstRatePct: String(i.gstRatePct) }))}
+        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, ...packFields({ ...i, packPrice: null }), salePrice: role !== 'STAFF' && i.purchasePrice ? String(i.purchasePrice) : '', gstRatePct: String(i.gstRatePct) }))}
         businessStateCode={business.stateCode}
         today={order.date.toISOString().slice(0, 10)}
         defaultValues={{

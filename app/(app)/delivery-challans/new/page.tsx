@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { createChallanAction } from '../actions'
@@ -28,7 +29,7 @@ export default async function NewChallanPage() {
       <ChallanForm
         action={createChallanAction}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
-        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, stockQty: String(i.stockQty) }))}
+        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, ...packFields(i), stockQty: String(i.stockQty) }))}
         today={todayISTString()}
       />
     </div>

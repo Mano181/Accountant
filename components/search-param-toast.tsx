@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   'loan-payment-recorded': 'Loan payment recorded.',
   'party-deleted': 'Party deleted.',
   'item-deleted': 'Item deleted.',
+  'units-saved': 'Units saved.',
   'invoices-marked-paid': 'Selected invoices marked as paid.',
   'purchases-marked-paid': 'Selected bills marked as paid.',
   'category-set': 'Category updated.',

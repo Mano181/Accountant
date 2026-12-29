@@ -12,7 +12,7 @@ import type { ItemInput } from './schemas/item'
 export async function insertItemWithOpening(
   tx: Prisma.TransactionClient,
   businessId: string,
-  d: ItemInput,
+  d: Omit<ItemInput, 'packUnit'> & Partial<Pick<ItemInput, 'packUnit'>>,
   role: string,
   /** The date the opening stock is dated (the cut-over date when migrating); today by default. */
   date: Date = todayIST(),
@@ -26,6 +26,9 @@ export async function insertItemWithOpening(
       hsnCode: d.hsnCode ?? null,
       barcode: d.barcode ?? null,
       unit: d.unit,
+      packUnit: d.packUnit ?? null,
+      packSize: d.packUnit && d.packSize != null ? String(d.packSize) : null,
+      packPrice: d.packUnit && d.packPrice != null ? String(d.packPrice) : null,
       salePrice: String(d.salePrice),
       wholesalePrice: d.wholesalePrice != null ? String(d.wholesalePrice) : null,
       category: d.category ?? null,

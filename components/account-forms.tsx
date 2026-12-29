@@ -9,7 +9,7 @@ export function AddAccountForm() {
   const [state, formAction, pending] = useActionState(createAccountAction, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field label="Account name" htmlFor="acc-name" error={errors?.name} required>
@@ -37,7 +37,7 @@ export function TransferForm({ accounts, today }: { accounts: { id: string; name
   const [state, formAction, pending] = useActionState(transferMoneyAction, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <Field label="From" htmlFor="tr-from" error={errors?.fromAccountId} required>

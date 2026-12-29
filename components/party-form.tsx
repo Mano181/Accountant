@@ -28,7 +28,7 @@ export function PartyForm({ action, submitLabel, defaults }: PartyFormProps) {
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError
         message={state.status === 'error' && !errors ? state.message : undefined}
       />

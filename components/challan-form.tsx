@@ -4,13 +4,13 @@ import { useState, useActionState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { useFormGuard } from '@/components/use-form-guard'
 import { idleState, type ActionState } from '@/lib/action-result'
-import { UNITS } from '@/lib/states'
+import { unitsFor } from '@/lib/units'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError } from './ui'
 import { PartyPicker } from './party-picker'
 import { ItemSearchInput, type CatalogItem } from './item-search-input'
 import { SplitSaveButton } from './split-save-button'
 
-interface ItemOption { id: string; name: string; hsnCode: string; unit: string; stockQty: string }
+interface ItemOption { id: string; name: string; hsnCode: string; unit: string; packUnit?: string; packSize?: string; stockQty: string }
 
 interface LineRow { key: number; itemId: string; description: string; hsnCode: string; qty: string; unit: string }
 
@@ -42,7 +42,7 @@ export function ChallanForm({ action, parties, items, today, defaultValues }: {
   const [createdItems, setCreatedItems] = useState<CatalogItem[]>([])
 
   const catalog: CatalogItem[] = [
-    ...items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode, unit: i.unit, price: '0', gstRatePct: '0', stockQty: i.stockQty })),
+    ...items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode, unit: i.unit, packUnit: i.packUnit, packSize: i.packSize, price: '0', gstRatePct: '0', stockQty: i.stockQty })),
     ...createdItems,
   ]
   const update = (key: number, patch: Partial<LineRow>) => setLines((p) => p.map((l) => (l.key === key ? { ...l, ...patch } : l)))
@@ -50,7 +50,7 @@ export function ChallanForm({ action, parties, items, today, defaultValues }: {
   const payload = filled.map((l) => ({ itemId: l.itemId || undefined, description: l.description, hsnCode: l.hsnCode || undefined, qty: Number(l.qty), unit: l.unit }))
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-5">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-5">
       {errors?.lines && <FormError message={errors.lines} />}
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       <input type="hidden" name="lines" value={JSON.stringify(payload)} />
@@ -98,7 +98,7 @@ export function ChallanForm({ action, parties, items, today, defaultValues }: {
               <label className="flex w-[40%] flex-col gap-0.5 md:contents">
                 <span className="text-xs text-muted md:hidden">Unit</span>
                 <Select aria-label="Unit" className="!w-full shrink-0 md:!w-24" value={line.unit} onChange={(e) => update(line.key, { unit: e.target.value })}>
-                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {unitsFor(catalog.find((i) => i.id === line.itemId), line.unit).map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select>
               </label>
               {lines.length > 1 ? (

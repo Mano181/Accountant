@@ -1,5 +1,7 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
+import { baseQty } from '@/lib/units'
 import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
@@ -425,7 +427,7 @@ export async function updateInvoiceAction(
     }
   }
 
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
   const totals = computeInvoice(lines, interState)
 
@@ -468,6 +470,7 @@ export async function updateInvoiceAction(
           hsnCode: line.hsnCode ?? null,
           qty: String(line.qty),
           unit: line.unit,
+          unitFactor: line.unitFactor,
           rate: String(line.rate),
           discountPct: String(line.discountPct),
           gstRatePct: String(line.gstRatePct),
@@ -483,7 +486,7 @@ export async function updateInvoiceAction(
         await moveStock(tx, {
           businessId: business.id,
           itemId: line.itemId,
-          qtyDelta: new Decimal(line.qty).negated(),
+          qtyDelta: baseQty(line).negated(),
           date: d.date,
           reason: 'SALE',
           refType: 'INVOICE',

@@ -15,6 +15,10 @@ export interface CatalogItem {
   gstRatePct: string
   stockQty: string
   barcode?: string
+  /** The bigger unit it is also sold in, how many loose units it holds, and its own price. */
+  packUnit?: string
+  packSize?: string
+  packPrice?: string
   /** Price for customers on the wholesale level, when the item has one. */
   wholesalePrice?: string
 }

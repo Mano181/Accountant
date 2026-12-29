@@ -135,7 +135,7 @@ export function checkShape(db: Database, extra: Record<string, string[]> = {}): 
 /** Vyapar unit short names to this app's units. Anything else becomes PCS with a warning on the item. */
 export const UNIT_MAP: Record<string, string> = {
   bag: 'BAG', box: 'BOX', btl: 'BTL', dzn: 'DOZ', gm: 'GMS', kg: 'KGS', ltr: 'LTR', ml: 'MLT', mtr: 'MTR', nos: 'NOS',
-  pac: 'PAC', pcs: 'PCS', sqf: 'SQF', sqm: 'SQM', hur: 'HRS', day: 'DAY', unit: 'PCS', set: 'SET', ton: 'TON',
+  pac: 'PAC', pcs: 'PCS', rol: 'ROL', sqf: 'SQF', sqm: 'SQM', hur: 'HRS', day: 'DAY', unit: 'PCS', set: 'SET', ton: 'TON',
 }
 
 /** GST percentage of a Vyapar tax code. CGST/SGST rows hold half of the GST rate. */

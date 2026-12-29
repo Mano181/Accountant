@@ -1,5 +1,7 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
+import { baseQty } from '@/lib/units'
 import { recalcPurchaseOrder } from '@/lib/orders'
 import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
@@ -35,7 +37,7 @@ export async function createPurchaseAction(
     )
   }
 
-  const d = parsed.data
+  const d = { ...parsed.data, lines: await withUnitFactors(business.id, parsed.data.lines) }
   const lock = periodLockError(business, d.date)
   if (lock) return actionError(lock)
 
@@ -123,6 +125,7 @@ export async function createPurchaseAction(
             hsnCode: line.hsnCode ?? null,
             qty: String(line.qty),
             unit: line.unit,
+            unitFactor: line.unitFactor,
             rate: String(line.rate),
             gstRatePct: String(line.gstRatePct),
             taxableValue: totals.lines[i].taxableValue.toString(),
@@ -144,8 +147,8 @@ export async function createPurchaseAction(
       await receiveStock(tx, {
         businessId: business.id,
         itemId: line.itemId,
-        qty: line.qty,
-        rate: line.rate,
+        qty: baseQty(line),
+        rate: new Decimal(line.rate).div(line.unitFactor),
         value: totals.lines[i].taxableValue,
         date: d.date,
         refType: 'PURCHASE',
@@ -342,7 +345,7 @@ export async function updatePurchaseAction(
     return actionError('Please correct the highlighted fields.', fieldErrorsFrom(parsed.error))
   }
 
-  const d = parsed.data
+  const d = { ...parsed.data, lines: await withUnitFactors(business.id, parsed.data.lines) }
 
   const existing = await prisma.purchase.findFirst({
     where: { id: purchaseId, businessId: business.id },
@@ -415,6 +418,7 @@ export async function updatePurchaseAction(
           hsnCode: line.hsnCode ?? null,
           qty: String(line.qty),
           unit: line.unit,
+          unitFactor: line.unitFactor,
           rate: String(line.rate),
           gstRatePct: String(line.gstRatePct),
           taxableValue: totals.lines[i].taxableValue.toString(),
@@ -429,8 +433,8 @@ export async function updatePurchaseAction(
         await receiveStock(tx, {
           businessId: business.id,
           itemId: line.itemId,
-          qty: line.qty,
-          rate: line.rate,
+          qty: baseQty(line),
+          rate: new Decimal(line.rate).div(line.unitFactor),
           value: totals.lines[i].taxableValue,
           date: d.date,
           refType: 'PURCHASE',
@@ -498,7 +502,7 @@ export async function deletePurchaseAction(formData: FormData) {
     for (const line of purchase.lines) {
       if (!line.itemId) continue
       const item = await tx.item.findFirst({ where: { id: line.itemId, businessId: business.id } })
-      if (item && new Decimal(item.stockQty.toString()).minus(line.qty.toString()).isNegative()) {
+      if (item && new Decimal(item.stockQty.toString()).minus(baseQty(line)).isNegative()) {
         throw new Error(`Cannot cancel: stock for ${item.name} would go negative`)
       }
     }

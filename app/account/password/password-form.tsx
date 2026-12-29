@@ -10,7 +10,7 @@ export function PasswordForm() {
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       <Field label="Current password" htmlFor="current" error={errors?.current} required>
         <Input id="current" name="current" type="password" autoComplete="current-password" required />

@@ -15,7 +15,7 @@ export function SignInForm({ googleEnabled, registrationEnabled = true }: { goog
       <h1 className="mb-1 text-xl font-semibold">Sign in</h1>
       <p className="mb-6 text-sm text-muted">Welcome back. Enter your details to continue.</p>
 
-      <form action={action} className="grid gap-4">
+      <form action={action} data-status={state.status} className="grid gap-4">
         <FormError
           message={state.status === 'error' && !errors ? state.message : undefined}
         />

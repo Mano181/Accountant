@@ -14,7 +14,7 @@ export function LoanForm({ action, today }: LoanFormProps) {
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-5">
+    <form action={formAction} data-status={state.status} className="grid gap-5">
       <FormError message={state.status === 'error' ? state.message : undefined} />
 
       <Card className="p-5">
@@ -69,7 +69,7 @@ export function LoanPaymentForm({ action, loanId, today }: LoanPaymentFormProps)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-3">
+    <form action={formAction} data-status={state.status} className="grid gap-3">
       <FormError message={state.status === 'error' ? state.message : undefined} />
       <input type="hidden" name="loanId" value={loanId} />
 

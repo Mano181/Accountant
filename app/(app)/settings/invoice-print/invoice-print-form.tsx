@@ -44,7 +44,7 @@ export function InvoicePrintForm({ defaults, previewId }: { defaults: Defaults; 
   const preview = `/api/invoices/${previewId}/pdf?theme=${theme}&paper=${paper}&accent=${encodeURIComponent(accent)}`
 
   return (
-    <form action={action} className="grid gap-6">
+    <form action={action} data-status={state.status} className="grid gap-6">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <Card>

@@ -60,8 +60,11 @@ export interface LinkButtonProps
 }
 
 export function LinkButton({ className, variant, size, icon, children, ...props }: LinkButtonProps) {
+  // Prefetching an API route would run the whole export just by showing the button
+  const isApi = typeof props.href === 'string' && props.href.startsWith('/api/')
   return (
     <Link
+      prefetch={isApi ? false : undefined}
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     >

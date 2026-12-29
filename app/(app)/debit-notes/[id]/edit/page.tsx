@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
@@ -42,7 +43,7 @@ export default async function EditDebitNotePage(props: { params: Promise<{ id: s
           id: i.id,
           name: i.name,
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields(i),
           salePrice: String(i.salePrice),
           gstRatePct: String(i.gstRatePct),
         }))}

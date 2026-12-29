@@ -1,3 +1,5 @@
+import { withUnitFactors } from './item-units'
+import { baseQty } from './units'
 import { Prisma } from '@prisma/client'
 import { postSource } from '@/lib/ledger'
 import { recalcSaleOrder } from '@/lib/orders'
@@ -59,9 +61,9 @@ export async function createInvoiceCore(
   const lock = periodLockError(business, d.date)
   if (lock) throw new PeriodLockedError(lock)
 
-  const lines = d.isGst
+  const lines = await withUnitFactors(business.id, d.isGst
     ? d.lines
-    : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+    : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
 
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
   const totals = computeInvoice(lines, interState)
@@ -142,6 +144,7 @@ export async function createInvoiceCore(
             hsnCode: line.hsnCode ?? null,
             qty: String(line.qty),
             unit: line.unit,
+            unitFactor: line.unitFactor,
             rate: String(line.rate),
             discountPct: String(line.discountPct),
             gstRatePct: String(line.gstRatePct),
@@ -163,7 +166,7 @@ export async function createInvoiceCore(
         await moveStock(tx, {
           businessId: business.id,
           itemId: line.itemId,
-          qtyDelta: new Decimal(line.qty).negated(),
+          qtyDelta: baseQty(line).negated(),
           date: d.date,
           reason: 'SALE',
           refType: 'INVOICE',

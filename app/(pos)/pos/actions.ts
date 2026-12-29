@@ -1,5 +1,7 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
+import { baseQty } from '@/lib/units'
 import { postSource } from '@/lib/ledger'
 import { revalidatePath } from 'next/cache'
 import Decimal from 'decimal.js'
@@ -42,7 +44,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
 
   // Validate tender total >= invoice total
   const interState = isInterState(business.stateCode, d.placeOfSupplyState)
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const totals = computeInvoice(lines, interState)
 
   const tenderTotal = d.tenders.reduce((sum, t) => sum.plus(t.amount), new Decimal(0))
@@ -98,6 +100,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
               hsnCode: line.hsnCode ?? null,
               qty: String(line.qty),
               unit: line.unit,
+              unitFactor: line.unitFactor,
               rate: String(line.rate),
               discountPct: String(line.discountPct),
               gstRatePct: String(line.gstRatePct),
@@ -119,7 +122,7 @@ export async function completePOSSaleAction(input: unknown): Promise<POSSaleResu
           await moveStock(tx, {
             businessId: business.id,
             itemId: line.itemId,
-            qtyDelta: new Decimal(line.qty).negated(),
+            qtyDelta: baseQty(line).negated(),
             date: today,
             reason: 'SALE',
             refType: 'INVOICE',

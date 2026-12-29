@@ -1,4 +1,7 @@
+import { packFields, priceIn } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
+import { unitCost } from '@/lib/bill-profit'
 import { prisma } from '@/lib/db'
 import { partyOutstanding } from '@/lib/balances'
 import { formatINR } from '@/lib/gst'
@@ -16,7 +19,7 @@ export const metadata: Metadata = { title: 'New invoice — Accountant' }
 
 export default async function NewInvoicePage(props: { searchParams: Promise<{ from?: string; order?: string; estimate?: string; challan?: string | string[]; party?: string }> }) {
   const { from, order: orderId, estimate: estimateId, challan: challanParam, party } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   // ?order=<sale order id> bills what the order still has pending
   const order = orderId
@@ -114,11 +117,13 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
           name: i.name,
           barcode: i.barcode ?? '',
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields(i),
           salePrice: String(i.salePrice),
           wholesalePrice: i.wholesalePrice ? String(i.wholesalePrice) : '',
           gstRatePct: String(i.gstRatePct),
           stockQty: String(i.stockQty),
+          // Cost only ever leaves the server for the owner
+          ...(isOwner(role) ? { cost: unitCost(i) } : {}),
         }))}
         businessStateCode={business.stateCode}
         businessId={business.id}
@@ -137,14 +142,13 @@ export default async function NewInvoicePage(props: { searchParams: Promise<{ fr
           // The challans' lines at each item's current price (wholesale for a wholesale customer)
           lines: challans.flatMap((c) => c.lines).map((l) => {
             const item = l.itemId ? items.find((i) => i.id === l.itemId) : undefined
-            const wholesale = challans[0].party.priceLevel === 'WHOLESALE' && item?.wholesalePrice
             return {
               itemId: l.itemId ?? '',
               description: l.description,
               hsnCode: l.hsnCode ?? item?.hsnCode ?? '',
               qty: String(l.qty),
               unit: l.unit,
-              rate: item ? String(wholesale ? item.wholesalePrice : item.salePrice) : '',
+              rate: item ? priceIn({ unit: item.unit, ...packFields(item), price: String(item.salePrice), wholesalePrice: item.wholesalePrice ? String(item.wholesalePrice) : '' }, l.unit, challans[0].party.priceLevel) : '',
               discountPct: '0',
               gstRatePct: item ? String(item.gstRatePct) : '18',
             }

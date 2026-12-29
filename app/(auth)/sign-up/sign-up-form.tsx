@@ -17,7 +17,7 @@ export function SignUpForm({ googleEnabled }: { googleEnabled: boolean }) {
         You&apos;ll set up your business details next.
       </p>
 
-      <form action={action} className="grid gap-4">
+      <form action={action} data-status={state.status} className="grid gap-4">
         <FormError
           message={state.status === 'error' && !errors ? state.message : undefined}
         />

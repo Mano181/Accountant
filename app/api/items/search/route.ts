@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
@@ -26,6 +27,9 @@ export async function GET(req: NextRequest) {
       hsnCode: true,
       barcode: true,
       unit: true,
+      packUnit: true,
+      packSize: true,
+      packPrice: true,
       salePrice: true,
       gstRatePct: true,
       stockQty: true,
@@ -39,6 +43,7 @@ export async function GET(req: NextRequest) {
       hsnCode: item.hsnCode ?? null,
       barcode: item.barcode ?? null,
       unit: item.unit,
+      ...packFields(item),
       salePrice: String(item.salePrice),
       gstRatePct: String(item.gstRatePct),
       stockQty: String(item.stockQty),

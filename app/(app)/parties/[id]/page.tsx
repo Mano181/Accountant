@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { partyStatement, supplierStatement } from '@/lib/balances'
 import { formatRupees } from '@/lib/gst'
@@ -24,7 +25,7 @@ export const metadata: Metadata = { title: 'Party — Accountant' }
 export default async function PartyDetailPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { id } = await props.params
   const { error } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const party = await prisma.party.findFirst({
     where: { id, businessId: business.id },
@@ -225,24 +226,26 @@ export default async function PartyDetailPage(props: { params: Promise<{ id: str
       </Card>
 
       {/* Delete */}
-      <Card className="p-6">
-        <h2 className="mb-1 text-sm font-semibold">Delete this party</h2>
-        <p className="mb-4 text-xs text-muted">
-          {invoiceCount > 0
-            ? 'Not available while invoices reference this party.'
-            : 'This cannot be undone.'}
-        </p>
-        <ConfirmDeleteButton
-          action={deletePartyAction}
-          hiddenFields={{ partyId: id }}
-          triggerLabel="Delete party"
-          title="Delete this party?"
-          description="Permanently removes the party. This cannot be undone."
-          confirmLabel="Delete party"
-          cancelLabel="Keep party"
-          disabled={invoiceCount > 0}
-        />
-      </Card>
+      {isOwner(role) && (
+        <Card className="p-6">
+          <h2 className="mb-1 text-sm font-semibold">Delete this party</h2>
+          <p className="mb-4 text-xs text-muted">
+            {invoiceCount > 0
+              ? 'Not available while invoices reference this party.'
+              : 'This cannot be undone.'}
+          </p>
+          <ConfirmDeleteButton
+            action={deletePartyAction}
+            hiddenFields={{ partyId: id }}
+            triggerLabel="Delete party"
+            title="Delete this party?"
+            description="Permanently removes the party. This cannot be undone."
+            confirmLabel="Delete party"
+            cancelLabel="Keep party"
+            disabled={invoiceCount > 0}
+          />
+        </Card>
+      )}
     </div>
   )
 }

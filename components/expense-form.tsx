@@ -33,7 +33,7 @@ export function ExpenseForm({ saveAndNew, today, action, defaultValues, accounts
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-4">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
 
       <div className="grid grid-cols-2 gap-4">

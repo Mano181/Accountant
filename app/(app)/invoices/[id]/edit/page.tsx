@@ -1,5 +1,8 @@
+import { packFields } from '@/lib/units'
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
+import { unitCost } from '@/lib/bill-profit'
 import { prisma } from '@/lib/db'
 import { updateInvoiceAction } from '../../actions'
 import { InvoiceForm } from '@/components/invoice-form'
@@ -10,7 +13,7 @@ export const metadata: Metadata = { title: 'Edit invoice — Accountant' }
 
 export default async function EditInvoicePage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const [invoice, customers, items] = await Promise.all([
     prisma.invoice.findFirst({
@@ -35,6 +38,7 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
     <div className="grid gap-6">
       <PageHeader title={`Edit invoice ${invoice.number}`} />
       <InvoiceForm
+        invoiceId={id}
         action={action}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode, priceLevel: p.priceLevel }))}
         items={items.map((i) => ({
@@ -42,11 +46,13 @@ export default async function EditInvoicePage(props: { params: Promise<{ id: str
           name: i.name,
           barcode: i.barcode ?? '',
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields(i),
           salePrice: String(i.salePrice),
           wholesalePrice: i.wholesalePrice ? String(i.wholesalePrice) : '',
           gstRatePct: String(i.gstRatePct),
           stockQty: String(i.stockQty),
+          // Cost only ever leaves the server for the owner
+          ...(isOwner(role) ? { cost: unitCost(i) } : {}),
         }))}
         businessStateCode={business.stateCode}
         businessId={business.id}

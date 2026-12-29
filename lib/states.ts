@@ -57,7 +57,7 @@ export const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28] as const
 export const UNITS = [
   'PCS', 'NOS', 'KGS', 'GMS', 'LTR', 'MLT', 'MTR', 'CMS',
   'BOX', 'BAG', 'BTL', 'DOZ', 'PAC', 'SET', 'TON', 'SQF',
-  'SQM', 'HRS', 'DAY',
+  'SQM', 'HRS', 'DAY', 'ROL',
 ] as const
 
 export type Unit = (typeof UNITS)[number]

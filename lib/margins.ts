@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js'
 import { prisma } from './db'
+import { baseQty } from './units'
 import { STOCK_FAMILIES } from './stock'
 
 const dec = (v: { toString(): string } | null | undefined) => new Decimal(v == null ? 0 : v.toString())
@@ -32,11 +33,11 @@ export async function salesMargins(businessId: string, from: Date, to: Date, by:
   const [invoices, notes] = await Promise.all([
     prisma.invoice.findMany({
       where: { businessId, date: range, status: { not: 'CANCELLED' } },
-      select: { id: true, partyId: true, party: { select: { name: true } }, lines: { select: { itemId: true, description: true, qty: true, taxableValue: true } } },
+      select: { id: true, partyId: true, party: { select: { name: true } }, lines: { select: { itemId: true, description: true, qty: true, unitFactor: true, taxableValue: true } } },
     }),
     prisma.creditNote.findMany({
       where: { businessId, date: range },
-      select: { id: true, partyId: true, party: { select: { name: true } }, lines: { select: { itemId: true, description: true, qty: true, taxableValue: true } } },
+      select: { id: true, partyId: true, party: { select: { name: true } }, lines: { select: { itemId: true, description: true, qty: true, unitFactor: true, taxableValue: true } } },
     }),
   ])
 
@@ -72,13 +73,13 @@ export async function salesMargins(businessId: string, from: Date, to: Date, by:
   for (const doc of docs) {
     for (const line of doc.lines) {
       const revenue = dec(line.taxableValue).times(doc.sign)
-      const qty = dec(line.qty).times(doc.sign)
+      const qty = baseQty(line).times(doc.sign)
       // If one item appears on several lines, its ledger cost is shared in proportion to quantity
       let cost = new Decimal(0)
       if (line.itemId) {
-        const totalQty = doc.lines.filter((l) => l.itemId === line.itemId).reduce((s, l) => s.plus(dec(l.qty)), new Decimal(0))
+        const totalQty = doc.lines.filter((l) => l.itemId === line.itemId).reduce((s, l) => s.plus(baseQty(l)), new Decimal(0))
         const itemCost = costOf.get(`${doc.id}|${line.itemId}`) ?? new Decimal(0)
-        cost = totalQty.isZero() ? itemCost : itemCost.times(dec(line.qty)).div(totalQty)
+        cost = totalQty.isZero() ? itemCost : itemCost.times(baseQty(line)).div(totalQty)
       }
       if (by === 'item') {
         const key = line.itemId ?? `text:${line.description}`

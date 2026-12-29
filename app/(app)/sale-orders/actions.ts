@@ -1,5 +1,6 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -15,13 +16,14 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 
 type Totals = ReturnType<typeof computeInvoice>
 
-const lineData = (lines: { itemId?: string; description: string; hsnCode?: string; qty: number; unit: string; rate: number; discountPct?: number; gstRatePct: number }[], totals: Totals) =>
+const lineData = (lines: { itemId?: string; description: string; hsnCode?: string; qty: number; unit: string; unitFactor: string; rate: number; discountPct?: number; gstRatePct: number }[], totals: Totals) =>
   lines.map((line, i) => ({
     itemId: line.itemId ?? null,
     description: line.description,
     hsnCode: line.hsnCode ?? null,
     qty: String(line.qty),
     unit: line.unit,
+    unitFactor: line.unitFactor,
     rate: String(line.rate),
     discountPct: String(line.discountPct ?? 0),
     gstRatePct: String(line.gstRatePct),
@@ -54,7 +56,7 @@ export async function createSaleOrderAction(_prev: ActionState, formData: FormDa
   const ownership = await checkOwnership(business.id, { partyId: d.partyId, itemIds: d.lines.map((l) => l.itemId) }, 'customer')
   if (ownership) return actionError(ownership, ownership.includes('customer') ? { partyId: 'Choose a customer' } : undefined)
 
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const interState = isInterState(business.stateCode, String(raw.placeOfSupplyState ?? business.stateCode))
   const totals = computeInvoice(lines, interState)
 
@@ -98,7 +100,7 @@ export async function updateSaleOrderAction(orderId: string, _prev: ActionState,
   const ownership = await checkOwnership(business.id, { partyId: d.partyId, itemIds: d.lines.map((l) => l.itemId) }, 'customer')
   if (ownership) return actionError(ownership)
 
-  const lines = d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 }))
+  const lines = await withUnitFactors(business.id, d.isGst ? d.lines : d.lines.map((l) => ({ ...l, gstRatePct: 0 })))
   const interState = isInterState(business.stateCode, String(raw.placeOfSupplyState ?? business.stateCode))
   const totals = computeInvoice(lines, interState)
 

@@ -42,7 +42,7 @@ export async function DocumentPreview({ kind, businessId, id }: { kind: 'invoice
             <li key={l.id} className="flex items-start justify-between gap-3 px-3 py-2">
               <span>
                 {l.description}
-                <span className="block text-xs text-muted">{Number(l.qty)} × ₹{formatINR(l.rate)}</span>
+                <span className="block text-xs text-muted">{Number(l.qty)} {l.unit} × ₹{formatINR(l.rate)}</span>
               </span>
               <span className="money shrink-0">₹{formatINR(l.lineTotal)}</span>
             </li>

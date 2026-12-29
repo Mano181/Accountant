@@ -17,7 +17,7 @@ const WORDS: Record<string, string> = {
   creditnote: 'sales return', debitnote: 'purchase return', saleorder: 'sale order', purchaseorder: 'purchase order',
   baddebt: 'bad debt', writeoff: 'write-off', vyapar: 'Vyapar import', create: 'added', update: 'edited', delete: 'deleted',
   cancel: 'cancelled', apply: 'applied', record: 'recorded', add: 'added', remove: 'removed', adjust: 'corrected',
-  import: 'imported', reopen: 'reopened', bill: 'billed', convert: 'converted', lock: 'lock changed', move: 'moved',
+  import: 'imported', reopen: 'reopened', bill: 'billed', convert: 'converted', lock: 'lock changed', move: 'moved', units: 'units changed',
 }
 const actionLabel = (action: string) => {
   const text = action.split('.').map((w) => WORDS[w] ?? w).join(' ')

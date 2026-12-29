@@ -56,19 +56,22 @@ function ChartTooltip({ active, payload, label, rows }: { active?: boolean; payl
 /** Visually hidden table of the plotted numbers, so the chart is readable without sight. */
 function DataTable({ rows, series }: { rows: ChartRow[]; series: ChartSeries[] }) {
   return (
-    <table className="sr-only">
-      <thead>
-        <tr><th>Period</th>{series.map((s) => <th key={s.key}>{s.name}</th>)}</tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.label}>
-            <td>{r.title ?? r.label}</td>
-            {series.map((s) => <td key={s.key}>₹{formatINR(Number(r[s.key] ?? 0))}</td>)}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    // A table ignores the 1px width of sr-only, so the wrapper has to hide it
+    <div className="sr-only">
+      <table>
+        <thead>
+          <tr><th>Period</th>{series.map((s) => <th key={s.key}>{s.name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.label}>
+              <td>{r.title ?? r.label}</td>
+              {series.map((s) => <td key={s.key}>₹{formatINR(Number(r[s.key] ?? 0))}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

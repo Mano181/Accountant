@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { switchBusinessAction } from '@/app/(app)/actions'
 import { SignOutButton } from './sign-out-button'
 import { stateLabel } from '@/lib/states'
+import { clearPageCaches } from '@/lib/page-cache'
 import type { ActiveBusiness } from '@/lib/tenant'
 import { CommandPalette } from './command-palette'
 import { ShortcutsSheet } from './shortcuts-sheet'
@@ -89,7 +90,8 @@ export function AppShell({ business, businesses, role, children }: AppShellProps
                       onSelect={() => {
                         if (b.id === business.id || !switchInputRef.current) return
                         switchInputRef.current.value = b.id
-                        switchFormRef.current?.requestSubmit()
+                        // Saved pages belong to the business being left
+                        void clearPageCaches().then(() => switchFormRef.current?.requestSubmit())
                       }}
                     >
                       <span className="flex-1 truncate">{b.name}</span>

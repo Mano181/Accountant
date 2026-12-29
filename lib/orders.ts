@@ -1,11 +1,15 @@
 import Decimal from 'decimal.js'
 import type { Prisma, OrderStatus } from '@prisma/client'
+import { baseQty } from './units'
 
 type Tx = Prisma.TransactionClient
 
 const dec = (v: { toString(): string } | null | undefined) => new Decimal(v == null ? 0 : v.toString())
 
-interface Line { itemId?: string | null; description: string; qty: Decimal.Value }
+interface Line { itemId?: string | null; description: string; qty: Decimal.Value; unitFactor?: { toString(): string } }
+
+/** In loose units, so a box ordered can be filled by loose sales and the other way round. */
+const base = (l: Line) => baseQty({ qty: l.qty, unitFactor: l.unitFactor ?? 1 })
 
 /** Lines match by item; a line with no item matches by its description. */
 const keyOf = (l: { itemId?: string | null; description: string }) =>
@@ -19,13 +23,13 @@ const keyOf = (l: { itemId?: string | null; description: string }) =>
  */
 export function allocateFulfilled(orderLines: Line[], billLines: Line[]): Decimal[] {
   const pool = new Map<string, Decimal>()
-  for (const b of billLines) pool.set(keyOf(b), (pool.get(keyOf(b)) ?? new Decimal(0)).plus(dec(b.qty as never)))
+  for (const b of billLines) pool.set(keyOf(b), (pool.get(keyOf(b)) ?? new Decimal(0)).plus(base(b)))
   return orderLines.map((l) => {
     const k = keyOf(l)
     const available = pool.get(k) ?? new Decimal(0)
-    const taken = Decimal.min(available, dec(l.qty as never))
+    const taken = Decimal.min(available, base(l))
     pool.set(k, available.minus(taken))
-    return taken
+    return taken.div(l.unitFactor?.toString() ?? 1).toDecimalPlaces(3)
   })
 }
 
@@ -47,7 +51,7 @@ export async function recalcSaleOrder(tx: Tx, orderId: string): Promise<void> {
   if (!order) return
   const invoiceLines = await tx.invoiceLine.findMany({
     where: { invoice: { saleOrderId: orderId, status: { not: 'CANCELLED' } } },
-    select: { itemId: true, description: true, qty: true },
+    select: { itemId: true, description: true, qty: true, unitFactor: true },
   })
   const fulfilled = allocateFulfilled(order.lines, invoiceLines)
   for (const [i, line] of order.lines.entries()) {
@@ -67,7 +71,7 @@ export async function recalcPurchaseOrder(tx: Tx, orderId: string): Promise<void
   if (!order) return
   const purchaseLines = await tx.purchaseLine.findMany({
     where: { purchase: { purchaseOrderId: orderId, status: { not: 'CANCELLED' } } },
-    select: { itemId: true, description: true, qty: true },
+    select: { itemId: true, description: true, qty: true, unitFactor: true },
   })
   const fulfilled = allocateFulfilled(order.lines, purchaseLines)
   for (const [i, line] of order.lines.entries()) {

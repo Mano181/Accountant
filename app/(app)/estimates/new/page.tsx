@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { createEstimateAction } from '../actions'
@@ -60,7 +61,7 @@ export default async function NewEstimatePage(props: { searchParams: Promise<{ f
           id: i.id,
           name: i.name,
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields(i),
           salePrice: String(i.salePrice),
           gstRatePct: String(i.gstRatePct),
         }))}

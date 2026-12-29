@@ -16,7 +16,7 @@ export function ItemImportForm({ action, noun = { one: 'item', many: 'items', li
 
   return (
     <div className="grid gap-6">
-      <form action={formAction} className="grid gap-4">
+      <form action={formAction} data-status={state.status} className="grid gap-4">
         <FormError message={state.status === 'error' ? state.message : undefined} />
         <input
           type="file"

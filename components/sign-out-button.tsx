@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { signOutAction } from '@/app/(app)/actions'
 import { getOfflineDb } from '@/lib/offline-db'
+import { clearPageCaches } from '@/lib/page-cache'
 import { Button, Dialog, DialogClose } from './ui'
 
 /**
@@ -18,12 +19,10 @@ export function SignOutButton() {
   async function clearAndSignOut() {
     try {
       await getOfflineDb().drafts.clear()
-      if ('caches' in window) {
-        await Promise.all(['pages', 'api-search'].map((name) => caches.delete(name)))
-      }
     } catch {
       // Storage unavailable (private mode, blocked): nothing to clear, carry on signing out
     }
+    await clearPageCaches()
     formRef.current?.requestSubmit()
   }
 

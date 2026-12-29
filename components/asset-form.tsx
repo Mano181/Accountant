@@ -15,7 +15,7 @@ export function AssetForm({ today, accounts, action }: {
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-4">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' ? state.message : undefined} />
       <Field label="What is it?" htmlFor="name" error={errors?.name} required>
         <Input id="name" name="name" maxLength={150} placeholder="Delivery van" autoFocus required />

@@ -1,3 +1,4 @@
+import { baseQty } from './units'
 import Decimal from 'decimal.js'
 import * as XLSX from 'xlsx'
 import { prisma } from './db'
@@ -53,7 +54,7 @@ const UQC: Record<string, string> = {
   PCS: 'PCS-PIECES', NOS: 'NOS-NUMBERS', KGS: 'KGS-KILOGRAMS', GMS: 'GMS-GRAMMES', LTR: 'LTR-LITRES',
   MLT: 'MLT-MILILITRE', MTR: 'MTR-METERS', CMS: 'CMS-CENTIMETERS', BOX: 'BOX-BOX', BAG: 'BAG-BAGS',
   BTL: 'BTL-BOTTLES', DOZ: 'DOZ-DOZENS', PAC: 'PAC-PACKS', SET: 'SET-SETS', TON: 'TON-TONNES',
-  SQF: 'SQF-SQUARE FEET', SQM: 'SQM-SQUARE METERS',
+  SQF: 'SQF-SQUARE FEET', SQM: 'SQM-SQUARE METERS', ROL: 'ROL-ROLLS',
 }
 const uqc = (unit: string) => UQC[unit] ?? 'OTH-OTHERS'
 
@@ -218,12 +219,14 @@ export async function gstr1Return(businessId: string, month: string): Promise<Gs
     sgstAmt: new Decimal(l.sgstAmt).times(l.sign),
     igstAmt: new Decimal(l.igstAmt).times(l.sign),
   })
-  // Quantity and unit per HSN+rate, tracked beside hsnSummary()
+  // Quantity and unit per HSN+rate, tracked beside hsnSummary(). Boxes are counted in loose units.
+  const boxed = hsnLines.flatMap((l) => (l.itemId && Number(l.unitFactor) !== 1 ? [l.itemId] : []))
+  const looseUnit = new Map((await prisma.item.findMany({ where: { businessId, id: { in: boxed } }, select: { id: true, unit: true } })).map((i) => [i.id, i.unit]))
   const qtyByKey = new Map<string, { qty: Decimal; unit: string; desc: string; value: Decimal }>()
   for (const l of hsnLines) {
     const key = `${l.hsnCode?.trim() || '-'}|${new Decimal(l.gstRatePct).toString()}`
-    const cur = qtyByKey.get(key) ?? { qty: new Decimal(0), unit: l.unit, desc: l.description, value: new Decimal(0) }
-    cur.qty = cur.qty.plus(new Decimal(l.qty).times(l.sign))
+    const cur = qtyByKey.get(key) ?? { qty: new Decimal(0), unit: Number(l.unitFactor) === 1 ? l.unit : (looseUnit.get(l.itemId ?? '') ?? l.unit), desc: l.description, value: new Decimal(0) }
+    cur.qty = cur.qty.plus(baseQty(l).times(l.sign))
     cur.value = cur.value.plus(new Decimal(l.lineTotal).times(l.sign))
     qtyByKey.set(key, cur)
   }

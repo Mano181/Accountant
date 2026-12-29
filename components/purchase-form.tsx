@@ -1,10 +1,11 @@
 'use client'
 
+import { switchUnit, unitsFor } from '@/lib/units'
 import { useState, useActionState, useEffect } from 'react'
 import { useFormGuard } from '@/components/use-form-guard'
 import { Plus, Trash2 } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
-import { GST_RATES, UNITS } from '@/lib/states'
+import { GST_RATES } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR, formatRupees } from '@/lib/gst'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
 import { PartyPicker, type PickerParty } from './party-picker'
@@ -21,6 +22,9 @@ interface ItemOption {
   barcode?: string
   hsnCode: string
   unit: string
+  packUnit?: string
+  packSize?: string
+  packPrice?: string
   purchasePrice: string
   gstRatePct: string
   stockQty: string
@@ -106,6 +110,8 @@ export function PurchaseForm({ purchaseOrderId, splitSave, saveAndNew, businessI
     name: i.name,
     hsnCode: i.hsnCode,
     unit: i.unit,
+    packUnit: i.packUnit,
+    packSize: i.packSize,
     price: i.purchasePrice,
     gstRatePct: i.gstRatePct,
     stockQty: i.stockQty,
@@ -224,7 +230,7 @@ export function PurchaseForm({ purchaseOrderId, splitSave, saveAndNew, businessI
   }
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-5">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-5">
       {draft.pending && <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} />}
       {purchaseOrderId && <input type="hidden" name="purchaseOrderId" value={purchaseOrderId} />}
       {errors?.lines && <FormError message={errors.lines} />}
@@ -346,9 +352,9 @@ export function PurchaseForm({ purchaseOrderId, splitSave, saveAndNew, businessI
                 <label className="flex w-[31%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Unit</span><Select
                   className="!w-full shrink-0 md:!w-24"
                   value={line.unit}
-                  onChange={(e) => updateLine(line.key, { unit: e.target.value })}
+                  onChange={(e) => updateLine(line.key, switchUnit(catalogItems.find((i) => i.id === line.itemId), line, e.target.value))}
                 >
-                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {unitsFor(catalogItems.find((i) => i.id === line.itemId), line.unit).map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select></label>
                 <label className="flex w-[32%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span><Input
                   data-line-field="rate"

@@ -9,7 +9,7 @@ export function AddStaffForm() {
   const [state, formAction, pending] = useActionState(addStaffAction, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' && !errors ? state.message : undefined} />
       {state.status === 'success' && <p className="text-sm text-positive" role="status">{state.message}</p>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -34,7 +34,7 @@ export function BooksLockForm({ current }: { current: string }) {
   const [state, formAction, pending] = useActionState(setBooksLockAction, idleState)
   const errors = state.status === 'error' ? state.fieldErrors : undefined
   return (
-    <form action={formAction} className="flex flex-wrap items-end gap-3">
+    <form action={formAction} data-status={state.status} className="flex flex-wrap items-end gap-3">
       <Field label="Lock books through" htmlFor="lockedThrough" error={errors?.lockedThrough} hint="Leave blank to unlock.">
         <Input id="lockedThrough" name="lockedThrough" type="date" defaultValue={current} />
       </Field>

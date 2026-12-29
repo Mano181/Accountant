@@ -109,7 +109,7 @@ export function BusinessFields({ defaults, errors }: BusinessFieldsProps) {
           label="Invoice prefix"
           htmlFor="invoicePrefix"
           error={errors?.invoicePrefix}
-          hint="Invoice numbers look like INV-1, INV-2, and so on."
+          hint="Invoice numbers look like INV/26-27/0001 and restart each financial year."
         >
           <Input
             id="invoicePrefix"
@@ -123,7 +123,7 @@ export function BusinessFields({ defaults, errors }: BusinessFieldsProps) {
           label="Non-GST bill prefix"
           htmlFor="nonGstPrefix"
           error={errors?.nonGstPrefix}
-          hint="Bills without GST are numbered separately: BOS-1, BOS-2…"
+          hint="Bills without GST are numbered separately, like BOS/26-27/0001."
         >
           <Input
             id="nonGstPrefix"

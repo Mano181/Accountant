@@ -26,7 +26,7 @@ export function VoucherForm({ kind, today, accounts, categories, action }: {
   const copy = COPY[kind]
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-4">
+    <form ref={formRef} action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' ? state.message : undefined} />
       <input type="hidden" name="kind" value={kind} />
       <div className="grid gap-4 sm:grid-cols-2">

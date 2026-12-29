@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { deleteEstimateAction, convertEstimateToSaleOrderAction } from '../actions'
@@ -19,7 +20,7 @@ export default async function EstimateDetailPage(
 ) {
   const { id } = await props.params
   const { error } = await props.searchParams
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const estimate = await prisma.estimate.findFirst({
     where: { id, businessId: business.id },
@@ -115,7 +116,7 @@ export default async function EstimateDetailPage(
                           <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, estimate.isGst && `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
                         </Td>
                         <Td className="hidden sm:table-cell">{line.hsnCode ?? '—'}</Td>
-                        <Td numeric>{Number(line.qty)}</Td>
+                        <Td numeric>{Number(line.qty)} {line.unit}</Td>
                         <Td numeric>₹{formatINR(line.rate)}</Td>
                         {estimate.isGst && <Td numeric className="hidden sm:table-cell">₹{formatINR(line.taxableValue)}</Td>}
                         {estimate.isGst && <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>}
@@ -197,19 +198,21 @@ export default async function EstimateDetailPage(
             </Card>
           )}
 
-          <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Delete this {noun.toLowerCase()}</h3>
-            <p className="mb-3 text-xs text-muted">Permanently removes the estimate.</p>
-            <ConfirmDeleteButton
-              action={deleteEstimateAction}
-              hiddenFields={{ estimateId: id }}
-              triggerLabel={`Delete ${noun.toLowerCase()}`}
-              title={`Delete this ${noun.toLowerCase()}?`}
-              description="Permanently removes the estimate. This cannot be undone."
-              confirmLabel={`Delete ${noun.toLowerCase()}`}
-              cancelLabel={`Keep ${noun.toLowerCase()}`}
-            />
-          </Card>
+          {isOwner(role) && (
+            <Card className="p-4">
+              <h3 className="mb-1 text-sm font-semibold">Delete this {noun.toLowerCase()}</h3>
+              <p className="mb-3 text-xs text-muted">Permanently removes the estimate.</p>
+              <ConfirmDeleteButton
+                action={deleteEstimateAction}
+                hiddenFields={{ estimateId: id }}
+                triggerLabel={`Delete ${noun.toLowerCase()}`}
+                title={`Delete this ${noun.toLowerCase()}?`}
+                description="Permanently removes the estimate. This cannot be undone."
+                confirmLabel={`Delete ${noun.toLowerCase()}`}
+                cancelLabel={`Keep ${noun.toLowerCase()}`}
+              />
+            </Card>
+          )}
         </div>
       </div>
     </div>

@@ -19,7 +19,7 @@ export function BusinessSettingsForm({
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={action} className="grid gap-5">
+    <form action={action} data-status={state.status} className="grid gap-5">
       <FormError
         message={state.status === 'error' && !errors ? state.message : undefined}
       />

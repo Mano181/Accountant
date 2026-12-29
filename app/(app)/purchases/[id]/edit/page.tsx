@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
@@ -43,7 +44,7 @@ export default async function EditPurchasePage(props: { params: Promise<{ id: st
           name: i.name,
           barcode: i.barcode ?? '',
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields({ ...i, packPrice: null }),
           // Staff never see cost prices, so they start from a blank rate
           purchasePrice: role === 'STAFF' ? '' : String(i.purchasePrice ?? i.salePrice),
           gstRatePct: String(i.gstRatePct),

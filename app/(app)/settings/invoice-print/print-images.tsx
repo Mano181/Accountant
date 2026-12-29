@@ -19,7 +19,7 @@ function ImageCard({ kind, label, hint, stamp }: { kind: 'logo' | 'signature'; l
           <span className="text-xs text-muted">None uploaded</span>
         )}
       </div>
-      <form action={action} className="grid gap-2">
+      <form action={action} data-status={state.status} className="grid gap-2">
         <input type="hidden" name="kind" value={kind} />
         <input
           type="file"

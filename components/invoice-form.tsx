@@ -1,11 +1,12 @@
 'use client'
 
+import { factorOf, priceIn, rateIn, stockText, switchUnit, unitsFor } from '@/lib/units'
 import { useState, useActionState, useEffect } from 'react'
 import { useFormGuard } from '@/components/use-form-guard'
 import Link from 'next/link'
 import { Plus, Trash2, WifiOff, ArrowLeftRight } from 'lucide-react'
 import { idleState, type ActionState } from '@/lib/action-result'
-import { GST_STATES, GST_RATES, UNITS } from '@/lib/states'
+import { GST_STATES, GST_RATES } from '@/lib/states'
 import { stateLabel } from '@/lib/states'
 import { computeInvoice, isInterState, formatINR, formatRupees } from '@/lib/gst'
 import { Button, Field, Input, Select, Textarea, Card, CardHeader, FormError, HelpHint } from './ui'
@@ -17,6 +18,7 @@ import { SplitSaveButton } from './split-save-button'
 import { PaymentNow } from './payment-now'
 import { DraftBanner, useFormDraft } from './draft-recovery'
 import { handleLineEntryKey, LineEntryHint } from './line-entry'
+import { BillProfit, LineHint, useLastRates, useShowProfit } from './bill-hints'
 
 interface ItemOption {
   id: string
@@ -24,10 +26,15 @@ interface ItemOption {
   barcode?: string
   hsnCode: string
   unit: string
+  packUnit?: string
+  packSize?: string
+  packPrice?: string
   salePrice: string
   wholesalePrice?: string
   gstRatePct: string
   stockQty: string
+  /** Cost per unit, sent to the owner only ('' when not known). */
+  cost?: string
 }
 
 interface PartyOption {
@@ -49,6 +56,8 @@ export interface InvoiceDefaultValues {
 }
 
 interface InvoiceFormProps {
+  /** The invoice being edited, so its own rates are not offered back as the last ones. */
+  invoiceId?: string
   /** The sale order this invoice bills; the order's progress follows the invoice. */
   saleOrderId?: string
   /** The estimate this invoice converts; it is marked accepted when the invoice is saved. */
@@ -127,7 +136,7 @@ function rateFromTotal(totalIncTax: string, qty: string, discountPct: string, gs
   return isNaN(rate) || !isFinite(rate) ? '' : rate.toFixed(2)
 }
 
-export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, initialPartyId, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
+export function InvoiceForm({ invoiceId, saleOrderId, estimateId, challanIds, splitSave, saveAndNew, accounts, action, parties, items, businessStateCode, businessId, businessHasGstin, today, defaultValues, initialPartyId, partyOutstanding, creditInfo, defaultPaymentTermsDays }: InvoiceFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
   const formRef = useFormGuard()
   const errors = state.status === 'error' ? state.fieldErrors : undefined
@@ -209,6 +218,9 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
     name: i.name,
     hsnCode: i.hsnCode,
     unit: i.unit,
+    packUnit: i.packUnit,
+    packSize: i.packSize,
+    packPrice: i.packPrice,
     price: i.salePrice,
     wholesalePrice: i.wholesalePrice ?? '',
     gstRatePct: i.gstRatePct,
@@ -221,8 +233,31 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
   const [priceLevel, setPriceLevel] = useState<Level>(
     parties.find((p) => p.id === (defaultValues?.partyId ?? initialPartyId))?.priceLevel ?? 'RETAIL',
   )
-  const priceFor = (it: CatalogItem, level: Level = priceLevel) =>
-    level === 'WHOLESALE' && it.wholesalePrice ? it.wholesalePrice : it.price
+  const priceFor = (it: CatalogItem, level: Level = priceLevel, unit = it.unit) => priceIn(it, unit, level)
+
+  // What this customer last paid for each item, else what anyone did
+  const lastRates = useLastRates(partyId, invoiceId)
+  /** The last rate, restated for the unit on the line (last sold by the box, now loose). */
+  const lastFor = (item: CatalogItem | undefined, unit: string) => {
+    const last = item && (lastRates.party[item.id] ?? lastRates.anyone[item.id])
+    return last && { ...last, rate: rateIn(last.rate, last.unitFactor, factorOf(item, unit)) }
+  }
+  /** An item with no price of its own starts at the last rate, unless that was on the other kind of bill. */
+  const startPrice = (it: CatalogItem) => {
+    const last = lastFor(it, it.unit)
+    const usable = last && (last.isGst === isGst || Number(it.gstRatePct) === 0)
+    return Number(priceFor(it)) > 0 || !usable ? { rate: priceFor(it) } : { rate: last.rate, discountPct: last.discountPct }
+  }
+
+  // Cost and profit: only the owner's page is sent costs
+  const costs = new Map(items.map((i) => [i.id, i.cost]))
+  /** Cost of one of the line's unit: a box costs as much as the loose units in it. */
+  const costFor = (l: LineRow) => {
+    const cost = costs.get(l.itemId)
+    return cost ? String(Number(cost) * Number(factorOf(catalogItems.find((i) => i.id === l.itemId), l.unit))) : ''
+  }
+  const seesCost = items.some((i) => i.cost !== undefined)
+  const [showProfit, setShowProfit] = useShowProfit()
 
   // Barcode scanning: add the scanned item, or bump its quantity if it is already on the bill
   const [scanning, setScanning] = useState(false)
@@ -239,7 +274,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
       }
       const blank = prev.findIndex((l) => l.description.trim() === '' && l.rate === '')
       const base = blank >= 0 ? prev[blank] : blankRow()
-      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, rate: priceFor(it), gstRatePct: it.gstRatePct, qty: '1' }
+      const row = { ...base, itemId: it.id, description: it.name, hsnCode: it.hsnCode, unit: it.unit, ...startPrice(it), gstRatePct: it.gstRatePct, qty: '1' }
       return blank >= 0 ? prev.map((l, i) => (i === blank ? row : l)) : [...prev, row]
     })
   }
@@ -282,8 +317,8 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
       setLines((prev) =>
         prev.map((l) => {
           const item = catalogItems.find((i) => i.id === l.itemId)
-          if (!item || l.rateMode !== 'rate' || l.rate !== priceFor(item, priceLevel)) return l
-          return { ...l, rate: priceFor(item, next) }
+          if (!item || l.rateMode !== 'rate' || l.rate !== priceFor(item, priceLevel, l.unit)) return l
+          return { ...l, rate: priceFor(item, next, l.unit) }
         }),
       )
       setPriceLevel(next)
@@ -377,7 +412,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
   }
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={handleOfflineSubmit} className="grid gap-5">
+    <form ref={formRef} action={formAction} data-status={state.status} onSubmit={handleOfflineSubmit} className="grid gap-5">
       {!isOnline && (
         <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
           <WifiOff className="h-4 w-4 shrink-0" />
@@ -557,10 +592,10 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
             const item = catalogItems.find((i) => i.id === line.itemId)
             const totalBilled = lines
               .filter((l) => l.itemId === line.itemId && line.itemId !== '')
-              .reduce((acc, l) => acc + (Number(l.qty) || 0), 0)
+              .reduce((acc, l) => acc + (Number(l.qty) || 0) * Number(factorOf(item, l.unit)), 0)
             const showStockWarning = item && totalBilled > Number(item.stockQty)
             const stockTitle = item
-              ? `${Number(item.stockQty)} ${item.unit} in stock${showStockWarning ? ` — ${totalBilled} ${item.unit} on this invoice` : ''}`
+              ? `${stockText(item.stockQty, item)} in stock${showStockWarning ? ` — ${totalBilled} ${item.unit} on this invoice` : ''}`
               : undefined
 
             const lineIdx = filledLines.findIndex((fl) => fl.key === line.key)
@@ -580,7 +615,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                         description: picked.name,
                         hsnCode: picked.hsnCode,
                         unit: picked.unit,
-                        rate: priceFor(picked),
+                        ...startPrice(picked),
                         gstRatePct: picked.gstRatePct,
                       })
                     }
@@ -588,6 +623,20 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                     onItemCreated={(it) => setCreatedItems((c) => [...c, it])}
                     placeholder={stockTitle ?? 'Search items or type description…'}
                   />
+                  {line.itemId && (
+                    <LineHint
+                      last={lastFor(item, line.unit)}
+                      lastIsOwn={line.itemId in lastRates.party}
+                      rate={line.rate}
+                      discountPct={line.discountPct}
+                      // With no GST on the item, the kind of bill makes no difference to its rate
+                      isGst={Number(line.gstRatePct) === 0 ? (lastFor(item, line.unit)?.isGst ?? isGst) : isGst}
+                      onUse={(last) => updateLine(line.key, { rate: last.rate, discountPct: last.discountPct, rateMode: 'rate', totalIncTax: '' })}
+                      cost={seesCost && showProfit ? costFor(line) : undefined}
+                      taxable={lineTotals?.taxableValue.toString()}
+                      qty={line.qty}
+                    />
+                  )}
                 </div>
                 <label className="flex w-[29%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Qty</span>
                 <Input
@@ -611,9 +660,9 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
                 <Select
                   className="!w-full shrink-0 md:!w-24"
                   value={line.unit}
-                  onChange={(e) => updateLine(line.key, { unit: e.target.value })}
+                  onChange={(e) => updateLine(line.key, switchUnit(item, line, e.target.value, priceLevel))}
                 >
-                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {unitsFor(item, line.unit).map((u) => <option key={u} value={u}>{u}</option>)}
                 </Select>
                 </label>
                 <label className="flex w-[32%] flex-col gap-0.5 md:contents"><span className="text-xs text-muted md:hidden">Rate</span>
@@ -772,6 +821,14 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
             </div>
           </div>
 
+          {seesCost && filledLines.length > 0 && (
+            <BillProfit
+              show={showProfit}
+              onShow={setShowProfit}
+              lines={filledLines.map((l, i) => ({ taxable: totals.lines[i].taxableValue.toString(), qty: l.qty || '0', cost: costFor(l) }))}
+            />
+          )}
+
           {splitSave && (
             <PaymentNow kind="received" total={totals.total.toFixed(2)} accounts={accounts} error={errors?.receivedAmount ?? errors?.splits} />
           )}
@@ -785,7 +842,7 @@ export function InvoiceForm({ saleOrderId, estimateId, challanIds, splitSave, sa
             />
           ) : (
             <Button type="submit" className="mt-4 w-full" disabled={pending || filledLines.length === 0}>
-              {pending ? 'Saving…' : isGst ? 'Create invoice' : 'Create bill'}
+              {pending ? 'Saving…' : defaultValues && !splitSave ? 'Save changes' : isGst ? 'Create invoice' : 'Create bill'}
             </Button>
           )}
           {filledLines.length === 0 && (

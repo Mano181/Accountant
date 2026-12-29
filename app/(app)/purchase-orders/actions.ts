@@ -1,5 +1,6 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -15,13 +16,14 @@ import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-res
 
 type Totals = ReturnType<typeof computeInvoice>
 
-const lineData = (lines: { itemId?: string; description: string; hsnCode?: string; qty: number; unit: string; rate: number; gstRatePct: number }[], totals: Totals) =>
+const lineData = (lines: { itemId?: string; description: string; hsnCode?: string; qty: number; unit: string; unitFactor: string; rate: number; gstRatePct: number }[], totals: Totals) =>
   lines.map((line, i) => ({
     itemId: line.itemId ?? null,
     description: line.description,
     hsnCode: line.hsnCode ?? null,
     qty: String(line.qty),
     unit: line.unit,
+    unitFactor: line.unitFactor,
     rate: String(line.rate),
     gstRatePct: String(line.gstRatePct),
     taxableValue: totals.lines[i].taxableValue.toString(),
@@ -52,7 +54,7 @@ export async function createPurchaseOrderAction(_prev: ActionState, formData: Fo
   const ownership = await checkOwnership(business.id, { partyId: d.partyId, itemIds: d.lines.map((l) => l.itemId) }, 'supplier')
   if (ownership) return actionError(ownership, ownership.includes('supplier') ? { partyId: 'Choose a supplier' } : undefined)
 
-  const lines = d.lines
+  const lines = await withUnitFactors(business.id, d.lines)
   const supplier = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id }, select: { stateCode: true } })
   const interState = isInterState(business.stateCode, supplier?.stateCode ?? business.stateCode)
   const totals = computeInvoice(lines, interState)
@@ -96,7 +98,7 @@ export async function updatePurchaseOrderAction(orderId: string, _prev: ActionSt
   const ownership = await checkOwnership(business.id, { partyId: d.partyId, itemIds: d.lines.map((l) => l.itemId) }, 'supplier')
   if (ownership) return actionError(ownership)
 
-  const lines = d.lines
+  const lines = await withUnitFactors(business.id, d.lines)
   const supplier = await prisma.party.findFirst({ where: { id: d.partyId, businessId: business.id }, select: { stateCode: true } })
   const interState = isInterState(business.stateCode, supplier?.stateCode ?? business.stateCode)
   const totals = computeInvoice(lines, interState)

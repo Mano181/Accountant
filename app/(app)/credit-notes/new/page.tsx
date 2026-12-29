@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { createCreditNoteAction } from '../actions'
@@ -47,7 +48,7 @@ export default async function NewCreditNotePage() {
           id: i.id,
           name: i.name,
           hsnCode: i.hsnCode ?? '',
-          unit: i.unit,
+          unit: i.unit, ...packFields(i),
           salePrice: String(i.salePrice),
           gstRatePct: String(i.gstRatePct),
         }))}

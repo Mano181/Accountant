@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
+import { isOwner } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { formatINR } from '@/lib/gst'
 import { deleteDebitNoteAction } from '../actions'
@@ -16,7 +17,7 @@ export default async function DebitNoteDetailPage(
   props: { params: Promise<{ id: string }> },
 ) {
   const { id } = await props.params
-  const { business } = await requireBusiness()
+  const { business, role } = await requireBusiness()
 
   const debitNote = await prisma.debitNote.findFirst({
     where: { id, businessId: business.id },
@@ -81,7 +82,7 @@ export default async function DebitNoteDetailPage(
                           <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, debitNote.isGst && `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
                         </Td>
                         <Td className="hidden sm:table-cell">{line.hsnCode ?? '—'}</Td>
-                        <Td numeric>{Number(line.qty)}</Td>
+                        <Td numeric>{Number(line.qty)} {line.unit}</Td>
                         <Td numeric>₹{formatINR(line.rate)}</Td>
                         {debitNote.isGst && <Td numeric className="hidden sm:table-cell">₹{formatINR(line.taxableValue)}</Td>}
                         {debitNote.isGst && <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>}
@@ -128,19 +129,21 @@ export default async function DebitNoteDetailPage(
         </div>
 
         <div className="grid gap-4 content-start">
-          <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Delete this debit note</h3>
-            <p className="mb-3 text-xs text-muted">Permanently removes the debit note.</p>
-            <ConfirmDeleteButton
-              action={deleteDebitNoteAction}
-              hiddenFields={{ debitNoteId: id }}
-              triggerLabel="Delete debit note"
-              title="Delete this debit note?"
-              description="Permanently removes the debit note. This cannot be undone."
-              confirmLabel="Delete debit note"
-              cancelLabel="Keep debit note"
-            />
-          </Card>
+          {isOwner(role) && (
+            <Card className="p-4">
+              <h3 className="mb-1 text-sm font-semibold">Delete this debit note</h3>
+              <p className="mb-3 text-xs text-muted">Permanently removes the debit note.</p>
+              <ConfirmDeleteButton
+                action={deleteDebitNoteAction}
+                hiddenFields={{ debitNoteId: id }}
+                triggerLabel="Delete debit note"
+                title="Delete this debit note?"
+                description="Permanently removes the debit note. This cannot be undone."
+                confirmLabel="Delete debit note"
+                cancelLabel="Keep debit note"
+              />
+            </Card>
+          )}
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist'
-import { Serwist, NetworkFirst, StaleWhileRevalidate } from 'serwist'
+import { Serwist, NetworkFirst } from 'serwist'
 import { ExpirationPlugin } from 'serwist'
 import { syncDrafts } from '@/lib/offline-sync'
 
@@ -28,10 +28,11 @@ const serwist = new Serwist({
         networkTimeoutSeconds: 5,
       }),
     },
-    // App pages — stale-while-revalidate
+    // App pages — always from the network (balances and stock must be current); the cached
+    // copy is only for when the network is unreachable
     {
       matcher: ({ request }: { request: Request }) => request.mode === 'navigate',
-      handler: new StaleWhileRevalidate({
+      handler: new NetworkFirst({
         cacheName: 'pages',
         plugins: [
           new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 }),

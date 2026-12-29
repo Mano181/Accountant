@@ -6,6 +6,7 @@ import { formatINR } from '@/lib/gst'
 import type { CartLine, InvoiceTotals } from './pos-terminal'
 import { Th, Td, Button, inputStyles } from './ui'
 import { cn } from '@/lib/utils'
+import { factorOf, stockText } from '@/lib/units'
 
 interface Props {
   lines: CartLine[]
@@ -15,6 +16,7 @@ interface Props {
   onQtyChange: (key: number, qty: number) => void
   onRateChange: (key: number, rate: number) => void
   onDiscountChange: (key: number, pct: number) => void
+  onUnitChange: (key: number, unit: string) => void
   onRemove: (key: number) => void
   onCheckout: () => void
 }
@@ -27,6 +29,7 @@ export function PosCart({
   onQtyChange,
   onRateChange,
   onDiscountChange,
+  onUnitChange,
   onRemove,
   onCheckout,
 }: Props) {
@@ -60,6 +63,7 @@ export function PosCart({
                     onQtyChange={onQtyChange}
                     onRateChange={onRateChange}
                     onDiscountChange={onDiscountChange}
+                    onUnitChange={onUnitChange}
                     onRemove={onRemove}
                   />
                 ))}
@@ -74,6 +78,7 @@ export function PosCart({
                   line={line}
                   onQtyChange={onQtyChange}
                   onRateChange={onRateChange}
+                  onUnitChange={onUnitChange}
                   onRemove={onRemove}
                 />
               ))}
@@ -146,28 +151,55 @@ function NumberBox({ value, label, valid, onChange, className }: {
   )
 }
 
+/** Selling more than is in stock, counted in loose units. */
+const short = (l: CartLine) => l.stockQty > 0 && l.qty * Number(factorOf(l.item, l.unit)) > l.stockQty
+const stockLeft = (l: CartLine) => stockText(String(l.stockQty), l.item ?? { unit: l.unit })
+
+/** Loose or by the box, for an item sold both ways. */
+function UnitSwitch({ line, onUnitChange }: { line: CartLine; onUnitChange: (key: number, unit: string) => void }) {
+  if (!line.item?.packUnit) return null
+  return (
+    <div role="group" aria-label={`Unit of ${line.name}`} className="mt-1 inline-flex overflow-hidden rounded-md border border-line text-xs">
+      {[line.item.unit, line.item.packUnit].map((u) => (
+        <button
+          key={u}
+          type="button"
+          aria-pressed={line.unit === u}
+          onClick={() => onUnitChange(line.key, u)}
+          className={cn('min-h-9 px-3 font-medium focus-visible:outline-2 focus-visible:outline-brand md:min-h-7', line.unit === u ? 'bg-brand text-brand-fg' : 'text-muted hover:bg-canvas')}
+        >
+          {u}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function CartRow({
   line,
   onQtyChange,
   onRateChange,
   onDiscountChange,
+  onUnitChange,
   onRemove,
 }: {
   line: CartLine
   onQtyChange: (key: number, qty: number) => void
   onRateChange: (key: number, rate: number) => void
   onDiscountChange: (key: number, pct: number) => void
+  onUnitChange: (key: number, unit: string) => void
   onRemove: (key: number) => void
 }) {
   const lineTotal =
     line.rate * line.qty * (1 - line.discountPct / 100)
 
   return (
-    <tr className={line.qty > line.stockQty && line.stockQty > 0 ? 'bg-warning-tint' : ''}>
+    <tr className={short(line) ? 'bg-warning-tint' : ''}>
       <td className="px-3 py-2">
         <div className="font-medium leading-tight">{line.name}</div>
-        {line.qty > line.stockQty && line.stockQty > 0 && (
-          <div className="text-xs text-warning">Low stock: {line.stockQty} available</div>
+        <UnitSwitch line={line} onUnitChange={onUnitChange} />
+        {short(line) && (
+          <div className="text-xs text-warning">Low stock: {stockLeft(line)} available</div>
         )}
         {line.rate === 0 && <div className="text-xs text-warning">No price. Enter a rate.</div>}
       </td>
@@ -234,24 +266,27 @@ function CartCard({
   line,
   onQtyChange,
   onRateChange,
+  onUnitChange,
   onRemove,
 }: {
   line: CartLine
   onQtyChange: (key: number, qty: number) => void
   onRateChange: (key: number, rate: number) => void
+  onUnitChange: (key: number, unit: string) => void
   onRemove: (key: number) => void
 }) {
   const lineTotal = line.rate * line.qty * (1 - line.discountPct / 100)
   const stepBtn = 'flex h-11 w-11 shrink-0 items-center justify-center rounded border border-line text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand'
 
   return (
-    <div className={cn('grid gap-1 px-3 py-2', line.qty > line.stockQty && line.stockQty > 0 && 'bg-warning-tint')}>
+    <div className={cn('grid gap-1 px-3 py-2', short(line) && 'bg-warning-tint')}>
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-medium leading-tight">{line.name}</div>
+          <UnitSwitch line={line} onUnitChange={onUnitChange} />
           {line.discountPct > 0 && <div className="text-xs text-muted">{line.discountPct}% off</div>}
-          {line.qty > line.stockQty && line.stockQty > 0 && (
-            <div className="text-xs text-warning">Low: {line.stockQty} left</div>
+          {short(line) && (
+            <div className="text-xs text-warning">Low: {stockLeft(line)} left</div>
           )}
           {line.rate === 0 && <div className="text-xs text-warning">No price. Enter a rate.</div>}
         </div>

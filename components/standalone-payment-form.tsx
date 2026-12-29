@@ -103,7 +103,7 @@ export function StandalonePaymentForm({ action, parties, today, variant = 'payme
   const totalLabel = variant === 'payment-out' ? 'Total payment out' : 'Total payment in'
 
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError message={state.status === 'error' ? state.message : undefined} />
 
       {/* Hidden fields */}

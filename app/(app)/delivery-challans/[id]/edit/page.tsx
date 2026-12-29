@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { notFound, redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
@@ -25,7 +26,7 @@ export default async function EditChallanPage(props: { params: Promise<{ id: str
       <ChallanForm
         action={updateChallanAction.bind(null, id)}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
-        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, stockQty: String(i.stockQty) }))}
+        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, ...packFields(i), stockQty: String(i.stockQty) }))}
         today={date}
         defaultValues={{
           partyId: challan.partyId,

@@ -172,7 +172,7 @@ export default async function InvoiceDetailPage(
                         <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, invoice.isGst && `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
                       </Td>
                       <Td className="hidden sm:table-cell">{line.hsnCode ?? '—'}</Td>
-                      <Td numeric>{Number(line.qty)}</Td>
+                      <Td numeric>{Number(line.qty)} {line.unit}</Td>
                       <Td numeric>₹{formatINR(line.rate)}</Td>
                       {invoice.isGst && <Td numeric className="hidden sm:table-cell">₹{formatINR(line.taxableValue)}</Td>}
                       {invoice.isGst && <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>}
@@ -328,7 +328,7 @@ export default async function InvoiceDetailPage(
           </Card>
 
           {/* Cancel */}
-          {(() => {
+          {isOwner(role) && (() => {
             const hasPayments = invoice.allocations.length > 0
             const cancelled = invoice.status === 'CANCELLED'
             // A walk-in invoice has no customer account to hold the released money as an advance

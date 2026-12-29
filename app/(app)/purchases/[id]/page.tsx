@@ -102,7 +102,7 @@ export default async function PurchaseDetailPage(
                         {line.description}
                         <span className="block text-xs text-muted sm:hidden">{[line.hsnCode && `HSN ${line.hsnCode}`, `GST ${Number(line.gstRatePct)}%`].filter(Boolean).join(' · ')}</span>
                       </Td>
-                      <Td numeric>{Number(line.qty)}</Td>
+                      <Td numeric>{Number(line.qty)} {line.unit}</Td>
                       <Td numeric>₹{formatINR(line.rate)}</Td>
                       <Td numeric className="hidden sm:table-cell">{Number(line.gstRatePct)}%</Td>
                       <Td numeric>₹{formatINR(line.lineTotal)}</Td>
@@ -213,26 +213,28 @@ export default async function PurchaseDetailPage(
           </Card>
 
           {/* Cancel */}
-          <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Cancel this purchase</h3>
-            <p className="mb-3 text-xs text-muted">
-              {purchase.status === 'CANCELLED'
-                ? 'This purchase has been cancelled.'
-                : purchase.allocations.length > 0
-                ? 'Not available once a payment is recorded.'
-                : 'Marks the purchase as cancelled and returns its stock.'}
-            </p>
-            <ConfirmDeleteButton
-              action={deletePurchaseAction}
-              hiddenFields={{ purchaseId: id }}
-              triggerLabel="Cancel purchase"
-              title="Cancel this purchase?"
-              description="Marks the purchase as cancelled and returns its stock. The record is kept for audit."
-              confirmLabel="Cancel purchase"
-              cancelLabel="Keep purchase"
-              disabled={purchase.allocations.length > 0 || purchase.status === 'CANCELLED'}
-            />
-          </Card>
+          {isOwner(role) && (
+            <Card className="p-4">
+              <h3 className="mb-1 text-sm font-semibold">Cancel this purchase</h3>
+              <p className="mb-3 text-xs text-muted">
+                {purchase.status === 'CANCELLED'
+                  ? 'This purchase has been cancelled.'
+                  : purchase.allocations.length > 0
+                  ? 'Not available once a payment is recorded.'
+                  : 'Marks the purchase as cancelled and returns its stock.'}
+              </p>
+              <ConfirmDeleteButton
+                action={deletePurchaseAction}
+                hiddenFields={{ purchaseId: id }}
+                triggerLabel="Cancel purchase"
+                title="Cancel this purchase?"
+                description="Marks the purchase as cancelled and returns its stock. The record is kept for audit."
+                confirmLabel="Cancel purchase"
+                cancelLabel="Keep purchase"
+                disabled={purchase.allocations.length > 0 || purchase.status === 'CANCELLED'}
+              />
+            </Card>
+          )}
         </div>
       </div>
     </div>

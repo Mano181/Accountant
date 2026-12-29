@@ -1,8 +1,9 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import { idleState, type ActionState } from '@/lib/action-result'
 import { GST_RATES, UNITS } from '@/lib/states'
+import { PackFields } from './item-units-form'
 import { Button, Field, Input, Select, FormError, HelpHint } from './ui'
 
 interface ItemFormProps {
@@ -18,6 +19,8 @@ interface ItemFormProps {
     hsnCode?: string
     barcode?: string
     unit?: string
+    /** Set when the item has two units; its loose unit is then changed in the units form. */
+    packUnit?: string
     salePrice?: string
     wholesalePrice?: string
     category?: string
@@ -30,10 +33,14 @@ interface ItemFormProps {
 
 export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, categories, defaults }: ItemFormProps) {
   const [state, formAction, pending] = useActionState(action, idleState)
+  const [unit, setUnit] = useState(defaults?.unit ?? 'PCS')
+  const [packUnit, setPackUnit] = useState('')
+  const [packSize, setPackSize] = useState('')
+  const per = packUnit || defaults?.packUnit ? ` per ${unit}` : ''
   const errors = state.status === 'error' ? state.fieldErrors : undefined
 
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} data-status={state.status} className="grid gap-4">
       <FormError
         message={state.status === 'error' && !errors ? state.message : undefined}
       />
@@ -68,11 +75,18 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
         </Field>
 
         <Field label="Unit" htmlFor="unit" error={errors?.unit}>
-          <Select id="unit" name="unit" defaultValue={defaults?.unit ?? 'PCS'}>
-            {UNITS.map((u) => (
-              <option key={u} value={u}>{u}</option>
-            ))}
-          </Select>
+          {defaults?.packUnit ? (
+            <>
+              <input type="hidden" name="unit" value={unit} />
+              <p className="py-2 text-sm">{unit} and {defaults.packUnit} (<a href="#units" className="text-brand hover:underline">change</a>)</p>
+            </>
+          ) : (
+            <Select id="unit" name="unit" value={unit} onChange={(e) => { setUnit(e.target.value); if (e.target.value === packUnit) setPackUnit('') }}>
+              {UNITS.map((u) => (
+                <option key={u} value={u}>{u}</option>
+              ))}
+            </Select>
+          )}
         </Field>
 
         <Field label="GST rate" htmlFor="gstRatePct" error={errors?.gstRatePct}>
@@ -88,6 +102,12 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
         </Field>
       </div>
 
+      {showOpeningStock && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <PackFields unit={unit} packUnit={packUnit} packSize={packSize} onPackUnit={setPackUnit} onPackSize={setPackSize} errors={errors} />
+        </div>
+      )}
+
       <Field label="Barcode / SKU" htmlFor="barcode" error={errors?.barcode} hint="Optional. Used for POS lookup." className="sm:max-w-xs">
         <Input
           id="barcode"
@@ -99,7 +119,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
       </Field>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Sale price" htmlFor="salePrice" error={errors?.salePrice} required>
+        <Field label={`Sale price${per}`} htmlFor="salePrice" error={errors?.salePrice} required>
           <Input
             id="salePrice"
             name="salePrice"
@@ -113,7 +133,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
 
         {!hideCost && (
           <Field
-            label="Purchase price"
+            label={`Purchase price${per}`}
             htmlFor="purchasePrice"
             error={errors?.purchasePrice}
             hint="Optional, for your own margin reference."
@@ -132,7 +152,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field
-          label="Wholesale price"
+          label={`Wholesale price${per}`}
           htmlFor="wholesalePrice"
           error={errors?.wholesalePrice}
           hint="Optional. Used instead of the sale price for customers set to the wholesale price level."
@@ -164,7 +184,7 @@ export function ItemForm({ action, submitLabel, showOpeningStock, hideCost, cate
       {showOpeningStock && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
-            label="Opening stock"
+            label={`Opening stock${packUnit ? ` (${unit})` : ''}`}
             htmlFor="openingStock"
             error={errors?.openingStock}
             hint="How many you have on hand right now."

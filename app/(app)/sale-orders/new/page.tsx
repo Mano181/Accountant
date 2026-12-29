@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { todayISTString } from '@/lib/dates'
@@ -35,7 +36,7 @@ export default async function NewSaleOrderPage() {
         kind="sale-order"
         action={createSaleOrderAction}
         parties={customers.map((p) => ({ id: p.id, name: p.name, stateCode: p.stateCode }))}
-        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, salePrice: String(i.salePrice), gstRatePct: String(i.gstRatePct) }))}
+        items={items.map((i) => ({ id: i.id, name: i.name, hsnCode: i.hsnCode ?? '', unit: i.unit, ...packFields(i), salePrice: String(i.salePrice), gstRatePct: String(i.gstRatePct) }))}
         businessStateCode={business.stateCode}
         today={todayISTString()}
       />

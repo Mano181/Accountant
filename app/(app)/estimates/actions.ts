@@ -1,5 +1,6 @@
 'use server'
 
+import { withUnitFactors } from '@/lib/item-units'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireBusiness } from '@/lib/tenant'
@@ -216,6 +217,7 @@ export async function convertEstimateToSaleOrderAction(formData: FormData) {
   let orderId = ''
   try {
     const today = todayIST()
+    const lines = await withUnitFactors(business.id, estimate.lines)
     orderId = await prisma.$transaction(async (tx) => {
       const number = await nextDocumentNumber(tx, { businessId: business.id, series: 'SALE_ORDER', prefix: 'SO-', date: today })
       const order = await tx.saleOrder.create({
@@ -235,12 +237,13 @@ export async function convertEstimateToSaleOrderAction(formData: FormData) {
           roundOff: estimate.roundOff.toString(),
           total: estimate.total.toString(),
           lines: {
-            create: estimate.lines.map((l) => ({
+            create: lines.map((l) => ({
               itemId: l.itemId,
               description: l.description,
               hsnCode: l.hsnCode,
               qty: l.qty.toString(),
               unit: l.unit,
+              unitFactor: l.unitFactor,
               rate: l.rate.toString(),
               discountPct: l.discountPct.toString(),
               gstRatePct: l.gstRatePct.toString(),

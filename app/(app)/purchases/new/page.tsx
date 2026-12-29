@@ -1,3 +1,4 @@
+import { packFields } from '@/lib/units'
 import { requireBusiness } from '@/lib/tenant'
 import { prisma } from '@/lib/db'
 import { accountOptions } from '@/lib/accounts'
@@ -34,7 +35,7 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
 
   const items = await prisma.item.findMany({
     where: { businessId: business.id },
-    select: { id: true, name: true, barcode: true, hsnCode: true, unit: true, purchasePrice: true, gstRatePct: true, stockQty: true },
+    select: { id: true, name: true, barcode: true, hsnCode: true, unit: true, packUnit: true, packSize: true, purchasePrice: true, gstRatePct: true, stockQty: true },
     orderBy: { name: 'asc' },
   })
 
@@ -72,7 +73,7 @@ export default async function NewPurchasePage(props: { searchParams: Promise<{ f
             name: i.name,
             barcode: i.barcode ?? '',
             hsnCode: i.hsnCode ?? '',
-            unit: i.unit,
+            unit: i.unit, ...packFields({ ...i, packPrice: null }),
             // Staff never see cost prices, so they start from a blank rate
             purchasePrice: role !== 'STAFF' && i.purchasePrice ? String(i.purchasePrice) : '',
             gstRatePct: String(i.gstRatePct),
