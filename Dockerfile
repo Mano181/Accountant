@@ -46,3 +46,21 @@ COPY --from=builder /app/prisma                            ./prisma
 USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]
+
+# ── 4. render (free hosting: Render + Neon, see DEPLOY-FREE.md) ──────────────
+# Last stage because Render always builds the last one; the compose files ask for `runner`.
+# Render's free plan has no pre-deploy step, so this image also carries the Prisma CLI.
+FROM node:22-alpine AS migrate-cli
+WORKDIR /migrate
+COPY package-lock.json /tmp/
+RUN npm install --no-audit --no-fund \
+  "prisma@$(node -p "require('/tmp/package-lock.json').packages['node_modules/prisma'].version")" \
+  "dotenv@$(node -p "require('/tmp/package-lock.json').packages['node_modules/dotenv'].version")"
+COPY prisma.config.ts ./
+COPY prisma ./prisma
+
+FROM runner AS render
+COPY --from=migrate-cli /migrate /migrate
+COPY deploy/pending-migrations.mjs ./
+COPY deploy/render-start.sh /render-start.sh
+CMD ["/bin/sh", "/render-start.sh"]

@@ -1,0 +1,29 @@
+# Weekly encrypted backup of the cloud database (see DEPLOY-FREE.md). GitHub emails the owner if it fails.
+name: Weekly backup
+on:
+  schedule:
+    - cron: '47 20 * * 6' # Sunday 02:17 IST
+  workflow_dispatch: # "Run workflow" button
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -f Dockerfile.backup -t backup .
+      - name: Dump, test the restore, encrypt
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          mkdir out
+          docker run --rm -e DATABASE_URL -e BACKUP_AGE_RECIPIENT -v "$PWD/out:/out" \
+            -v "$PWD/scripts/backup-cloud.sh:/b.sh:ro" --entrypoint /bin/sh backup /b.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: accountant-backup
+          path: out/*.dump.age
+          if-no-files-found: error
+          retention-days: 90

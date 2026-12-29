@@ -29,7 +29,9 @@ services:
     restart: on-failure
 
   app:
-    build: .
+    build:
+      context: .
+      target: runner
     ports:
       - "3000:3000"
     environment:
