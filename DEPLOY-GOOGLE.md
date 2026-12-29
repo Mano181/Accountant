@@ -19,8 +19,8 @@ The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub
    ```
 5. **Secrets.** For the first command, paste the Neon string, press Return, then Ctrl-D:
    ```
-   gcloud secrets create accountant-db --data-file=-
-   openssl rand -base64 32 | gcloud secrets create accountant-auth --data-file=-
+   tr -d '\n' | gcloud secrets create accountant-db --data-file=-
+   openssl rand -base64 32 | tr -d '\n' | gcloud secrets create accountant-auth --data-file=-
    ```
 6. **Permissions** for the account Cloud Run builds and runs as:
    ```
@@ -62,7 +62,7 @@ age -d -i ~/accountant-backup-key.txt accountant-....dump.age > backup.dump
 docker run --rm -i postgres:16-alpine pg_restore --no-owner --exit-on-error -d "<new Neon string>" < backup.dump
 ```
 
-Then store the new string (`gcloud secrets versions add accountant-db --data-file=-`), run the deploy command again, update the GitHub secret, and delete `backup.dump`.
+Then store the new string (`tr -d '\n' | gcloud secrets versions add accountant-db --data-file=-`), run the deploy command again, update the GitHub secret, and delete `backup.dump`.
 
 ## Vyapar import
 
