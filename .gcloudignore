@@ -1,0 +1,12 @@
+# What `gcloud run deploy --source .` must not upload
+#!include:.gitignore
+.git
+.claude
+.github
+research_notes
+reports
+prompts
+tests
+*.dump
+*.vyb
+*.vyp

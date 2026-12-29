@@ -47,9 +47,9 @@ USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]
 
-# ── 4. render (free hosting: Render + Neon, see DEPLOY-FREE.md) ──────────────
-# Last stage because Render always builds the last one; the compose files ask for `runner`.
-# Render's free plan has no pre-deploy step, so this image also carries the Prisma CLI.
+# ── 4. cloud (Google Cloud Run + Neon, see DEPLOY-GOOGLE.md) ─────────────────
+# Last stage because Cloud Run builds the last one; the compose files ask for `runner`.
+# There is no separate migrate step there, so this image also carries the Prisma CLI.
 FROM node:22-alpine AS migrate-cli
 WORKDIR /migrate
 COPY package-lock.json /tmp/
@@ -59,8 +59,8 @@ RUN npm install --no-audit --no-fund \
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 
-FROM runner AS render
+FROM runner AS cloud
 COPY --from=migrate-cli /migrate /migrate
 COPY deploy/pending-migrations.mjs ./
-COPY deploy/render-start.sh /render-start.sh
-CMD ["/bin/sh", "/render-start.sh"]
+COPY deploy/cloud-start.sh /cloud-start.sh
+CMD ["/bin/sh", "/cloud-start.sh"]

@@ -1,5 +1,5 @@
 // Exit 0 when every migration in /migrate is already applied, 1 when some are not.
-// The Prisma CLI takes over a minute to start on Render's free CPU, so it only runs when needed.
+// The Prisma CLI is slow to start, and Cloud Run starts the app often, so it only runs when needed.
 import { readdirSync } from 'node:fs'
 import pg from 'pg'
 

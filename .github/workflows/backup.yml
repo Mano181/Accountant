@@ -1,4 +1,4 @@
-# Weekly encrypted backup of the cloud database (see DEPLOY-FREE.md). GitHub emails the owner if it fails.
+# Weekly encrypted backup of the cloud database (see DEPLOY-GOOGLE.md). GitHub emails the owner if it fails.
 name: Weekly backup
 on:
   schedule:
