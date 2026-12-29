@@ -141,6 +141,9 @@ export async function deletePaymentAction(formData: FormData) {
   const { business, userId } = await requireOwnerBusiness()
   const id = String(formData.get('id'))
 
+  const existing = await prisma.payment.findFirst({ where: { id, businessId: business.id }, select: { date: true } })
+  if (periodLockError(business, existing?.date)) redirect('/payments?error=period-locked')
+
   // Get affected invoices before deletion
   const allocations = await prisma.paymentAllocation.findMany({
     where: { payment: { id, businessId: business.id } },

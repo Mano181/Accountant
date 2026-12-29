@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { requireOwnerBusiness } from '@/lib/roles'
 import { prisma } from '@/lib/db'
 import { accountForMode } from '@/lib/accounts'
+import { periodLockError } from '@/lib/period'
 import { loanSchema, loanPaymentSchema } from '@/lib/schemas/loan'
 import { type ActionState, actionError, fieldErrorsFrom } from '@/lib/action-result'
 
@@ -22,6 +23,9 @@ export async function createLoanAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.disbursalDate)
+  if (lock) return actionError(lock)
+
   let loanId = ''
 
   await prisma.$transaction(async (tx) => {
@@ -68,6 +72,8 @@ export async function recordLoanPaymentAction(
   }
 
   const d = parsed.data
+  const lock = periodLockError(business, d.date)
+  if (lock) return actionError(lock)
 
   const loan = await prisma.loan.findFirst({
     where: { id: d.loanId, businessId: business.id },
@@ -113,6 +119,15 @@ export async function closeLoanAction(formData: FormData) {
 export async function deleteLoanAction(formData: FormData) {
   const { business } = await requireOwnerBusiness()
   const loanId = formData.get('loanId') as string
+
+  // The loan's payments are deleted with it, so none of them may be in a locked period either
+  const loan = await prisma.loan.findFirst({
+    where: { id: loanId, businessId: business.id },
+    select: { disbursalDate: true, payments: { select: { date: true } } },
+  })
+  if (loan && periodLockError(business, loan.disbursalDate, ...loan.payments.map((p) => p.date))) {
+    redirect(`/loans/${loanId}?error=period-locked`)
+  }
 
   await prisma.$transaction(async (tx) => {
     const payments = await tx.loanPayment.findMany({ where: { loanId, loan: { businessId: business.id } }, select: { id: true } })
