@@ -1,6 +1,6 @@
 #!/bin/sh
 # One encrypted backup of a cloud database, restore-tested before it is kept. Runs inside the
-# Dockerfile.backup image; .github/workflows/backup.yml calls it weekly.
+# Dockerfile.backup image; .github/workflows/backup.yml calls it daily.
 #   DATABASE_URL           the database to copy
 #   BACKUP_AGE_RECIPIENT   the age PUBLIC key; the private key stays offline with the owner
 #   writes /out/accountant-YYYYMMDD-HHMM.dump.age

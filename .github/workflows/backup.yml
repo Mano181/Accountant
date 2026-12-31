@@ -1,8 +1,8 @@
-# Weekly encrypted backup of the cloud database (see DEPLOY-GOOGLE.md). GitHub emails the owner if it fails.
-name: Weekly backup
+# Daily encrypted backup of the cloud database (see DEPLOY-GOOGLE.md). GitHub emails the owner if it fails.
+name: Daily backup
 on:
   schedule:
-    - cron: '47 20 * * 6' # Sunday 02:17 IST
+    - cron: '47 20 * * *' # 02:17 IST every night
   workflow_dispatch: # "Run workflow" button
 permissions:
   contents: read

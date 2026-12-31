@@ -1,6 +1,6 @@
 # Cloud trial: Google Cloud Run + Neon
 
-The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub makes a weekly encrypted backup. The laptop can be off. Expected cost for two users: about Rs 0-50 a month. Google charges the card if use goes past the free allowance. For daily billing on a rented server, see `DEPLOY.md`.
+The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub makes a daily encrypted backup. The laptop can be off. Expected cost for two users: about Rs 0-50 a month. Google charges the card if use goes past the free allowance. For daily billing on a rented server, see `DEPLOY.md`.
 
 **Use test data first.** Import real shop data only once you are happy with the trial.
 
@@ -49,11 +49,11 @@ The first time, open `https://accountant-NUMBER.asia-southeast1.run.app` (use th
 
 Now and then delete old images in Artifact Registry > cloud-run-source-deploy to stay within the 0.5 GB free storage.
 
-## Weekly backup
+## Daily backup
 
-Create a **private** GitHub repository and push the code (pushing the schedule needs `gh auth refresh -h github.com -s workflow`). In Settings > Secrets and variables > Actions add a **secret** `DATABASE_URL` (the Neon string) and a **variable** `BACKUP_AGE_RECIPIENT` (the `age1...` public key). Then Actions > Weekly backup > **Run workflow** to check it works.
+Create a **private** GitHub repository and push the code (pushing the schedule needs `gh auth refresh -h github.com -s workflow`). In Settings > Secrets and variables > Actions add a **secret** `DATABASE_URL` (the Neon string) and a **variable** `BACKUP_AGE_RECIPIENT` (the `age1...` public key). Then Actions > Daily backup > **Run workflow** to check it works.
 
-Every Sunday about 02:17 IST GitHub copies the database, proves the copy restores, encrypts it and keeps it for 90 days (Actions > Weekly backup > a run > Artifacts). GitHub emails you if a run fails. Up to a week of entries can be lost; for daily backups change the last `6` in the `cron` line of `.github/workflows/backup.yml` to `*`. Settings > Backups in the app does not show these backups.
+Every night about 02:17 IST GitHub copies the database, proves the copy restores, encrypts it and keeps it for 90 days (Actions > Daily backup > a run > Artifacts). GitHub emails you if a run fails. At most a day of entries can be lost. Settings > Backups in the app does not show these backups.
 
 To restore, unzip the artifact and load it into a **new, empty** Neon database:
 
