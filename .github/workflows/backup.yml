@@ -12,7 +12,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -q -f Dockerfile.backup -t backup .
+      # The Neon project runs Postgres 18; pg_dump must be at least as new
+      - run: docker build -q -f Dockerfile.backup --build-arg PG_VERSION=18 -t backup .
       - name: Dump, test the restore, encrypt
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

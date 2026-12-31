@@ -7,7 +7,7 @@ The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub
 ## Set up (once)
 
 1. **Backup key** (Mac): `brew install age`, then `age-keygen -o ~/accountant-backup-key.txt`. It prints a public key (`age1...`). The file is the private key: keep copies offline. **Without it no backup can be opened.** Never put it in GitHub.
-2. **Neon**: new project, **Postgres 16** (the backup uses version 16 tools), region **AWS Singapore**. Set compute to **0.25 minimum and maximum**. Copy the **direct** connection string (connection pooling off).
+2. **Neon**: project `accountant` (`red-morning-04037058`), Postgres 18, region AWS Singapore. Set compute to **0.25 minimum and maximum**. If you ever move to a newer Postgres, raise `PG_VERSION` in `.github/workflows/backup.yml` too. Install its tool with `npm i -g neon`, then `neon login`. **Don't run `neon deploy` or `neon env pull` in this folder**: they write the cloud address into `.env`, and the tests would then run against the real database.
 3. **Google Cloud**: at console.cloud.google.com create a project and turn on billing. Under Billing > Budgets & alerts, add a Rs 100 budget. It sends an email; it does not stop charges.
 4. **Tools and sign-in** (Mac):
    ```
@@ -17,9 +17,9 @@ The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub
    gcloud config set run/region asia-southeast1
    gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com
    ```
-5. **Secrets.** For the first command, paste the Neon string, press Return, then Ctrl-D:
+5. **Secrets.** The first command sends the direct Neon string straight to Google without showing it:
    ```
-   tr -d '\n' | gcloud secrets create accountant-db --data-file=-
+   neon connection-string production --project-id red-morning-04037058 --database-name neondb --role-name neondb_owner | tr -d '\n' | gcloud secrets create accountant-db --data-file=-
    openssl rand -base64 32 | tr -d '\n' | gcloud secrets create accountant-auth --data-file=-
    ```
 6. **Permissions** for the account Cloud Run builds and runs as:
@@ -59,10 +59,10 @@ To restore, unzip the artifact and load it into a **new, empty** Neon database:
 
 ```
 age -d -i ~/accountant-backup-key.txt accountant-....dump.age > backup.dump
-docker run --rm -i postgres:16-alpine pg_restore --no-owner --exit-on-error -d "<new Neon string>" < backup.dump
+docker run --rm -i postgres:18-alpine pg_restore --no-owner --exit-on-error -d "<new Neon string>" < backup.dump
 ```
 
-Then store the new string (`tr -d '\n' | gcloud secrets versions add accountant-db --data-file=-`), run the deploy command again, update the GitHub secret, and delete `backup.dump`.
+Then store the new string (paste it, press Return, then Ctrl-D: `tr -d '\n' | gcloud secrets versions add accountant-db --data-file=-`), run the deploy command again, update the GitHub secret, and delete `backup.dump`.
 
 ## Vyapar import
 

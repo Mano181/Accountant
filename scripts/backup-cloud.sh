@@ -14,7 +14,8 @@ pg_dump -Fc --no-owner --no-privileges -f "$work/db.dump" "$DATABASE_URL"
 chown postgres "$work/db.dump"
 
 # Restore into a throwaway Postgres in this container; any error stops the backup
-as_pg() { su-exec postgres "$@"; }
+su=$(command -v gosu || command -v su-exec) # which one the image has depends on the Postgres version
+as_pg() { "$su" postgres "$@"; }
 as_pg initdb -D "$work/pg" -A trust > /dev/null
 as_pg pg_ctl -D "$work/pg" -o "-k $work -c listen_addresses=''" -l "$work/pg.log" -w start > /dev/null
 as_pg createdb -h "$work" restore_test

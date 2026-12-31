@@ -1,5 +1,6 @@
 # Backup service for the production stack: pg_dump (same major version as the db), age, rclone, jq.
-FROM postgres:16-alpine
+ARG PG_VERSION=16
+FROM postgres:${PG_VERSION}-alpine
 RUN apk add --no-cache age rclone jq tzdata
 COPY scripts/backup-prod.sh /backup-prod.sh
 ENTRYPOINT ["/bin/sh", "/backup-prod.sh"]
