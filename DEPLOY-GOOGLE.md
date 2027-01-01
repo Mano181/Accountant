@@ -31,7 +31,13 @@ The app runs on Google Cloud Run, the data sits in Neon (PostgreSQL), and GitHub
    done
    ```
 
-## Deploy (first time and every update)
+## Updates
+
+Push to `main` on GitHub (`github.com/Mano181/accountant`). `.github/workflows/deploy.yml` runs the type check and all tests on a throwaway database and, only if they pass, updates the live app. Watch it under the repository's Actions tab. To undo a bad update, `git revert` it and push.
+
+GitHub signs in to Google without a stored key: a workload identity pool `github` trusts only this repository's `main` branch, as the service account `github-deploy`.
+
+## Deploy by hand (first time, or if GitHub is down)
 
 From the project folder. `gcloud meta list-files-for-upload` shows what will be sent; there must be no backups or Excel files in it.
 

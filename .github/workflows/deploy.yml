@@ -1,0 +1,58 @@
+# Every push to main: run the checks, then update the live app on Google Cloud Run (see DEPLOY-GOOGLE.md).
+name: Test and deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy # one at a time, in order
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: accountant
+          POSTGRES_PASSWORD: accountant
+          POSTGRES_DB: accountant_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U accountant" --health-interval 5s --health-retries 10
+    env:
+      # A throwaway database inside this job, never the live one
+      DATABASE_URL: postgresql://accountant:accountant@localhost:5432/accountant_test
+      AUTH_SECRET: test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npx tsc --noEmit
+      - run: npm test
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # proves to Google that this is our repository; no Google key is stored here
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/324918151672/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-deploy@accountant-519413.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: >
+          gcloud run deploy accountant --project accountant-519413 --region asia-southeast1 --source . --quiet
+          --memory 1Gi --cpu 1 --min-instances 0 --max-instances 1
+          --set-env-vars AUTH_URL=https://accountant-324918151672.asia-southeast1.run.app
+          --set-secrets DATABASE_URL=accountant-db:latest,AUTH_SECRET=accountant-auth:latest
+      - run: curl -fsS --retry 5 --retry-all-errors https://accountant-324918151672.asia-southeast1.run.app/api/health

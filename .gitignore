@@ -47,3 +47,6 @@ next-env.d.ts
 rclone.conf
 *.age-identity
 age-identity*.txt
+
+# Google sign-in file the deploy workflow writes
+gha-creds-*.json

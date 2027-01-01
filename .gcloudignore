@@ -10,3 +10,4 @@ tests
 *.dump
 *.vyb
 *.vyp
+gha-creds-*.json
